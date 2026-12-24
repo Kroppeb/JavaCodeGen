@@ -21,13 +21,13 @@ import java.util.TreeMap;
 /**
  * Compiles generated sources with the JDK's own javac, independently of the generator.
  */
-final class InMemoryJavac {
+public final class InMemoryJavac {
 	private static final JavaCompiler COMPILER = ToolProvider.getSystemJavaCompiler();
 
 	private InMemoryJavac() {
 	}
 
-	static JavaFileObject source(GeneratedClass generated) {
+	public static JavaFileObject source(GeneratedClass generated) {
 		return new SimpleJavaFileObject(URI.create("string:///" + generated.name() + ".java"), JavaFileObject.Kind.SOURCE) {
 			@Override
 			public CharSequence getCharContent(boolean ignoreEncodingErrors) {
@@ -40,7 +40,7 @@ final class InMemoryJavac {
 	 * @param outputDir where class files go, or null to only check
 	 * @return the compile errors per class name
 	 */
-	static Map<String, List<String>> compile(List<GeneratedClass> classes, int release, Path outputDir) {
+	public static Map<String, List<String>> compile(List<GeneratedClass> classes, int release, Path outputDir) {
 		DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
 		List<String> options = new ArrayList<>(List.of("--release", Integer.toString(release), "-g", "-nowarn", "-Xlint:none"));
 		if (outputDir != null) {
@@ -52,7 +52,9 @@ final class InMemoryJavac {
 			JavacTask task = (JavacTask) COMPILER.getTask(null, fileManager, diagnostics, options, null,
 				classes.stream().map(InMemoryJavac::source).toList());
 			if (outputDir != null) {
-				task.call();
+				if (!task.call() && diagnostics.getDiagnostics().stream().noneMatch(d -> d.getKind() == Diagnostic.Kind.ERROR)) {
+					return Map.of("<javac>", List.of("failed without reporting an error, probably a crash"));
+				}
 			} else {
 				task.analyze();
 			}

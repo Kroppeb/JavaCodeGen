@@ -82,12 +82,15 @@
 # Global seed; a random one is picked and printed when absent.
 # seed = 1234
 # output = "output"
-# JDK used for javac and to run the classes; defaults to the one running the harness.
+# JDK whose javac compiles the generated and the decompiled classes (9+); defaults to the one running
+# the harness. The classes always run on the JVM of the harness.
 # javaHome = "/usr/lib/jvm/java-21"
 # Without a Vineflower jar the run stops after compiling.
 # vineflowerJar = "../vineflower/build/libs/vineflower.jar"
 # vineflowerArgs = ["-jrt=1"]
 # Loop iterations and method entries the original class may use before it counts as not terminating.
-# fuel = 1000000
-# Wall-clock limit of one runner process.
-# timeoutSeconds = 300
+# fuel = 100000
+# Wall-clock limit of one run of one class, for loops that are short but slow.
+# runSeconds = 5
+# Wall-clock limit of the process that runs all classes.
+# timeoutSeconds = 1800

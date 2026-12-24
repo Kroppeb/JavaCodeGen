@@ -76,10 +76,6 @@ public final class FeatureSelector {
 		return this.stack.stream().map(FrameState::frame).toList();
 	}
 
-	public boolean isInside(Frame frame) {
-		return this.stack.stream().anyMatch(s -> s.frame == frame);
-	}
-
 	public double weight(Feature feature) {
 		double weight = this.weights.get(feature);
 		if (weight == 0) {

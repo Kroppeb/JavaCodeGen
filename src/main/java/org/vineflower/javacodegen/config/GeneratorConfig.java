@@ -70,10 +70,6 @@ public record GeneratorConfig(
 		return new GeneratorConfig(this.size, this.javaVersion, labels, this.infiniteLoops, this.weights, this.rules, this.limits, this.swarm);
 	}
 
-	public GeneratorConfig withSize(double size) {
-		return new GeneratorConfig(size, this.javaVersion, this.labels, this.infiniteLoops, this.weights, this.rules, this.limits, this.swarm);
-	}
-
 	public GeneratorConfig withRules(List<Rule> rules) {
 		return new GeneratorConfig(this.size, this.javaVersion, this.labels, this.infiniteLoops, this.weights, rules, this.limits, this.swarm);
 	}

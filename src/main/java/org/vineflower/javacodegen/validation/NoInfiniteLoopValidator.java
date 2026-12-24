@@ -2,7 +2,7 @@ package org.vineflower.javacodegen.validation;
 
 import java.util.regex.Pattern;
 
-public enum NoInfiniteLoopValidator implements FileValidator.OfText {
+public enum NoInfiniteLoopValidator implements FileValidator {
 	INSTANCE;
 
 	static final Pattern WHILETRUE_PATTERN = Pattern.compile("while\\s?\\(true\\)");

@@ -2,7 +2,7 @@ package org.vineflower.javacodegen.validation;
 
 import java.util.regex.Pattern;
 
-public enum NoStackVarValidator implements FileValidator.OfText{
+public enum NoStackVarValidator implements FileValidator {
 	INSTANCE;
 
 	static Pattern STACK_VAR_PATTERN = Pattern.compile("var100\\d\\d");

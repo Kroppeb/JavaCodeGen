@@ -2,7 +2,7 @@ package org.vineflower.javacodegen.validation;
 
 import java.util.regex.Pattern;
 
-public enum IntTrueValidator implements FileValidator.OfText {
+public enum IntTrueValidator implements FileValidator {
 	INSTANCE;
 
 	static final Pattern INT_TRUE_PATTERN = Pattern.compile("int \\w+ = true;");
