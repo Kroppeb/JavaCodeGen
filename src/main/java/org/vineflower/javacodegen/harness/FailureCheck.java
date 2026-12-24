@@ -15,6 +15,9 @@ import java.util.function.Predicate;
  * decompiled form has to produce the same signature in the same category.
  */
 final class FailureCheck implements Predicate<String> {
+	// a decompile takes milliseconds in this JVM, and enough of them find output that is different in one of ten runs
+	private static final int NONDETERMINISM_RUNS = 30;
+
 	private final String className;
 	private final Report.Category category;
 	private final String signature;
@@ -25,6 +28,9 @@ final class FailureCheck implements Predicate<String> {
 	private final List<FileValidator> validators;
 	private final Path agentJar;
 	private final Path work;
+	// the last source that showed the finding: a rare one may not show up when evaluating it again
+	private String foundIn;
+	private Outcome found;
 
 	FailureCheck(String className, Report.Category category, String signature, GeneratorConfig generator, HarnessConfig harness, Path agentJar, Path work) {
 		this.className = className;
@@ -48,6 +54,18 @@ final class FailureCheck implements Predicate<String> {
 	 * @return the details of the finding, when the candidate still shows it
 	 */
 	Optional<Outcome> evaluate(String source) {
+		if (source.equals(this.foundIn)) {
+			return Optional.of(this.found);
+		}
+		Optional<Outcome> outcome = this.evaluateAgain(source);
+		if (outcome.isPresent()) {
+			this.foundIn = source;
+			this.found = outcome.get();
+		}
+		return outcome;
+	}
+
+	private Optional<Outcome> evaluateAgain(String source) {
 		Path compiled = this.work.resolve("compiled");
 		Path decompiled = this.work.resolve("decompiled");
 		Path recompiled = this.work.resolve("recompiled");
@@ -96,6 +114,9 @@ final class FailureCheck implements Predicate<String> {
 			return this.matches(Report.Category.NOT_DECOMPILED, "", "");
 		}
 		String text = Harness.read(file);
+		if (this.category == Report.Category.DECOMPILE_NONDETERMINISTIC) {
+			return this.nondeterministic(compiled, decompiled, file, text);
+		}
 		if (text.contains(Harness.GAVE_UP_MARKER)) {
 			return this.matches(Report.Category.GAVE_UP, text, text);
 		}
@@ -125,6 +146,25 @@ final class FailureCheck implements Predicate<String> {
 			case HANG -> this.matches(Report.Category.HANG, run.detail(), text);
 			default -> Optional.empty();
 		};
+	}
+
+	/**
+	 * Whether Vineflower's output varies between runs.
+	 */
+	private Optional<Outcome> nondeterministic(Path compiled, Path decompiled, Path file, String first) {
+		for (int run = 1; run < NONDETERMINISM_RUNS; run++) {
+			try {
+				this.vineflower.decompile(compiled, decompiled);
+			} catch (IllegalStateException e) {
+				return Optional.empty();
+			}
+			String difference = OutputDifference.describe(first, Harness.read(file));
+			Optional<Outcome> outcome = difference.isEmpty() ? Optional.empty() : this.matches(this.category, difference, first);
+			if (outcome.isPresent()) {
+				return outcome;
+			}
+		}
+		return Optional.empty();
 	}
 
 	/**

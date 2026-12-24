@@ -16,6 +16,7 @@ import java.util.OptionalLong;
  * @param vineflowerJar    decompiler to test; without it the run stops after compiling
  * @param vineflowerArgs   extra arguments passed to Vineflower before the input and output paths
  * @param decompileSeconds wall-clock limit of one Vineflower process, which decompiles up to 250 classes
+ * @param decompileRuns    how often to decompile everything, to find classes whose output varies; only the first output is checked further
  * @param fuel             back-edges and method entries the original class may use before it counts as non-terminating
  * @param runSeconds       wall-clock limit of one run of one class, for loops that are short but slow
  * @param timeoutSeconds   wall-clock limit of the runner process, which runs all classes
@@ -33,6 +34,7 @@ public record HarnessConfig(
 	Optional<Path> vineflowerJar,
 	List<String> vineflowerArgs,
 	long decompileSeconds,
+	int decompileRuns,
 	long fuel,
 	long runSeconds,
 	long timeoutSeconds,
@@ -43,6 +45,7 @@ public record HarnessConfig(
 	public static final Path DEFAULT_OUTPUT = Path.of("output");
 	public static final List<String> DEFAULT_VINEFLOWER_ARGS = List.of("-jrt=1");
 	public static final long DEFAULT_DECOMPILE_SECONDS = 60;
+	public static final int DEFAULT_DECOMPILE_RUNS = 1;
 	public static final long DEFAULT_FUEL = 100_000;
 	public static final long DEFAULT_RUN_SECONDS = 5;
 	public static final long DEFAULT_TIMEOUT_SECONDS = 1800;
@@ -69,6 +72,6 @@ public record HarnessConfig(
 	public static HarnessConfig defaults() {
 		return new HarnessConfig(
 			DEFAULT_COUNT, OptionalLong.empty(), DEFAULT_OUTPUT, runningJavaHome(), DEFAULT_COMPILER, Optional.empty(), List.of(), Optional.empty(),
-			DEFAULT_VINEFLOWER_ARGS, DEFAULT_DECOMPILE_SECONDS, DEFAULT_FUEL, DEFAULT_RUN_SECONDS, DEFAULT_TIMEOUT_SECONDS, Optional.empty(), DEFAULT_VALIDATORS);
+			DEFAULT_VINEFLOWER_ARGS, DEFAULT_DECOMPILE_SECONDS, DEFAULT_DECOMPILE_RUNS, DEFAULT_FUEL, DEFAULT_RUN_SECONDS, DEFAULT_TIMEOUT_SECONDS, Optional.empty(), DEFAULT_VALIDATORS);
 	}
 }

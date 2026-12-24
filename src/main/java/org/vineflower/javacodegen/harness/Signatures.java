@@ -29,6 +29,7 @@ final class Signatures {
 			// the verifier's "Reason:" is on a line of its own, so its message tells verify errors apart
 			case RUN_ERROR -> List.of("load failure: " + firstMatching(detail, "VerifyError", "Error"));
 			case DECOMPILE_HANG -> List.of("decompile hang");
+			case DECOMPILE_NONDETERMINISTIC -> List.of("decompiled differently: " + detail.lines().findFirst().orElseThrow().substring(OutputDifference.KIND.length()));
 			case GAVE_UP -> List.of("gave up: " + exception(detail));
 			case VALIDATOR -> detail.lines().map(line -> "validator: " + normalize(line)).distinct().toList();
 			case MISMATCH -> mismatch("mismatch", detail);

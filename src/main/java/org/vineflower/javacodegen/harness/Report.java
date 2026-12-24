@@ -24,6 +24,7 @@ public final class Report {
 		// decompiler findings
 		NOT_DECOMPILED("no decompiled source"),
 		DECOMPILE_HANG("Vineflower doesn't finish"),
+		DECOMPILE_NONDETERMINISTIC("Vineflower's output varies between runs"),
 		GAVE_UP("Vineflower couldn't decompile a method"),
 		VALIDATOR("suspicious decompiled source"),
 		RECOMPILE_ERROR("decompiled code doesn't compile"),

@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -123,9 +124,12 @@ public final class Harness {
 		command.addAll(this.harness.vineflowerArgs());
 		Decompiler decompiler = new Decompiler(command, this.harness.decompileSeconds(), this.harness.output().resolve("vineflower-input"));
 		Decompiler.Result vineflower = decompiler.decompile(this.compiled, names, this.decompiled);
-		write(this.harness.output().resolve("vineflower.log"), vineflower.log());
-		report.notes.addAll(vineflower.notes());
+		StringBuilder log = new StringBuilder(vineflower.log());
+		Set<String> notes = new LinkedHashSet<>(vineflower.notes());
 		vineflower.hung().forEach((name, output) -> this.recordFailure(report, Report.Category.DECOMPILE_HANG, name, output));
+		this.decompileAgain(report, decompiler, names.stream().filter(name -> !vineflower.hung().containsKey(name)).toList(), log, notes);
+		write(this.harness.output().resolve("vineflower.log"), log.toString());
+		report.notes.addAll(notes);
 
 		// validate and recompile
 		List<FileValidator> validators = validators(this.generator, this.harness);
@@ -157,6 +161,39 @@ public final class Harness {
 
 		this.runAndCompare(report, runnable);
 		return report;
+	}
+
+	/**
+	 * Repeats the decompilation, and records each class the first time its output isn't that of the first run.
+	 */
+	private void decompileAgain(Report report, Decompiler decompiler, List<String> names, StringBuilder log, Set<String> notes) {
+		Path again = this.harness.output().resolve("decompiled-again");
+		List<String> remaining = names;
+		for (int run = 1; run < this.harness.decompileRuns(); run++) {
+			Files2.recreateDirectory(again);
+			Decompiler.Result result = decompiler.decompile(this.compiled, remaining, again);
+			log.append(result.log());
+			notes.addAll(result.notes());
+			List<String> same = new ArrayList<>();
+			for (String name : remaining) {
+				if (result.hung().containsKey(name)) {
+					this.recordFailure(report, Report.Category.DECOMPILE_HANG, name, "in run " + (run + 1) + ", but not in the first\n" + result.hung().get(name));
+					continue;
+				}
+				String difference = OutputDifference.describe(readIfExists(this.decompiled.resolve(name + ".java")), readIfExists(again.resolve(name + ".java")));
+				if (difference.isEmpty()) {
+					same.add(name);
+				} else {
+					this.recordFailure(report, Report.Category.DECOMPILE_NONDETERMINISTIC, name, difference);
+				}
+			}
+			remaining = same;
+		}
+		Files2.deleteRecursively(again);
+	}
+
+	private static String readIfExists(Path path) {
+		return Files.exists(path) ? read(path) : "";
 	}
 
 	static List<FileValidator> validators(GeneratorConfig generator, HarnessConfig harness) {
