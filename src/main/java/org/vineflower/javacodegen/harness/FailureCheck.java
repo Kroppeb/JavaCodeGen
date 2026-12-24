@@ -105,6 +105,11 @@ final class FailureCheck implements Predicate<String> {
 		if (this.category == Report.Category.RUN_ERROR) {
 			return this.loadFailure(compiled);
 		}
+		if (this.category == Report.Category.ECJ_LOAD_FAILURE) {
+			// ecj may accept a candidate that isn't valid; javac crashes itself on some valid code
+			InProcessJavac.Result other = InProcessJavac.compile(this.className, source, release, recompiled);
+			return other.success() || other.crashed() ? this.loadFailure(compiled) : Optional.empty();
+		}
 		if (this.vineflower.isEmpty()) {
 			return Optional.empty();
 		}
@@ -179,7 +184,7 @@ final class FailureCheck implements Predicate<String> {
 		Runner.Launch launch = Runner.launch(this.agentJar, Harness.CLASS_PREFIX, compiled, compiled,
 			this.harness.fuel(), this.harness.runSeconds(), this.work.resolve("results.tsv"), List.of(this.className), this.harness.timeoutSeconds());
 		Runner.Result run = launch.completed().get(this.className);
-		return run != null && run.verdict() == Runner.Verdict.ERROR ? this.matches(Report.Category.RUN_ERROR, run.detail(), "") : Optional.empty();
+		return run != null && run.verdict() == Runner.Verdict.ERROR ? this.matches(this.category, run.detail(), "") : Optional.empty();
 	}
 
 	/**

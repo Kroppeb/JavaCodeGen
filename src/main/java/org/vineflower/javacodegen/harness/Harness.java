@@ -240,6 +240,7 @@ public final class Harness {
 		javacErrors.forEach((path, failure) -> this.recordFailure(report,
 			failure.crashed() ? Report.Category.JAVAC_CRASH : Report.Category.GENERATOR_COMPILE_ERROR, className(path), failure.output()));
 		Set<String> rejected = javacErrors.keySet().stream().map(Harness::className).collect(Collectors.toSet());
+		Set<String> crashed = javacErrors.entrySet().stream().filter(e -> e.getValue().crashed()).map(e -> className(e.getKey())).collect(Collectors.toSet());
 		List<String> both = names.stream().filter(name -> !rejected.contains(name)).toList();
 
 		Map<String, Runner.Result> results = this.runAll(report, this.compiledByJavac, this.compiled, both, "runner-compilers.log");
@@ -247,6 +248,8 @@ public final class Harness {
 			return;
 		}
 		report.compilersAgree = 0;
+		// javac crashed on these, or its class doesn't load
+		List<String> onlyByEcj = new ArrayList<>(names.stream().filter(crashed::contains).toList());
 		for (String name : both) {
 			Runner.Result result = results.get(name);
 			if (result == null) {
@@ -258,9 +261,24 @@ public final class Harness {
 				}
 				case MISMATCH, HANG -> this.recordFailure(report, Report.Category.COMPILER_MISMATCH, name, result.detail());
 				case NONDETERMINISTIC -> this.recordFailure(report, Report.Category.GENERATOR_NONDETERMINISTIC, name, result.detail());
-				case ERROR -> this.recordFailure(report, Report.Category.RUN_ERROR, name, "compiled by javac\n" + result.detail());
+				case ERROR -> {
+					this.recordFailure(report, Report.Category.RUN_ERROR, name, "compiled by javac\n" + result.detail());
+					onlyByEcj.add(name);
+				}
 			}
 		}
+		this.checkLoads(report, onlyByEcj);
+	}
+
+	/**
+	 * Checks that the classes ecj compiled load, for those without a javac build to compare them with.
+	 */
+	private void checkLoads(Report report, List<String> names) {
+		this.runAll(report, this.compiled, this.compiled, names, "runner-ecj.log").forEach((name, result) -> {
+			if (result.verdict() == Runner.Verdict.ERROR) {
+				this.recordFailure(report, Report.Category.ECJ_LOAD_FAILURE, name, result.detail());
+			}
+		});
 	}
 
 	private void runAndCompare(Report report, List<String> names) {

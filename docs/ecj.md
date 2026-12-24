@@ -36,10 +36,11 @@ count = 1000
 |---|---|
 | `ecj_crash` | ecj threw an exception |
 | `compiler_mismatch` | the class behaves differently compiled by ecj, or doesn't verify; compare with the language specification, as javac can be the one that's wrong |
+| `ecj_load_failure` | ecj's class doesn't load or verify; only for classes that can't be compared, because javac crashed or its class doesn't load either |
 | `javac_crash`, `run_error` | javac crashed, or its class doesn't verify |
 | `generator_compile_error` | a compiler rejected the class; a bug in JavaCodeGen, or in the compiler if only one of them does |
 
-Shrink an `ecj_crash` or `compiler_mismatch` before looking into it:
+Shrink a finding of the first three categories before looking into it:
 
 ```sh
 ./gradlew reduce -PrunJavaHome=/path/to/jdk-25 --args="ecj.toml FuzzedClass_264"

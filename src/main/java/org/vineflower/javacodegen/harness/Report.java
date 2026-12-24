@@ -20,6 +20,7 @@ public final class Report {
 		RUN_ERROR("original doesn't load or verify (javac or harness bug)"),
 		JAVAC_CRASH("javac crashed (javac bug)"),
 		ECJ_CRASH("ecj crashed on the original (ecj bug)"),
+		ECJ_LOAD_FAILURE("ecj's class doesn't load or verify, and javac made none to compare with (ecj bug)"),
 		COMPILER_MISMATCH("the original behaves differently compiled by javac and by ecj (bug in either)"),
 		// decompiler findings
 		NOT_DECOMPILED("no decompiled source"),
