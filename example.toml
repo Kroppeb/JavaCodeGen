@@ -85,9 +85,8 @@
 # "unnamed" = 0.3  # Java 22+
 # A pattern switch case with several unnamed patterns, `case Integer _, Long _`.
 # "switch.multiPattern" = 0.5  # Java 22+
-# A guard on a pattern switch case, `case Integer x when x > 3`. Off by default, as turning it on
-# changes what every seed generates.
-# "switch.guard" = 0  # Java 21+
+# A guard on a pattern switch case, `case Integer x when x > 3`.
+# "switch.guard" = 0.5  # Java 21+
 
 # Multiply the weight of a feature in a context. ">" separates nested constructs, not necessarily
 # directly nested: "finally > switch > throw" is a throw anywhere in a switch anywhere in a finally.

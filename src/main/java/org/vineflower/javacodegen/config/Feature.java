@@ -88,9 +88,8 @@ public enum Feature {
 	UNNAMED("unnamed", Group.MAYBE, 0.3, 22),
 	// several patterns in one case label, case Integer _, Long _; they have to be unnamed
 	SWITCH_MULTI_PATTERN("switch.multiPattern", Group.MAYBE, 0.5, 22),
-	// a guard on a pattern case, case Integer x when x > 3; off by default, as it is Java 21 and would
-	// change what every existing seed generates
-	SWITCH_GUARD("switch.guard", Group.MAYBE, 0, 21),
+	// a guard on a pattern case, case Integer x when x > 3
+	SWITCH_GUARD("switch.guard", Group.MAYBE, 0.5, 21),
 	// the last catch clause catches Throwable, instead of Exception or RuntimeException
 	CATCH_THROWABLE("catch.throwable", Group.MAYBE, 0.3),
 	;
