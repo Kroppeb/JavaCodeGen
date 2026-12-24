@@ -21,6 +21,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -120,17 +121,19 @@ public class ExpressionCreator {
 	 * the code after it unreachable.
 	 */
 	public Expression buildLoopCondition(VarsEntry vars) {
+		return this.nonConstantCondition(vars, DEFAULT_DEPTH)
+			.orElseThrow(() -> new GenerationRejected("Only constant loop conditions"));
+	}
+
+	private Optional<Expression> nonConstantCondition(VarsEntry vars, int depth) {
 		for (int attempt = 0; attempt < 5; attempt++) {
-			Expression condition = this.buildCondition(vars);
+			Expression condition = this.createExpression(PrimitiveTypes.BOOLEAN, vars, depth);
 			if (!mayBeDecidedByJavac(condition)) {
-				return condition;
+				return Optional.of(condition);
 			}
 		}
-		List<Var> random = readable(vars, BasicType.RANDOM::equals);
-		if (random.isEmpty()) {
-			throw new GenerationRejected("Only constant loop conditions");
-		}
-		return this.randomInput(PrimitiveTypes.BOOLEAN, random.get(0));
+		return readable(vars, BasicType.RANDOM::equals).stream().findFirst()
+			.map(random -> this.randomInput(PrimitiveTypes.BOOLEAN, random));
 	}
 
 	/**
@@ -201,7 +204,11 @@ public class ExpressionCreator {
 			options.add(Feature.TERNARY, () -> {
 				Expression condition = this.createExpression(PrimitiveTypes.BOOLEAN, vars, depth - 1);
 				if (mayBeDecidedByJavac(condition) && !this.selector.maybe(Feature.TERNARY_CONSTANT)) {
-					condition = this.buildLoopCondition(vars);
+					Optional<Expression> other = this.nonConstantCondition(vars, depth - 1);
+					if (other.isEmpty()) {
+						return this.createExpression(type, vars, depth - 1);
+					}
+					condition = other.get();
 				}
 				return new TernaryExpression(condition, this.createExpression(type, vars, depth - 1), this.createExpression(type, vars, depth - 1), type);
 			});
