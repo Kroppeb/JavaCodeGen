@@ -14,7 +14,8 @@ cp example.toml fuzz.toml   # set harness.vineflowerJar at least
 The report is printed and written to `output/report.txt`. Every finding has a file in
 `output/failures/<category>/<class>.txt`; the classes themselves are in `output/fuzzed`,
 `output/compiled`, `output/decompiled` and `output/recompiled`. A run is reproducible from the
-global seed it prints, and a single class from the seed in its header.
+global seed, commits and config in the report, and a single class from the seed in its header. A seed
+gives other code after most changes to the generator or its config.
 
 | Category | Meaning |
 |---|---|

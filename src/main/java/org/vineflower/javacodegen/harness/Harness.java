@@ -18,6 +18,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -73,8 +74,10 @@ public final class Harness {
 		ConfigLoader.Config config = args.length > 0
 			? ConfigLoader.load(Path.of(args[0]))
 			: new ConfigLoader.Config(GeneratorConfig.defaults(), HarnessConfig.defaults());
+		// before the run, as the files can change during it
+		String origin = RunOrigin.describe(args.length > 0 ? Optional.of(Path.of(args[0])) : Optional.empty(), config.harness().knownIssues());
 		Report report = new Harness(config.generator(), config.harness()).run();
-		String text = report.toString();
+		String text = report + "\n" + origin;
 		System.out.println(text);
 		try {
 			Files.writeString(config.harness().output().resolve("report.txt"), text);
