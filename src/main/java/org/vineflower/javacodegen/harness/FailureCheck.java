@@ -23,7 +23,8 @@ final class FailureCheck implements Predicate<String> {
 	private final String signature;
 	private final GeneratorConfig generator;
 	private final HarnessConfig harness;
-	private final VineflowerLibrary vineflower;
+	// absent when the config has no jar, which only findings about decompiled code need
+	private final Optional<VineflowerLibrary> vineflower;
 	private final Ecj ecj;
 	private final List<FileValidator> validators;
 	private final Path agentJar;
@@ -38,7 +39,7 @@ final class FailureCheck implements Predicate<String> {
 		this.signature = signature;
 		this.generator = generator;
 		this.harness = harness;
-		this.vineflower = new VineflowerLibrary(harness.vineflowerJar().orElseThrow(), harness.vineflowerArgs());
+		this.vineflower = harness.vineflowerJar().map(jar -> new VineflowerLibrary(jar, harness.vineflowerArgs()));
 		this.validators = Harness.validators(generator, harness);
 		this.ecj = new Ecj(harness.ecjJar());
 		this.agentJar = agentJar;
@@ -104,8 +105,12 @@ final class FailureCheck implements Predicate<String> {
 		if (this.category == Report.Category.RUN_ERROR) {
 			return this.loadFailure(compiled);
 		}
+		if (this.vineflower.isEmpty()) {
+			return Optional.empty();
+		}
+		VineflowerLibrary vineflower = this.vineflower.get();
 		try {
-			this.vineflower.decompile(compiled, decompiled);
+			vineflower.decompile(compiled, decompiled);
 		} catch (IllegalStateException e) {
 			return Optional.empty();
 		}
@@ -115,7 +120,7 @@ final class FailureCheck implements Predicate<String> {
 		}
 		String text = Harness.read(file);
 		if (this.category == Report.Category.DECOMPILE_NONDETERMINISTIC) {
-			return this.nondeterministic(compiled, decompiled, file, text);
+			return this.nondeterministic(vineflower, compiled, decompiled, file, text);
 		}
 		if (text.contains(Harness.GAVE_UP_MARKER)) {
 			return this.matches(Report.Category.GAVE_UP, text, text);
@@ -151,10 +156,10 @@ final class FailureCheck implements Predicate<String> {
 	/**
 	 * Whether Vineflower's output varies between runs.
 	 */
-	private Optional<Outcome> nondeterministic(Path compiled, Path decompiled, Path file, String first) {
+	private Optional<Outcome> nondeterministic(VineflowerLibrary vineflower, Path compiled, Path decompiled, Path file, String first) {
 		for (int run = 1; run < NONDETERMINISM_RUNS; run++) {
 			try {
-				this.vineflower.decompile(compiled, decompiled);
+				vineflower.decompile(compiled, decompiled);
 			} catch (IllegalStateException e) {
 				return Optional.empty();
 			}
