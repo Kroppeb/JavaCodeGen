@@ -9,6 +9,7 @@ import com.sun.source.tree.TypeCastTree;
 import com.sun.source.tree.BlockTree;
 import com.sun.source.tree.CaseTree;
 import com.sun.source.tree.CatchTree;
+import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompoundAssignmentTree;
 import com.sun.source.tree.EnhancedForLoopTree;
 import com.sun.source.tree.ExpressionStatementTree;
@@ -27,7 +28,6 @@ import com.sun.source.tree.WhileLoopTree;
 import com.sun.source.util.SourcePositions;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
-import org.vineflower.javacodegen.GeneratedClass;
 
 import javax.lang.model.element.Element;
 import javax.lang.model.type.TypeKind;
@@ -41,8 +41,8 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
- * Shrinks a class while a check keeps failing. It edits whole syntax tree nodes of the generated
- * method, so it never leaves stray braces, and every candidate is compiled by the check.
+ * Shrinks a class while a check keeps failing. It edits whole syntax tree nodes of one method or of
+ * the whole class, so it never leaves stray braces, and every candidate is compiled by the check.
  */
 final class Reducer {
 	private static final Set<Tree.Kind> REPLACEABLE = Set.of(
@@ -76,15 +76,16 @@ final class Reducer {
 	}
 
 	/**
+	 * @param method the method to reduce, or null for every member of the class, which can then also be deleted
 	 * @param stillFails whether a candidate still shows the failure; it has to compile the candidate itself
 	 */
-	static String reduce(String className, String source, int release, Predicate<String> stillFails, Consumer<String> log) {
+	static String reduce(String className, String source, int release, String method, Predicate<String> stillFails, Consumer<String> log) {
 		String current = source;
 		boolean progress = true;
 		while (progress) {
 			progress = false;
 			for (Pass pass : Pass.values()) {
-				List<Edit> edits = edits(pass, className, current, release);
+				List<Edit> edits = edits(pass, className, current, release, method);
 				int i = 0;
 				while (i < edits.size()) {
 					String candidate = edits.get(i).apply(current);
@@ -93,7 +94,7 @@ final class Reducer {
 						progress = true;
 						log.accept(pass + ": " + current.lines().count() + " lines");
 						// positions changed; the edits before i already failed, so continue around i
-						edits = edits(pass, className, current, release);
+						edits = edits(pass, className, current, release, method);
 					} else {
 						i++;
 					}
@@ -103,7 +104,7 @@ final class Reducer {
 		return current;
 	}
 
-	private static List<Edit> edits(Pass pass, String className, String source, int release) {
+	private static List<Edit> edits(Pass pass, String className, String source, int release, String method) {
 		InProcessJavac.Parsed parsed = InProcessJavac.analyze(className, source, release);
 		if (parsed == null) {
 			return List.of();
@@ -111,22 +112,25 @@ final class Reducer {
 		SourcePositions positions = parsed.trees().getSourcePositions();
 		List<Edit> edits = new ArrayList<>();
 		new TreePathScanner<Void, Void>() {
-			private boolean inTest = false;
+			private boolean inScope = method == null;
 
 			@Override
-			public Void visitMethod(MethodTree method, Void unused) {
-				boolean wasInTest = this.inTest;
-				this.inTest = method.getName().contentEquals(GeneratedClass.METHOD_NAME);
+			public Void visitMethod(MethodTree tree, Void unused) {
+				if (method == null) {
+					return super.visitMethod(tree, unused);
+				}
+				boolean wasInScope = this.inScope;
+				this.inScope = tree.getName().contentEquals(method);
 				try {
-					return super.visitMethod(method, unused);
+					return super.visitMethod(tree, unused);
 				} finally {
-					this.inTest = wasInTest;
+					this.inScope = wasInScope;
 				}
 			}
 
 			@Override
 			public Void scan(Tree tree, Void unused) {
-				if (tree != null && this.inTest && this.getCurrentPath() != null) {
+				if (tree != null && this.inScope && this.getCurrentPath() != null) {
 					TreePath path = new TreePath(this.getCurrentPath(), tree);
 					switch (pass) {
 						case DELETE_STATEMENTS -> this.deletions(path);
@@ -140,6 +144,10 @@ final class Reducer {
 			private void deletions(TreePath path) {
 				Tree parent = path.getParentPath().getLeaf();
 				if (path.getLeaf() instanceof StatementTree && (parent instanceof BlockTree || parent instanceof CaseTree)) {
+					this.replace(path.getLeaf(), "");
+				}
+				if (parent instanceof ClassTree && (path.getLeaf() instanceof MethodTree || path.getLeaf() instanceof VariableTree || path.getLeaf() instanceof ClassTree)) {
+					// a method, field or nested type; only scanned when reducing the whole class
 					this.replace(path.getLeaf(), "");
 				}
 				if (path.getLeaf() instanceof BlockTree block) {

@@ -26,6 +26,18 @@ global seed it prints, and a single class from the seed in its header.
 | `mismatch` | the recompiled class prints, throws or calls something else than the original |
 | `hang` | the recompiled class doesn't terminate where the original did |
 
+## Playground
+
+```sh
+./gradlew playground --args="fuzz.toml"   # optionally a port after the config, default 8080
+```
+
+Serves a page on `http://localhost:8080/` where you type Java and see Vineflower's output, whether it
+recompiles, the matching issues in `harness.knownIssues`, and the bytecode. It uses the config's
+Vineflower jar and arguments, and its Java version as the default `--release`. When the output gives up
+or doesn't recompile, Reduce shrinks the source while it keeps that signature; undo brings the
+original back.
+
 ## Configuration
 
 `example.toml` lists every setting with its default. The generator part:

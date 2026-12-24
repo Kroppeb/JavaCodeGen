@@ -22,7 +22,7 @@ class ReducerTest {
 
 		Predicate<String> check = source -> source.contains(" % ")
 			&& InProcessJavac.compile(name, source, config.javaVersion(), dir).success();
-		String reduced = Reducer.reduce(name, original, config.javaVersion(), check, line -> {
+		String reduced = Reducer.reduce(name, original, config.javaVersion(), GeneratedClass.METHOD_NAME, check, line -> {
 		});
 
 		assertTrue(check.test(reduced));

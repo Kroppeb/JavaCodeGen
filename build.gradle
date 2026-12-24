@@ -65,3 +65,11 @@ tasks.register('reduce', JavaExec) {
     workingDir = rootDir
     jvmArgs '-ea'
 }
+
+tasks.register('playground', JavaExec) {
+    description = 'A local web page that compiles, decompiles and recompiles what you type: --args="<config> [port]"'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'org.vineflower.javacodegen.harness.Playground'
+    workingDir = rootDir
+    jvmArgs '-ea'
+}

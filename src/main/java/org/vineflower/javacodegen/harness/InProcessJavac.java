@@ -15,6 +15,7 @@ import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 /**
  * javac of the running JDK, for the many small compiles of the reducer.
@@ -36,18 +37,27 @@ final class InProcessJavac {
 	}
 
 	static Result compile(String className, String source, int release, Path outputDir) {
+		return compile(Map.of(className, source), release, outputDir);
+	}
+
+	/**
+	 * @param sources the source of each top-level class, by class name
+	 */
+	static Result compile(Map<String, String> sources, int release, Path outputDir) {
 		DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
 		List<String> options = List.of("--release", Integer.toString(release), "-g", "-nowarn", "-proc:none", "-d", outputDir.toString());
 		try {
-			COMPILER.getTask(null, null, diagnostics, options, null, List.of(source(className, source))).call();
+			COMPILER.getTask(null, null, diagnostics, options, null,
+				sources.entrySet().stream().map(e -> source(e.getKey(), e.getValue())).toList()).call();
 		} catch (RuntimeException | AssertionError e) {
 			return new Result("", true);
 		}
 		StringBuilder errors = new StringBuilder();
 		for (Diagnostic<? extends JavaFileObject> diagnostic : diagnostics.getDiagnostics()) {
 			if (diagnostic.getKind() == Diagnostic.Kind.ERROR) {
+				String file = diagnostic.getSource() == null ? "<none>" : Path.of(diagnostic.getSource().toUri().getPath()).getFileName().toString();
 				// the command line format, which Signatures understands
-				errors.append(className).append(".java:").append(diagnostic.getLineNumber()).append(": error: ")
+				errors.append(file).append(':').append(diagnostic.getLineNumber()).append(": error: ")
 					.append(diagnostic.getMessage(null)).append('\n');
 			}
 		}

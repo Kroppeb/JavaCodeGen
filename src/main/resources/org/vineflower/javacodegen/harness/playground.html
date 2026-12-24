@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vineflower Playground</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/clike/clike.min.js"></script>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f6f7f9; --panel: #ffffff; --text: #1d2430; --muted: #687385; --border: #d9dee6;
+  --accent: #2f6fdf; --on-accent: #ffffff; --ok: #17713e; --bad: #c4362c; --warn: #8a5700;
+  --errline: rgba(196, 54, 44, 0.12); --chip: #eef2f8;
+  --kw: #7a3bbd; --str: #a3501b; --num: #1b6f8a; --com: #56606f; --type: #1f6f43;
+  --atom: #b02a6b; --def: #1d55c4; --meta: #7a5c00;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14171c; --panel: #1b1f26; --text: #dde3ec; --muted: #8b95a5; --border: #2c323c;
+    --accent: #6ea0ff; --on-accent: #0b1220; --ok: #4cc07f; --bad: #ff7468; --warn: #e0a23a;
+    --errline: rgba(255, 116, 104, 0.15); --chip: #252b35;
+    --kw: #c79bff; --str: #e8a06a; --num: #6cc6e0; --com: #8f99a8; --type: #7fd3a1;
+    --atom: #ff8fc4; --def: #8ab4ff; --meta: #d9b65e;
+  }
+}
+* { box-sizing: border-box; scrollbar-color: var(--border) var(--panel); }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--bg); color: var(--text);
+  font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  display: flex; flex-direction: column;
+}
+header {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+  padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--panel);
+}
+header h1 { font-size: 14px; margin: 0 8px 0 0; font-weight: 600; }
+header label { color: var(--muted); display: flex; align-items: center; gap: 6px; }
+header input[type=text], header input[type=number] {
+  background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 4px;
+  padding: 3px 6px; font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+header input[type=number] { width: 4em; }
+header input[type=text] { width: 16em; }
+header select {
+  background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 4px;
+  padding: 3px 6px; font: inherit; max-width: 28em;
+}
+button {
+  background: var(--accent); color: var(--on-accent); border: 0; border-radius: 4px; padding: 4px 12px;
+  font: inherit; font-weight: 600; cursor: pointer;
+}
+#status { margin-left: auto; color: var(--muted); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.chip { background: var(--chip); border: 1px solid var(--border); border-radius: 10px; padding: 1px 8px; font-size: 12px; }
+.chip.ok { color: var(--ok); } .chip.bad { color: var(--bad); } .chip.warn { color: var(--warn); }
+main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1px; background: var(--border); }
+section { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--panel); }
+section > .bar {
+  display: flex; align-items: center; gap: 4px; padding: 0 8px; height: 30px; flex: none;
+  border-bottom: 1px solid var(--border); color: var(--muted); font-weight: 600; font-size: 12px;
+}
+.tab { background: none; color: var(--muted); padding: 4px 8px; border-radius: 4px; font-weight: 600; }
+.tab.active { background: var(--chip); color: var(--text); }
+.pane { flex: 1; min-height: 0; position: relative; }
+.pane > textarea, .pane > pre, .pane .CodeMirror {
+  position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; border: 0; resize: none;
+  background: var(--panel); color: var(--text); font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.pane > pre { overflow: auto; padding: 8px; white-space: pre; }
+.pane > pre.err { color: var(--bad); }
+.CodeMirror-scrollbar-filler, .CodeMirror-gutter-filler { background: var(--panel); }
+.CodeMirror-gutters { background: var(--panel); border-right: 1px solid var(--border); }
+.CodeMirror-linenumber { color: var(--muted); }
+.CodeMirror-cursor { border-left-color: var(--text); }
+.CodeMirror-selected, .CodeMirror-focused .CodeMirror-selected { background: var(--chip) !important; }
+/* .cm-s-default: CodeMirror's own theme colors tokens with that, and they are made for a white background */
+.cm-s-default .cm-keyword, .cm-s-default .cm-builtin { color: var(--kw); }
+.cm-s-default .cm-atom { color: var(--atom); }
+.cm-s-default .cm-string, .cm-s-default .cm-string-2 { color: var(--str); }
+.cm-s-default .cm-number { color: var(--num); }
+.cm-s-default .cm-comment { color: var(--com); font-style: italic; }
+.cm-s-default .cm-type, .cm-s-default .cm-variable-3 { color: var(--type); }
+.cm-s-default .cm-def { color: var(--def); }
+.cm-s-default .cm-meta, .cm-s-default .cm-qualifier { color: var(--meta); }
+.cm-s-default .cm-variable, .cm-s-default .cm-variable-2, .cm-s-default .cm-property,
+.cm-s-default .cm-operator, .cm-s-default .cm-bracket, .cm-s-default .cm-tag, .cm-s-default .cm-attribute { color: var(--text); }
+.cm-s-default .cm-error { color: var(--bad); }
+.CodeMirror-matchingbracket { color: var(--ok) !important; }
+.errline { background: var(--errline); }
+.hidden { display: none !important; }
+@media (max-width: 900px) {
+  main { grid-template-columns: 1fr; grid-auto-rows: minmax(300px, 1fr); overflow: auto; }
+  #status { margin-left: 0; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Vineflower Playground</h1>
+  <label>--release <input id="release" type="number" min="8" max="21"></label>
+  <label>Vineflower args <input id="vfargs" type="text" spellcheck="false"></label>
+  <label><input id="auto" type="checkbox" checked> auto</label>
+  <button id="go" title="Ctrl+Enter">Run</button>
+  <span id="reduceBox" class="hidden">
+    <select id="sig" title="The signature to keep"></select>
+    <button id="reduce" title="Shrink the source while it keeps this signature">Reduce</button>
+  </span>
+  <div id="status"></div>
+</header>
+<main>
+  <section>
+    <div class="bar">Source</div>
+    <div class="pane" id="srcPane"><textarea id="src" spellcheck="false"></textarea></div>
+  </section>
+  <section>
+    <div class="bar">Decompiled</div>
+    <div class="pane" id="outPane"><textarea id="out" readonly spellcheck="false"></textarea></div>
+  </section>
+  <section>
+    <div class="bar">
+      <button class="tab active" data-tab="errors">Errors</button>
+      <button class="tab" data-tab="bytecode">Bytecode</button>
+    </div>
+    <div class="pane"><pre id="errors"></pre><pre id="bytecode" class="hidden"></pre></div>
+  </section>
+</main>
+<script>
+const SAMPLE = `import java.util.*;
+
+public class Main {
+    public void test(Random rnd) {
+        { Object a = null; }
+        { int b = 1; System.out.println(b); }
+    }
+}
+`;
+const $ = id => document.getElementById(id);
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+};
+
+let src, out;
+if (window.CodeMirror) {
+  const opts = { mode: 'text/x-java', lineNumbers: true, indentUnit: 4, tabSize: 4, indentWithTabs: true };
+  src = CodeMirror.fromTextArea($('src'), opts);
+  out = CodeMirror.fromTextArea($('out'), { ...opts, readOnly: true });
+} else {
+  // offline: plain text areas with the same interface
+  const wrap = ta => ({
+    getValue: () => ta.value, setValue: v => { ta.value = v; },
+    on: (ev, f) => ta.addEventListener('input', f),
+    addLineClass() {}, removeLineClass() {}, lineCount: () => 0,
+    setOption(name, v) { if (name === 'readOnly') ta.readOnly = v; },
+  });
+  src = wrap($('src')); out = wrap($('out'));
+  $('src').addEventListener('keydown', e => {
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      const t = e.target, s = t.selectionStart;
+      t.value = t.value.slice(0, s) + '\t' + t.value.slice(t.selectionEnd);
+      t.selectionStart = t.selectionEnd = s + 1;
+    }
+  });
+}
+src.setValue(store.get('jcg.source') ?? SAMPLE);
+
+document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+function showTab(name) {
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  $('errors').classList.toggle('hidden', name !== 'errors');
+  $('bytecode').classList.toggle('hidden', name !== 'bytecode');
+}
+
+function chip(text, kind) {
+  const c = document.createElement('span');
+  c.className = 'chip ' + (kind || '');
+  c.textContent = text;
+  return c;
+}
+
+let marked = [];
+function markErrors(decompiled, errors) {
+  marked.forEach(l => out.removeLineClass(l, 'background', 'errline'));
+  marked = [];
+  if (!errors) return;
+  // the joined output of several files has a header line before each
+  const starts = {};
+  const lines = decompiled.split('\n');
+  lines.forEach((l, i) => { const m = l.match(/^\/\/ ==== (.+)$/); if (m) starts[m[1].split('/').pop()] = i + 1; });
+  for (const m of errors.matchAll(/^(\S+\.java):(\d+): error/gm)) {
+    const line = (starts[m[1]] ?? 0) + Number(m[2]) - 1;
+    if (line < lines.length) { out.addLineClass(line, 'background', 'errline'); marked.push(line); }
+  }
+}
+
+let seq = 0;
+async function run() {
+  const source = src.getValue();
+  store.set('jcg.source', source);
+  store.set('jcg.release', $('release').value);
+  store.set('jcg.vfargs', $('vfargs').value);
+  const mine = ++seq;
+  const status = $('status');
+  status.replaceChildren(chip('running…'));
+  let r;
+  try {
+    const resp = await fetch('/run', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source, release: Number($('release').value), vineflowerArgs: $('vfargs').value }),
+    });
+    r = await resp.json();
+  } catch (e) {
+    if (mine === seq) status.replaceChildren(chip('server unreachable', 'bad'));
+    return;
+  }
+  if (mine !== seq) return;
+
+  const chips = [];
+  let errorText = '';
+  if (r.compileErrors) {
+    chips.push(chip('source doesn\'t compile', 'warn'));
+    errorText = 'javac (source)\n' + r.compileErrors;
+    out.setValue('');
+  } else if (r.decompileError) {
+    chips.push(chip('Vineflower threw', 'bad'));
+    errorText = r.decompileError;
+    out.setValue('');
+  } else {
+    out.setValue(r.decompiled);
+    if (r.signatures.some(s => s.startsWith('gave up'))) chips.push(chip('gave up', 'bad'));
+    if (r.recompileErrors) {
+      chips.push(chip('doesn\'t recompile', 'bad'));
+      errorText = 'javac (decompiled)\n' + r.recompileErrors;
+    } else if (!r.signatures.length) {
+      chips.push(chip('recompiles', 'ok'));
+    }
+    if (r.signatures.length) errorText += '\nsignatures\n' + r.signatures.map(s => '  ' + s).join('\n') + '\n';
+    if (r.knownIssues.length) {
+      r.knownIssues.forEach(n => chips.push(chip(n)));
+      errorText += '\nknown issues: ' + r.knownIssues.join(', ') + '\n';
+    }
+    chips.push(chip(`javac ${r.compileMillis} ms · VF ${r.decompileMillis} ms`));
+  }
+  showSignatures(r.signatures || []);
+  markErrors(r.decompiled || '', r.recompileErrors);
+  $('errors').textContent = errorText || 'no errors';
+  $('errors').classList.toggle('err', !!errorText && !r.decompiled);
+  $('bytecode').textContent = r.bytecode || '';
+  status.replaceChildren(...chips);
+}
+
+function showSignatures(signatures) {
+  if (reducing) return;
+  const keep = $('sig').value;
+  $('sig').replaceChildren(...signatures.map(s => new Option(s, s, false, s === keep)));
+  $('sig').classList.toggle('hidden', signatures.length < 2);
+  $('reduceBox').classList.toggle('hidden', !signatures.length);
+}
+
+let reducing = null;
+async function reduce() {
+  if (reducing) { reducing.abort(); return; }
+  reducing = new AbortController();
+  src.setOption('readOnly', true);
+  $('reduce').textContent = 'Stop';
+  const status = $('status');
+  status.replaceChildren(chip('reducing…'));
+  let result = null;
+  try {
+    const resp = await fetch('/reduce', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: reducing.signal,
+      body: JSON.stringify({
+        source: src.getValue(), release: Number($('release').value), vineflowerArgs: $('vfargs').value,
+        signature: $('sig').value,
+      }),
+    });
+    // a line of JSON per step and an empty one per candidate
+    const reader = resp.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffered = '', candidates = 0;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffered += value;
+      let nl;
+      while ((nl = buffered.indexOf('\n')) >= 0) {
+        const line = buffered.slice(0, nl);
+        buffered = buffered.slice(nl + 1);
+        if (!line) { candidates++; continue; }
+        const msg = JSON.parse(line);
+        if (msg.step) status.replaceChildren(chip(`reducing · ${msg.step} · ${candidates} tried`));
+        else result = msg;
+      }
+    }
+  } catch (e) {
+    if (e.name !== 'AbortError') status.replaceChildren(chip('server unreachable', 'bad'));
+  }
+  reducing = null;
+  src.setOption('readOnly', false);
+  $('reduce').textContent = 'Reduce';
+  if (result?.error) status.replaceChildren(chip(result.error, 'bad'));
+  else if (result) src.setValue(result.source);  // undo brings the original back
+  else if (!status.textContent.includes('unreachable')) status.replaceChildren(chip('reduction stopped'));
+  if (result?.source && !$('auto').checked) run();
+}
+
+let timer;
+src.on('change', () => {
+  if (!$('auto').checked || reducing) return;
+  clearTimeout(timer);
+  timer = setTimeout(run, 600);
+});
+$('go').addEventListener('click', run);
+$('reduce').addEventListener('click', reduce);
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); }
+});
+
+// filled in by the server from its config
+const DEFAULTS = /*DEFAULTS*/null;
+$('release').value = store.get('jcg.release') ?? DEFAULTS.release;
+$('vfargs').value = store.get('jcg.vfargs') ?? DEFAULTS.vineflowerArgs;
+run();
+</script>
+</body>
+</html>
