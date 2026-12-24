@@ -1,5 +1,6 @@
 package org.vineflower.javacodegen.creating;
 
+import org.vineflower.javacodegen.config.Frame;
 import org.vineflower.javacodegen.Context;
 import org.vineflower.javacodegen.Creator;
 import org.vineflower.javacodegen.statement.*;
@@ -55,7 +56,7 @@ public class LabeledCreator {
 		VarsEntry inVars
 	) {
 		// labeled, but no breaks
-		Statement st = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, inVars, false);
+		Statement st = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, inVars, false, Frame.LABEL);
 
 		if (st instanceof LabelImpossible) {
 			throw new RuntimeException("LabelImpossible");
@@ -74,7 +75,7 @@ public class LabeledCreator {
 		context.mustBreak();
 
 		// labeled, with breaks
-		Statement st = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, inVars, false);
+		Statement st = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, inVars, false, Frame.LABEL);
 
 		if (st instanceof LabelImpossible) {
 			throw new RuntimeException("LabelImpossible");
@@ -96,7 +97,7 @@ public class LabeledCreator {
 		context.canBreak();
 
 		// labeled, with breaks
-		Statement st = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, inVars, true);
+		Statement st = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, inVars, true, Frame.LABEL);
 
 		if (st instanceof LabelImpossible) {
 			throw new RuntimeException("LabelImpossible");

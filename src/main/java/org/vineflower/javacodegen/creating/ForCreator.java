@@ -1,5 +1,6 @@
 package org.vineflower.javacodegen.creating;
 
+import org.vineflower.javacodegen.config.Frame;
 import org.vineflower.javacodegen.Context;
 import org.vineflower.javacodegen.Creator;
 import org.vineflower.javacodegen.expression.Expression;
@@ -43,7 +44,8 @@ public class ForCreator {
 		vars.create(var, true);
 		vars.freeze();
 
-		var body = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, inVars);
+		Expression update = context.expressionCreator.buildLoopUpdate(var);
+		var body = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, vars, Frame.FOR);
 
 		List<? extends SimpleSingleNoFallThroughStatement>[] breakOuts = context.splitBreakOuts(
 			rng, body.breakOuts(), true, true, true);
@@ -53,7 +55,7 @@ public class ForCreator {
 			new VarDefStatement.VarDeclaration(var, 0, context.expressionCreator.createExpression(outerType, inVars)),
 			null,
 			body,
-			context.expressionCreator.buildIncrement(var, vars),
+			update,
 			breakOuts[1],
 			breakOuts[2],
 			breakOuts[0]
@@ -72,7 +74,8 @@ public class ForCreator {
 		vars.create(var, true);
 		vars.freeze();
 
-		var body = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, inVars);
+		Expression update = context.expressionCreator.buildLoopUpdate(var);
+		var body = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, vars, Frame.FOR);
 
 		List<? extends SimpleSingleNoFallThroughStatement>[] breakOuts = context.splitBreakOuts(
 			rng, body.breakOuts(), false, true, true);
@@ -82,7 +85,7 @@ public class ForCreator {
 			new VarDefStatement.VarDeclaration(var, 0, context.expressionCreator.createExpression(outerType, inVars)),
 			context.expressionCreator.buildCondition(var),
 			body,
-			context.expressionCreator.buildIncrement(var, vars),
+			update,
 			breakOuts[1],
 			breakOuts[2],
 			breakOuts[0]
@@ -100,7 +103,8 @@ public class ForCreator {
 		vars.create(var, true);
 		vars.freeze();
 
-		var body = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, inVars);
+		Expression update = context.expressionCreator.buildLoopUpdate(var);
+		var body = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, vars, Frame.FOR);
 
 		List<? extends SimpleSingleNoFallThroughStatement>[] breakOuts = context.splitBreakOuts(
 			rng, body.breakOuts(), false, false, true);
@@ -112,7 +116,7 @@ public class ForCreator {
 			new VarDefStatement.VarDeclaration(var, 0, context.expressionCreator.createExpression(outerType, inVars)),
 			null,
 			body,
-			context.expressionCreator.buildIncrement(var, vars),
+			update,
 			breakOuts[1],
 			breakOuts[2],
 			breakOuts[0]

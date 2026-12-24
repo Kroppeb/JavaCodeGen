@@ -2,9 +2,65 @@ package org.vineflower.javacodegen.vars;
 
 import org.vineflower.javacodegen.types.Type;
 
-public record Var(String name, Type type, FinalType finalType) {
+/**
+ * A local variable. Identity matters: two variables are never equal, even with the same name.
+ * <p>
+ * Effective finality doesn't depend on source order, so a variable that is modified anywhere
+ * can never be captured by a lambda, and a captured one can never be modified afterwards.
+ */
+public final class Var {
+	private final String name;
+	private final Type type;
+	private final FinalType finalType;
+	private boolean modified;
+	private boolean captured;
+
+	public Var(String name, Type type, FinalType finalType) {
+		this.name = name;
+		this.type = type;
+		this.finalType = finalType;
+	}
+
+	public String name() {
+		return this.name;
+	}
+
+	public Type type() {
+		return this.type;
+	}
+
+	public FinalType finalType() {
+		return this.finalType;
+	}
+
+	public boolean canModify() {
+		return !this.finalType.isFinal() && !this.captured;
+	}
+
+	public void markModified() {
+		if (!this.canModify()) {
+			throw new IllegalStateException("Can't modify " + this.name);
+		}
+		this.modified = true;
+	}
+
+	public boolean canCapture() {
+		return !this.modified;
+	}
+
+	public void markCaptured() {
+		if (!this.canCapture()) {
+			throw new IllegalStateException("Can't capture modified " + this.name);
+		}
+		this.captured = true;
+	}
 
 	public void javaLike(StringBuilder builder) {
 		builder.append(this.name);
+	}
+
+	@Override
+	public String toString() {
+		return "Var[" + this.name + ": " + this.type.toJava() + "]";
 	}
 }

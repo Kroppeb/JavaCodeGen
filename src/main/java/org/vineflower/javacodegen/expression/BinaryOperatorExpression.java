@@ -1,12 +1,11 @@
 package org.vineflower.javacodegen.expression;
 
+import org.vineflower.javacodegen.types.Type;
 
-public record BinaryOperatorExpression(
-		Expression left,
-		Expression right,
-		Operator op
-) implements Expression {
-
+/**
+ * An arithmetic, bitwise or shift operation, or string concatenation.
+ */
+public record BinaryOperatorExpression(Expression left, Expression right, Operator op, Type type) implements Expression {
 	@Override
 	public boolean isConstant() {
 		return this.left.isConstant() && this.right.isConstant();
@@ -14,19 +13,32 @@ public record BinaryOperatorExpression(
 
 	@Override
 	public void javaLike(StringBuilder builder) {
-		this.left().javaLike(builder);
-		builder.append(" ").append(this.op.s).append(" ");
-		this.right().javaLike(builder);
+		Expression.nested(this.left, builder);
+		builder.append(' ').append(this.op.symbol).append(' ');
+		Expression.nested(this.right, builder);
 	}
 
-	enum Operator {
-		ADD("+"), SUB("-"), MUL("*"), DIV("/"), MOD("/"), AND("&"), OR("|"), XOR("^"),
+	public enum Operator {
+		ADD("+"), SUB("-"), MUL("*"), DIV("/"), MOD("%"),
+		AND("&"), OR("|"), XOR("^"),
 		SHL("<<"), SHR(">>"), USHR(">>>");
 
-		final String s;
+		private final String symbol;
 
-		Operator(String s) {
-			this.s = s;
+		Operator(String symbol) {
+			this.symbol = symbol;
+		}
+
+		public String symbol() {
+			return this.symbol;
+		}
+
+		public boolean isArithmetic() {
+			return this.ordinal() <= MOD.ordinal();
+		}
+
+		public boolean isShift() {
+			return this == SHL || this == SHR || this == USHR;
 		}
 	}
 }

@@ -1,5 +1,6 @@
 package org.vineflower.javacodegen.creating;
 
+import org.vineflower.javacodegen.config.Frame;
 import org.vineflower.javacodegen.Context;
 import org.vineflower.javacodegen.Creator;
 import org.vineflower.javacodegen.expression.Expression;
@@ -41,7 +42,7 @@ public class IfCreator {
 		VarsEntry inVars
 	) {
 		var condition = context.expressionCreator.buildCondition(inVars);
-		var ifBlock = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, inVars);
+		var ifBlock = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, inVars, Frame.IF);
 
 		return createIf(
 			inVars,
@@ -63,10 +64,10 @@ public class IfCreator {
 	) {
 		var condition = context.expressionCreator.buildCondition(inVars);
 
-		var ifBlock = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, inVars, ifCompletes);
+		var ifBlock = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, inVars, ifCompletes, Frame.IF);
 		context.applyBreakOuts(ifBlock.breakOuts());
 
-		var elseBlock = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, inVars, elseCompletes);
+		var elseBlock = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, inVars, elseCompletes, Frame.ELSE);
 
 		var breakOuts = mergeBreakOuts(ifBlock.breakOuts(), elseBlock.breakOuts());
 

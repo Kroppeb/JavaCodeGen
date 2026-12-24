@@ -1,0 +1,129 @@
+package org.vineflower.javacodegen.config;
+
+import java.util.Arrays;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * A choice the generator can make. The key is what config files, rules and limits refer to.
+ * <p>
+ * Features of the same {@link Group} compete with each other; a "maybe" feature
+ * (group {@link Group#MAYBE}) competes against a fixed weight of 1 for "don't".
+ */
+public enum Feature {
+	// statements
+	LABEL("label", Group.STATEMENT, 2),
+	IF("if", Group.STATEMENT, 3),
+	WHILE("while", Group.STATEMENT, 2),
+	FOR("for", Group.STATEMENT, 2),
+	SCOPE("scope", Group.STATEMENT, 1),
+	SYNC("sync", Group.STATEMENT, 2),
+	TRY("try", Group.STATEMENT, 4),
+	FOREACH("foreach", Group.STATEMENT, 2),
+	SWITCH("switch", Group.STATEMENT, 2),
+
+	// simple statements
+	EMPTY("empty", Group.SIMPLE_STATEMENT, 0.05),
+	VAR_DEF("varDef", Group.SIMPLE_STATEMENT, 0.33),
+	EXPRESSION_STATEMENT("expressionStatement", Group.SIMPLE_STATEMENT, 0.62),
+
+	// statements that don't complete normally
+	RETURN("return", Group.JUMP, 1),
+	THROW("throw", Group.JUMP, 1),
+	BREAK("break", Group.JUMP, 1),
+	CONTINUE("continue", Group.JUMP, 1),
+
+	SWITCH_STRING("switch.string", Group.SWITCH_KIND, 1),
+	SWITCH_INT("switch.int", Group.SWITCH_KIND, 1),
+	SWITCH_ENUM("switch.enum", Group.SWITCH_KIND, 1),
+	SWITCH_PATTERN("switch.pattern", Group.SWITCH_KIND, 1, 21),
+
+	TRY_RESOURCE("try.resource", Group.MAYBE, 0.5),
+	CATCH_MULTI("catch.multi", Group.MAYBE, 0.3),
+	CATCH_EXTRA("catch.extra", Group.MAYBE, 0.5),
+
+	// expression statements
+	ASSIGN("assign", Group.STATEMENT_EXPRESSION, 3),
+	COMPOUND_ASSIGN("compoundAssign", Group.STATEMENT_EXPRESSION, 3),
+	INCREMENT("increment", Group.STATEMENT_EXPRESSION, 1.5),
+	PRINT("print", Group.STATEMENT_EXPRESSION, 2),
+	RUN_LAMBDA("lambda.run", Group.STATEMENT_EXPRESSION, 0.5),
+
+	// expressions producing a value, on top of literals and variables
+	BINARY("binary", Group.EXPRESSION, 1),
+	TERNARY("ternary", Group.EXPRESSION, 0.3),
+	CAST("cast", Group.EXPRESSION, 0.3),
+	SWITCH_EXPRESSION("switchExpr", Group.EXPRESSION, 0.2, 14),
+	LAMBDA("lambda", Group.EXPRESSION, 0.2),
+	INSTANCEOF("instanceof", Group.EXPRESSION, 0.3),
+	INSTANCEOF_PATTERN("instanceof.pattern", Group.MAYBE, 1, 16),
+	SWITCH_EXPRESSION_BLOCK("switchExpr.block", Group.MAYBE, 0.7, 14),
+	;
+
+	public static final String JUMP_OUT = "jumpOut";
+
+	private static final Map<String, Feature> BY_KEY = Arrays.stream(values())
+		.collect(Collectors.toUnmodifiableMap(Feature::key, Function.identity()));
+
+	private final String key;
+	private final Group group;
+	private final double defaultWeight;
+	private final int minJavaVersion;
+
+	Feature(String key, Group group, double defaultWeight, int minJavaVersion) {
+		this.key = key;
+		this.group = group;
+		this.defaultWeight = defaultWeight;
+		this.minJavaVersion = minJavaVersion;
+	}
+
+	Feature(String key, Group group, double defaultWeight) {
+		this(key, group, defaultWeight, 0);
+	}
+
+	public String key() {
+		return this.key;
+	}
+
+	public Group group() {
+		return this.group;
+	}
+
+	public double defaultWeight() {
+		return this.defaultWeight;
+	}
+
+	public int minJavaVersion() {
+		return this.minJavaVersion;
+	}
+
+	/**
+	 * Counters a limit can refer to besides the feature's own key.
+	 */
+	public boolean isJumpOut() {
+		return this.group == Group.JUMP;
+	}
+
+	public static Feature byKey(String key) {
+		Feature feature = BY_KEY.get(key);
+		if (feature == null) {
+			throw new IllegalArgumentException("Unknown feature: " + key);
+		}
+		return feature;
+	}
+
+	public static boolean isCounter(String key) {
+		return JUMP_OUT.equals(key) || BY_KEY.containsKey(key);
+	}
+
+	public enum Group {
+		STATEMENT,
+		SIMPLE_STATEMENT,
+		JUMP,
+		SWITCH_KIND,
+		STATEMENT_EXPRESSION,
+		EXPRESSION,
+		MAYBE,
+	}
+}

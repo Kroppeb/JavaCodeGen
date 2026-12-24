@@ -1,27 +1,22 @@
 package org.vineflower.javacodegen.expression;
 
+import org.vineflower.javacodegen.types.Type;
 
 import java.util.List;
 
-public record InstanceMethodInvocationExpression(
-		Expression instance,
-		String name,
-		List<? extends Expression> parameters
-) implements Expression {
+/**
+ * @param type the return type, null for void
+ */
+public record InstanceMethodInvocationExpression(Expression instance, String name, List<? extends Expression> arguments, Type type) implements Expression {
+	@Override
+	public boolean isAtomic() {
+		return true;
+	}
+
 	@Override
 	public void javaLike(StringBuilder builder) {
-		this.instance.javaLike(builder);
-		builder.append(".");
-		builder.append(this.name);
-		builder.append("(");
-		boolean first = true;
-		for (Expression parameter : this.parameters) {
-			if (!first) {
-				builder.append(", ");
-			}
-			first = false;
-			parameter.javaLike(builder);
-		}
-		builder.append(")");
+		Expression.nested(this.instance, builder);
+		builder.append('.').append(this.name);
+		Expression.arguments(this.arguments, builder);
 	}
 }

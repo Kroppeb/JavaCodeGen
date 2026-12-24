@@ -1,0 +1,124 @@
+package org.vineflower.javacodegen;
+
+import com.sun.source.tree.CatchTree;
+import com.sun.source.tree.CompilationUnitTree;
+import com.sun.source.tree.IdentifierTree;
+import com.sun.source.tree.InstanceOfTree;
+import com.sun.source.tree.LambdaExpressionTree;
+import com.sun.source.tree.Tree;
+import com.sun.source.tree.TryTree;
+import com.sun.source.tree.VariableTree;
+import com.sun.source.util.TreePath;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.vineflower.javacodegen.config.Feature;
+import org.vineflower.javacodegen.config.GeneratorConfig;
+
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * AC10: each expression feature shows up in the source when it is weighted up, and that source compiles.
+ */
+class FeaturePresenceTest {
+	private static final int SEEDS = 60;
+
+	static Stream<Arguments> features() {
+		return Stream.of(
+			Arguments.of(Feature.TERNARY, has(Tree.Kind.CONDITIONAL_EXPRESSION)),
+			Arguments.of(Feature.CAST, has(Tree.Kind.TYPE_CAST)),
+			Arguments.of(Feature.INSTANCEOF, has(Tree.Kind.INSTANCE_OF)),
+			Arguments.of(Feature.INSTANCEOF_PATTERN, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.INSTANCE_OF).stream()
+				.anyMatch(p -> ((InstanceOfTree) p.getLeaf()).getPattern() != null)),
+			Arguments.of(Feature.SWITCH_EXPRESSION, has(Tree.Kind.SWITCH_EXPRESSION)),
+			Arguments.of(Feature.SWITCH_EXPRESSION_BLOCK, has(Tree.Kind.YIELD)),
+			Arguments.of(Feature.LAMBDA, (Predicate<CompilationUnitTree>) FeaturePresenceTest::hasCapturingLambda),
+			Arguments.of(Feature.RUN_LAMBDA, has(Tree.Kind.LAMBDA_EXPRESSION)),
+			Arguments.of(Feature.CATCH_MULTI, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.CATCH).stream()
+				.anyMatch(p -> ((CatchTree) p.getLeaf()).getParameter().getType().getKind() == Tree.Kind.UNION_TYPE)),
+			Arguments.of(Feature.CATCH_EXTRA, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.TRY).stream()
+				.anyMatch(p -> ((TryTree) p.getLeaf()).getCatches().size() >= 3))
+		);
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("features")
+	void isGenerated(Feature feature, Predicate<CompilationUnitTree> present) {
+		GeneratorConfig config = boosted(feature);
+		// features that depend on a parent feature need the parent too
+		if (feature == Feature.INSTANCEOF_PATTERN) {
+			config = config.withWeight(Feature.INSTANCEOF, 3);
+		} else if (feature == Feature.SWITCH_EXPRESSION_BLOCK) {
+			config = config.withWeight(Feature.SWITCH_EXPRESSION, 2);
+		} else if (feature == Feature.CATCH_MULTI) {
+			config = config.withWeight(Feature.CATCH_EXTRA, 3);
+		}
+
+		List<GeneratedClass> classes = generateCompiling(feature, config);
+
+		long withFeature = classes.stream().map(SourceTrees::parse).filter(present).count();
+		assertTrue(withFeature >= SEEDS / 4, feature + " only in " + withFeature + " of " + SEEDS + " classes");
+	}
+
+	@Test
+	void everyCompoundOperatorIsGenerated() {
+		Set<Tree.Kind> compound = EnumSet.of(
+			Tree.Kind.PLUS_ASSIGNMENT, Tree.Kind.MINUS_ASSIGNMENT, Tree.Kind.MULTIPLY_ASSIGNMENT, Tree.Kind.DIVIDE_ASSIGNMENT,
+			Tree.Kind.REMAINDER_ASSIGNMENT, Tree.Kind.AND_ASSIGNMENT, Tree.Kind.OR_ASSIGNMENT, Tree.Kind.XOR_ASSIGNMENT,
+			Tree.Kind.LEFT_SHIFT_ASSIGNMENT, Tree.Kind.RIGHT_SHIFT_ASSIGNMENT, Tree.Kind.UNSIGNED_RIGHT_SHIFT_ASSIGNMENT);
+		Set<Tree.Kind> seen = EnumSet.noneOf(Tree.Kind.class);
+		for (GeneratedClass generated : generateCompiling(Feature.COMPOUND_ASSIGN, boosted(Feature.COMPOUND_ASSIGN))) {
+			SourceTrees.find(SourceTrees.parse(generated), tree -> compound.contains(tree.getKind()))
+				.forEach(path -> seen.add(path.getLeaf().getKind()));
+		}
+		assertEquals(compound, seen);
+	}
+
+	private static GeneratorConfig boosted(Feature feature) {
+		return GeneratorConfig.defaults()
+			.withWeight(feature, feature.group() == Feature.Group.MAYBE ? 20 : feature.defaultWeight() * 20);
+	}
+
+	private static List<GeneratedClass> generateCompiling(Feature feature, GeneratorConfig config) {
+		List<GeneratedClass> classes = new ArrayList<>();
+		for (int i = 0; i < SEEDS; i++) {
+			classes.add(GeneratedClass.generate("Feature_" + feature.name() + "_" + i, config, i));
+		}
+		assertEquals(Map.of(), InMemoryJavac.compile(classes, config.javaVersion(), null));
+		return classes;
+	}
+
+	private static Predicate<CompilationUnitTree> has(Tree.Kind kind) {
+		return unit -> !SourceTrees.find(unit, kind).isEmpty();
+	}
+
+	/**
+	 * A lambda that uses a local declared outside of it. Names are unique, so no attribution is needed.
+	 */
+	private static boolean hasCapturingLambda(CompilationUnitTree unit) {
+		for (TreePath path : SourceTrees.find(unit, Tree.Kind.LAMBDA_EXPRESSION)) {
+			LambdaExpressionTree lambda = (LambdaExpressionTree) path.getLeaf();
+			Set<String> declaredInside = new HashSet<>();
+			SourceTrees.findInside(unit, lambda, Tree.Kind.VARIABLE)
+				.forEach(v -> declaredInside.add(((VariableTree) v).getName().toString()));
+			for (Tree identifier : SourceTrees.findInside(unit, lambda.getBody(), Tree.Kind.IDENTIFIER)) {
+				String name = ((IdentifierTree) identifier).getName().toString();
+				if (name.startsWith("vvv") && !declaredInside.contains(name)) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+}

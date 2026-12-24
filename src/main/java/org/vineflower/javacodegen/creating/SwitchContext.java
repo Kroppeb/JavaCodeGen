@@ -2,7 +2,6 @@ package org.vineflower.javacodegen.creating;
 
 import org.vineflower.javacodegen.ExpressionCreator;
 import org.vineflower.javacodegen.expression.Expression;
-import org.vineflower.javacodegen.expression.LiteralExpression;
 import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.vars.Var;
 import org.vineflower.javacodegen.vars.VarsEntry;
@@ -41,7 +40,7 @@ public interface SwitchContext {
 		return defaultPosition;
 	}
 
-	LiteralExpression makeCaseLiteral(ExpressionCreator expressionCreator);
+	Expression makeCaseLiteral(ExpressionCreator expressionCreator);
 
 	Predicate<Type> buildFilter();
 }

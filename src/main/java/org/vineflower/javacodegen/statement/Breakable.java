@@ -18,7 +18,7 @@ public interface Breakable extends Statement {
 	}
 
 	default int getId() {
-		return System.identityHashCode(this);
+		return LabelIds.of(this);
 	}
 
 	default boolean needsLabel() {
@@ -28,7 +28,7 @@ public interface Breakable extends Statement {
 	default void addLabel(StringBuilder builder, String indentation) {
 		this.addBreakInfo(builder, indentation);
 		if (this.needsLabel()) {
-			builder.append(indentation).append("label_").append(System.identityHashCode(this)).append(":\n");
+			builder.append(indentation).append("label_").append(this.getId()).append(":\n");
 		}
 	}
 

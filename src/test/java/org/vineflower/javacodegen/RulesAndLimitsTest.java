@@ -1,0 +1,120 @@
+package org.vineflower.javacodegen;
+
+import com.sun.source.tree.BlockTree;
+import com.sun.source.tree.CompilationUnitTree;
+import com.sun.source.tree.Tree;
+import com.sun.source.tree.TryTree;
+import com.sun.source.util.TreePath;
+import org.junit.jupiter.api.Test;
+import org.vineflower.javacodegen.config.GeneratorConfig;
+import org.vineflower.javacodegen.config.Limit;
+import org.vineflower.javacodegen.config.Rule;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * AC3: context rules and count limits hold in the generated source.
+ */
+class RulesAndLimitsTest {
+	private static final int SEEDS = 300;
+	private static final Tree.Kind[] JUMPS = {Tree.Kind.BREAK, Tree.Kind.CONTINUE, Tree.Kind.RETURN, Tree.Kind.THROW};
+
+	@Test
+	void ruleRemovesThrowsInsideFinally() {
+		GeneratorConfig config = GeneratorConfig.defaults().withRules(List.of(Rule.parse("finally > throw", 0)));
+
+		assertEquals(0, countFinallyBlocksWith(config, 1, Tree.Kind.THROW));
+		// without the rule the same seeds do have them, so the check above isn't vacuous
+		assertTrue(countFinallyBlocksWith(GeneratorConfig.defaults(), 1, Tree.Kind.THROW) > 0);
+		assertTrue(countFinallyBlocks(config) > 50, "too few finally blocks to say anything");
+	}
+
+	@Test
+	void ruleOnlyAppliesInsideItsAncestors() {
+		// throws in switches outside of finally blocks are still generated
+		GeneratorConfig config = GeneratorConfig.defaults().withRules(List.of(Rule.parse("finally > switch > throw", 0)));
+		int throwsInSwitch = 0;
+		for (GeneratedClass generated : generate(config)) {
+			CompilationUnitTree unit = SourceTrees.parse(generated);
+			for (TreePath path : SourceTrees.find(unit, Tree.Kind.THROW)) {
+				boolean inSwitch = false;
+				boolean inSwitchInFinally = false;
+				for (TreePath p = path; p != null; p = p.getParentPath()) {
+					if (p.getLeaf().getKind() == Tree.Kind.SWITCH) {
+						inSwitch = true;
+					}
+					if (inSwitch && isFinallyBlock(p)) {
+						inSwitchInFinally = true;
+					}
+				}
+				assertTrue(!inSwitchInFinally, generated.source());
+				if (inSwitch) {
+					throwsInSwitch++;
+				}
+			}
+		}
+		assertTrue(throwsInSwitch > 0);
+	}
+
+	@Test
+	void limitCapsJumpsPerFinallyBlock() {
+		GeneratorConfig limited = GeneratorConfig.defaults().withLimits(List.of(Limit.parse("finally.jumpOut", 1)));
+
+		assertEquals(List.of(), finallyBlocksWith(limited, 2, JUMPS));
+		assertTrue(countFinallyBlocksWith(GeneratorConfig.defaults(), 2, JUMPS) > 0);
+		assertTrue(countFinallyBlocksWith(limited, 1, JUMPS) > 0, "the limit shouldn't remove all jumps");
+	}
+
+	private static List<GeneratedClass> generate(GeneratorConfig config) {
+		List<GeneratedClass> out = new ArrayList<>();
+		for (int i = 0; i < SEEDS; i++) {
+			out.add(GeneratedClass.generate("Limits_" + i, config, i));
+		}
+		return out;
+	}
+
+	private static boolean isFinallyBlock(TreePath path) {
+		return path.getParentPath() != null
+			&& path.getParentPath().getLeaf() instanceof TryTree tryTree
+			&& tryTree.getFinallyBlock() == path.getLeaf();
+	}
+
+	private static List<BlockTree> finallyBlocks(CompilationUnitTree unit) {
+		return SourceTrees.find(unit, Tree.Kind.TRY).stream()
+			.map(path -> ((TryTree) path.getLeaf()).getFinallyBlock())
+			.filter(block -> block != null)
+			.toList();
+	}
+
+	private static int countFinallyBlocks(GeneratorConfig config) {
+		return generate(config).stream().mapToInt(g -> finallyBlocks(SourceTrees.parse(g)).size()).sum();
+	}
+
+	/**
+	 * @return how many finally blocks contain at least {@code min} nodes of the given kinds
+	 */
+	private static int countFinallyBlocksWith(GeneratorConfig config, int min, Tree.Kind... kinds) {
+		return finallyBlocksWith(config, min, kinds).size();
+	}
+
+	/**
+	 * @return the source of the finally blocks that contain at least {@code min} nodes of the given kinds
+	 */
+	private static List<String> finallyBlocksWith(GeneratorConfig config, int min, Tree.Kind... kinds) {
+		List<String> out = new ArrayList<>();
+		for (GeneratedClass generated : generate(config)) {
+			CompilationUnitTree unit = SourceTrees.parse(generated);
+			for (BlockTree block : finallyBlocks(unit)) {
+				// the result of a lambda ends in a return that isn't a generated jump
+				if (SourceTrees.findInside(unit, block, true, kinds).size() >= min) {
+					out.add(generated.name() + ": " + block);
+				}
+			}
+		}
+		return out;
+	}
+}

@@ -1,8 +1,12 @@
 package org.vineflower.javacodegen.creating;
 
+import org.vineflower.javacodegen.config.Frame;
 import org.vineflower.javacodegen.Context;
 import org.vineflower.javacodegen.Creator;
+import org.vineflower.javacodegen.expression.ArrayCreationExpression;
 import org.vineflower.javacodegen.expression.Expression;
+import org.vineflower.javacodegen.expression.LiteralExpression;
+import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.statement.*;
 import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.Type;
@@ -35,11 +39,11 @@ public final class ForEachCreator {
 
 		if (arrayTypes.isEmpty() || rng.nextInt(10) == 0) {
 			final ArrayType arrayType = context.typeCreator.createArrayType();
-			collection = context.expressionCreator.createExpression(arrayType, inVars);
+			collection = new ArrayCreationExpression(arrayType, new LiteralExpression(PrimitiveTypes.INT, rng.nextInt(4)));
 			base = arrayType.componentType();
 		} else {
 			final Var var = arrayTypes.get(rng.nextInt(arrayTypes.size()));
-			collection = var::javaLike;
+			collection = context.expressionCreator.read(var);
 			base = ((ArrayType) var.type()).componentType();
 		}
 
@@ -47,7 +51,7 @@ public final class ForEachCreator {
 		vars.create(var, true);
 		vars.freeze();
 
-		var body = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, vars);
+		var body = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, vars, Frame.FOREACH);
 
 		List<? extends SimpleSingleNoFallThroughStatement>[] breakOuts = context.splitBreakOuts(
 			rng, body.breakOuts(), false, true, true);

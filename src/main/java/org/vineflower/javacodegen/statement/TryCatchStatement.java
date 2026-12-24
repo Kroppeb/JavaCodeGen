@@ -1,6 +1,6 @@
 package org.vineflower.javacodegen.statement;
 
-import org.vineflower.javacodegen.expression.Expression;
+import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.vars.Var;
 import org.vineflower.javacodegen.vars.VarsEntry;
 
@@ -10,7 +10,7 @@ public record TryCatchStatement(
 	Scope tryStatement,
 	List<CatchClause> catches,
 	Scope finallyStatement,
-	Expression resource,
+	VarDefStatement.VarDeclaration resource,
 	VarsEntry varsEntry,
 	List<? extends SimpleSingleNoFallThroughStatement> breakOuts
 ) implements Statement {
@@ -40,7 +40,11 @@ public record TryCatchStatement(
 		builder.append(indentation).append("try");
 
 		if (resource != null) {
-			builder.append("(").append(resource.toJava()).append(")");
+			builder.append(" (");
+			this.resource.var().type().javaLike(builder);
+			builder.append(" ");
+			this.resource.javaLike(builder);
+			builder.append(")");
 		} else {
 			builder.append(" ");
 		}
@@ -57,12 +61,20 @@ public record TryCatchStatement(
 		this.addDebugVarInfo(builder, indentation);
 	}
 
-	public record CatchClause(Var catchVar, Scope catchStatement) {
+	/**
+	 * @param types more than one for a multi-catch; the variable then has the least upper bound as type
+	 */
+	public record CatchClause(Var catchVar, List<? extends Type> types, Scope catchStatement) {
 		public void javaLike(StringBuilder builder, String indentation) {
 			builder
 				.append(indentation)
 				.append("catch (");
-			this.catchVar.type().javaLike(builder);
+			for (int i = 0; i < this.types.size(); i++) {
+				if (i > 0) {
+					builder.append(" | ");
+				}
+				this.types.get(i).javaLike(builder);
+			}
 			builder
 				.append(" ")
 				.append(this.catchVar.name())

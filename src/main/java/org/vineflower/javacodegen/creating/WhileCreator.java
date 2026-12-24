@@ -1,5 +1,6 @@
 package org.vineflower.javacodegen.creating;
 
+import org.vineflower.javacodegen.config.Frame;
 import org.vineflower.javacodegen.Context;
 import org.vineflower.javacodegen.Creator;
 import org.vineflower.javacodegen.expression.Expression;
@@ -39,7 +40,7 @@ public class WhileCreator {
 		// infinite for with breaks
 		context.catchesUnlabeledBreaks().mustBreak().canContinue();
 
-		var body = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, inVars);
+		var body = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, inVars, Frame.WHILE);
 
 		List<? extends SimpleSingleNoFallThroughStatement>[] breakOuts = context.splitBreakOuts(
 			rng, body.breakOuts(), true, true, true);
@@ -65,9 +66,9 @@ public class WhileCreator {
 		context.catchesUnlabeledBreaks().canBreak().canContinue();
 
 
-		final Expression condition = context.expressionCreator.buildCondition(inVars);
+		final Expression condition = context.expressionCreator.buildLoopCondition(inVars);
 
-		var body = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, inVars);
+		var body = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, inVars, Frame.WHILE);
 
 		List<? extends SimpleSingleNoFallThroughStatement>[] breakOuts = context.splitBreakOuts(
 			rng, body.breakOuts(), false, true, true);
@@ -94,7 +95,7 @@ public class WhileCreator {
 
 		int breakCache = context.disableBreakGenerationForLabels();
 
-		var body = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, inVars);
+		var body = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, inVars, Frame.WHILE);
 
 		List<? extends SimpleSingleNoFallThroughStatement>[] breakOuts = context.splitBreakOuts(
 			rng, body.breakOuts(), false, false, true);

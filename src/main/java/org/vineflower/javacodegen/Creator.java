@@ -1,10 +1,13 @@
 package org.vineflower.javacodegen;
 
 import org.jetbrains.annotations.NotNull;
+import org.vineflower.javacodegen.config.Feature;
+import org.vineflower.javacodegen.config.Frame;
+import org.vineflower.javacodegen.config.GeneratorConfig;
 import org.vineflower.javacodegen.creating.*;
+import org.vineflower.javacodegen.expression.CaseLabels;
 import org.vineflower.javacodegen.expression.Expression;
-import org.vineflower.javacodegen.expression.LiteralExpression;
-import org.vineflower.javacodegen.expression.VariableExpression;
+import org.vineflower.javacodegen.expression.NewExpression;
 import org.vineflower.javacodegen.statement.*;
 import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.BasicType;
@@ -12,46 +15,34 @@ import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.vars.FinalType;
 import org.vineflower.javacodegen.vars.Var;
 import org.vineflower.javacodegen.vars.VarsEntry;
-import org.vineflower.javacodegen.creating.*;
-import org.vineflower.javacodegen.statement.*;
 
 import java.util.*;
-import java.util.function.Predicate;
 import java.util.random.RandomGenerator;
 import java.util.stream.Stream;
 
 public class Creator {
 	private final Random random;
-	private final JavaVersion version;
+	private final GeneratorConfig config;
+	private final FeatureSelector selector;
 	private final TypeCreator typeCreator;
 	private final ExpressionCreator expressionCreator;
+	// Most statements don't shrink the size of their bodies, so with unlucky weights nesting could go on forever.
+	private static final int MAX_STATEMENT_DEPTH = 30;
+	private int statementDepth = 0;
 
-
-	public Creator(JavaVersion version, Random random) {
-		this.random = random;
-		this.version = version;
-		this.typeCreator = new TypeCreator(new Random(random.nextLong()));
-		this.expressionCreator = new ExpressionCreator(new Random(random.nextLong()));
+	public Creator(GeneratorConfig config, long seed) {
+		this.random = new Random(seed);
+		this.config = config;
+		this.selector = new FeatureSelector(config, seed, new Random(this.random.nextLong()));
+		this.typeCreator = new TypeCreator(new Random(this.random.nextLong()));
+		this.expressionCreator = new ExpressionCreator(new Random(this.random.nextLong()), this.selector, this.typeCreator);
+		this.expressionCreator.setCreator(this);
 	}
 
-	public Creator(JavaVersion version, long seed) {
-		this(version, new Random(seed));
-	}
-
-	public Creator() {
-		this(new JavaVersion(17, false), new Random());
-	}
-
-	SimpleSingleCompletingStatement createExpressionStatement(VarsEntry vars, boolean allowSingleVarDef) {
+	SimpleSingleCompletingStatement createExpressionStatement(VarsEntry vars) {
 		assert vars.isFrozen();
-		if (this.random.nextInt(3) == 0 && allowSingleVarDef) {
-			// TODO: Vars def statements aren't considered expressions statements in the spec,
-			//       these are also not allowed to be the statement in ifs and stuff.
-			return this.createVarDefStatement(vars, 3);
-		} else {
-			VarsEntry postVars = new VarsEntry(vars);
-			return new ExpressionStatement(postVars, this.expressionCreator.createStandaloneExpression(null, postVars));
-		}
+		VarsEntry postVars = new VarsEntry(vars);
+		return new ExpressionStatement(postVars, this.expressionCreator.createStandaloneExpression(postVars));
 	}
 
 	VarDefStatement createVarDefStatement(VarsEntry inVars, int expectedVarCount) {
@@ -89,9 +80,15 @@ public class Creator {
 	}
 
 	SimpleSingleCompletingStatement createSimpleSingleCompletingStatement(VarsEntry vars, boolean allowSingleVarDef) {
-		return this.random.nextInt(20) == 0
-			? new EmptyStatement(vars)
-			: this.createExpressionStatement(vars, allowSingleVarDef);
+		// Var def statements aren't statements in the spec, so they can't be the body of an if or loop.
+		Feature kind = allowSingleVarDef
+			? this.selector.choose(Feature.EMPTY, Feature.VAR_DEF, Feature.EXPRESSION_STATEMENT)
+			: this.selector.choose(Feature.EMPTY, Feature.EXPRESSION_STATEMENT);
+		return switch (kind) {
+			case EMPTY -> new EmptyStatement(vars);
+			case VAR_DEF -> this.createVarDefStatement(vars, 3);
+			default -> this.createExpressionStatement(vars);
+		};
 	}
 
 	public SimpleSingleNoFallThroughStatement createSimpleSingleNoFallThroughStatement(Context context, VarsEntry vars) {
@@ -111,33 +108,43 @@ public class Creator {
 		assert vars.isFrozen();
 		int neededBreaks = context.neededBreaks;
 
-		final Statement stat;
-		if (context.canBeSingle(completesNormally) && this.random.nextDouble() * this.random.nextDouble() * params.size <= .5) {
+		Statement stat = null;
+		boolean single = context.canBeSingle(completesNormally)
+			&& (this.statementDepth >= MAX_STATEMENT_DEPTH || this.random.nextDouble() * this.random.nextDouble() * params.size <= .5);
+		if (!single && this.statementDepth >= MAX_STATEMENT_DEPTH) {
+			throw new GenerationRejected("Statements nested too deep");
+		}
+		if (!single) {
+			Map<Feature, Double> options = new EnumMap<>(Feature.class);
+			for (Feature feature : List.of(Feature.LABEL, Feature.IF, Feature.SCOPE, Feature.SYNC, Feature.TRY)) {
+				options.put(feature, 1.0);
+			}
+			if (context.canHaveBreakShadowing()) {
+				options.put(Feature.WHILE, 1.0);
+				options.put(Feature.FOR, 1.0);
+				if (this.selector.canChoose(SWITCH_KINDS)) {
+					options.put(Feature.SWITCH, 1.0);
+				}
+				if (completesNormally) {
+					// foreach always completes normally
+					options.put(Feature.FOREACH, 1.0);
+				}
+			}
+
+			if (this.selector.canChoose(options.keySet().toArray(Feature[]::new))) {
+				Feature kind = this.selector.choose(options);
+				this.statementDepth++;
+				try {
+					stat = this.createStatementOfKind(kind, completesNormally, context, params, vars);
+				} finally {
+					this.statementDepth--;
+				}
+			} else if (!context.canBeSingle(completesNormally)) {
+				throw new GenerationRejected("No statement allowed inside " + this.selector.frames());
+			}
+		}
+		if (stat == null) {
 			stat = this.createSingleStatement(completesNormally, allowSingleVarDef, context, vars);
-		} else {
-			stat = switch (this.random.nextInt(20)) {
-				case 0, 1 -> params.createLabels
-					? LabeledCreator.createLabeledStatement(this, this.random, completesNormally, context, params, vars)
-					: this.createStatement(completesNormally, allowSingleVarDef, context, params, vars);
-				case 2, 3, 4 ->
-					IfCreator.createIfStatement(this, this.random, completesNormally, context, params, vars);
-				case 5, 6 -> context.canHaveBreakShadowing()
-					? WhileCreator.createWhileStatement(this, this.random, completesNormally, context, params, vars)
-					: this.createStatement(completesNormally, allowSingleVarDef, context, params, vars);
-				case 7, 8 -> context.canHaveBreakShadowing()
-					? ForCreator.createForStatement(this, this.random, completesNormally, context, params, vars)
-					: this.createStatement(completesNormally, allowSingleVarDef, context, params, vars);
-				case 9 -> this.createScope(completesNormally, false, context, params, vars);
-				case 10, 11 -> this.createMonitorStatement(completesNormally, context, params, vars);
-				case 12, 13, 14, 15 -> this.createTryCatchStatement(completesNormally, context, params, vars);
-				case 16, 17 -> completesNormally && context.canHaveBreakShadowing() // foreach always completes normally
-					? ForEachCreator.createForEachStatement(this, this.random, context, params, vars)
-					: this.createStatement(completesNormally, allowSingleVarDef, context, params, vars);
-				case 18, 19 -> context.canHaveBreakShadowing()
-					? this.createSwitchStatement(completesNormally, context, params, vars)
-					: this.createStatement(completesNormally, allowSingleVarDef, context, params, vars);
-				default -> throw new IllegalStateException();
-			};
 		}
 
 		assert neededBreaks == 0 || stat.breakOuts().stream().filter(s -> WrappedBreakOutStatement.base(s) instanceof Break && !WrappedBreakOutStatement.isDead(s)).count() >= neededBreaks;
@@ -147,6 +154,21 @@ public class Creator {
 		assert stat.varsEntry() == null || stat.varsEntry().isFrozen();
 		assert stat.varsEntry() == null != completesNormally;
 		return stat;
+	}
+
+	private Statement createStatementOfKind(Feature kind, boolean completesNormally, Context context, Params params, VarsEntry vars) {
+		return switch (kind) {
+			case LABEL -> LabeledCreator.createLabeledStatement(this, this.random, completesNormally, context, params, vars);
+			case IF -> IfCreator.createIfStatement(this, this.random, completesNormally, context, params, vars);
+			case WHILE -> WhileCreator.createWhileStatement(this, this.random, completesNormally, context, params, vars);
+			case FOR -> ForCreator.createForStatement(this, this.random, completesNormally, context, params, vars);
+			case SCOPE -> this.createScope(completesNormally, false, context, params, vars);
+			case SYNC -> this.createMonitorStatement(completesNormally, context, params, vars);
+			case TRY -> this.createTryCatchStatement(completesNormally, context, params, vars);
+			case FOREACH -> ForEachCreator.createForEachStatement(this, this.random, context, params, vars);
+			case SWITCH -> this.createSwitchStatement(completesNormally, context, params, vars);
+			default -> throw new IllegalStateException();
+		};
 	}
 
 	public static List<? extends SimpleSingleNoFallThroughStatement> mergeBreakOuts(List<? extends SimpleSingleNoFallThroughStatement> as, List<? extends SimpleSingleNoFallThroughStatement> bs) {
@@ -176,26 +198,14 @@ public class Creator {
 		return breakOut.stream().map(s -> applyScopeToBreakOut(s, inVars)).toList();
 	}
 
-	public SwitchContext getNextSwitchContext(SwitchContext old) {
-		if (old instanceof StringSwitchContext) {
-			return new IntegralSwitchContext();
-		} else if (old instanceof EnumSwitchContext) {
-			return new StringSwitchContext();
-		} else if (old instanceof PatternSwitchContext) {
-			return new EnumSwitchContext();
-		} else if (old instanceof IntegralSwitchContext) {
-			return null;
-		} else {
-			return null;
-		}
-	}
+	private static final Feature[] SWITCH_KINDS = {Feature.SWITCH_STRING, Feature.SWITCH_INT, Feature.SWITCH_ENUM, Feature.SWITCH_PATTERN};
 
-	public SwitchContext randomSwitchContext() {
-		return switch (random.nextInt(4)) {
-			case 0 -> new StringSwitchContext();
-			case 1 -> new IntegralSwitchContext();
-			case 2 -> new EnumSwitchContext();
-			case 3 -> this.version.hasSwitchExpressions() ? new PatternSwitchContext() : new EnumSwitchContext();
+	private SwitchContext randomSwitchContext() {
+		return switch (this.selector.choose(SWITCH_KINDS)) {
+			case SWITCH_STRING -> new StringSwitchContext();
+			case SWITCH_INT -> new IntegralSwitchContext();
+			case SWITCH_ENUM -> new EnumSwitchContext(this.expressionCreator.elementTypeConstants());
+			case SWITCH_PATTERN -> new PatternSwitchContext();
 			default -> throw new IllegalStateException();
 		};
 	}
@@ -203,24 +213,8 @@ public class Creator {
 	private Statement createSwitchStatement(boolean completesNormally, Context context, Params params, VarsEntry inVars) {
 		context.catchesUnlabeledBreaks();
 		int breakCache = -1;
-		SwitchContext switchContext = randomSwitchContext();
-		List<Var> foundVars = new ArrayList<>();
-
-		while (foundVars.isEmpty()) {
-			if (switchContext == null) {
-				switchContext = randomSwitchContext();
-				break;
-			}
-
-			Predicate<Type> typeFilter = switchContext.buildFilter();
-			foundVars = inVars.vars.entrySet().stream()
-				.filter(v -> typeFilter.test(v.getKey().type()) && v.getValue().isDefiniteAssigned())
-				.map(Map.Entry::getKey).toList();
-
-			if (foundVars.isEmpty()) {
-				switchContext = getNextSwitchContext(switchContext);
-			}
-		}
+		SwitchContext switchContext = this.randomSwitchContext();
+		List<Var> foundVars = ExpressionCreator.readable(inVars, switchContext.buildFilter());
 
 		// TODO: move into a creator class
 
@@ -268,7 +262,7 @@ public class Creator {
 			switchContext.setVar(var);
 
 			type = switchContext.getType(false);
-			expression = new VariableExpression(var);
+			expression = this.expressionCreator.read(var);
 		}
 
 		List<Expression> exprsAll = new ArrayList<>();
@@ -293,11 +287,11 @@ public class Creator {
 
 			for (int j = 0; j < caseAmt; j++) {
 				if (i == needsDefault && j == defaultIdx) {
-					caseExprs.add(SwitchStatement.DEFAULT);
+					caseExprs.add(CaseLabels.Default.INSTANCE);
 					continue;
 				}
 
-				LiteralExpression litex = switchContext.makeCaseLiteral(this.expressionCreator);
+				Expression litex = switchContext.makeCaseLiteral(this.expressionCreator);
 				// FIXME: this is unbelievably bad
 				while (exprsAll.contains(litex)) {
 					litex = switchContext.makeCaseLiteral(this.expressionCreator);
@@ -312,13 +306,15 @@ public class Creator {
 			scopeInVars.freeze();
 
 			List<? extends Statement> statements;
-			if (this.random.nextBoolean()) {
-				// create scope, and unbox it
-				Scope fakeScope = this.createScope(shouldCaseCompleteNormally, false, context, params, scopeInVars);
-				statements = fakeScope.statements();
-			} else {
-				// single statement (maybe a scope)
-				statements = List.of(this.createMaybeScope(shouldCaseCompleteNormally, true, context, params, scopeInVars));
+			try (var ignored = this.selector.enter(Frame.SWITCH)) {
+				if (this.random.nextBoolean()) {
+					// create scope, and unbox it
+					Scope fakeScope = this.createScope(shouldCaseCompleteNormally, false, context, params, scopeInVars);
+					statements = fakeScope.statements();
+				} else {
+					// single statement (maybe a scope)
+					statements = List.of(this.createMaybeScope(shouldCaseCompleteNormally, true, context, params, scopeInVars));
+				}
 			}
 			if (!statements.isEmpty()) {
 				previousCaseVars = statements.get(statements.size() - 1).varsEntry();
@@ -358,15 +354,24 @@ public class Creator {
 	}
 
 	private Statement createMonitorStatement(boolean completesNormally, Context context, Params params, VarsEntry vars) {
-		Scope st = this.createScope(completesNormally, false, context, params, vars);
+		Scope st;
+		try (var ignored = this.selector.enter(Frame.SYNC)) {
+			st = this.createScope(completesNormally, false, context, params, vars);
+		}
 
 		return new MonitorStatement(st);
 	}
 
 	private List<TryCatchStatement.CatchClause> makeCatches(
 		boolean atLeastOneCompletesNormally, Context context, Params params, VarsEntry vars) {
-		int catchCount = 1;// TODO: multiple clauses, but needs dominance checking: poisson(0.7) + 1;
+		int catchCount = 1;
+		while (catchCount < 4 && this.selector.maybe(Feature.CATCH_EXTRA)) {
+			catchCount++;
+		}
 		List<TryCatchStatement.CatchClause> catches = new ArrayList<>(catchCount);
+		// all but the last clause catch exceptions unrelated to each other, so no clause is unreachable
+		List<BasicType> unrelated = new ArrayList<>(BasicType.UNRELATED_EXCEPTIONS);
+		Collections.shuffle(unrelated, this.random);
 
 		Params sub = params.div(Math.sqrt(catchCount));
 
@@ -379,12 +384,30 @@ public class Creator {
 				}
 			}
 
+			List<BasicType> types;
+			Var var;
 			VarsEntry entry = new VarsEntry(vars);
-			final Var var = new Var(entry.nextName(), BasicType.EXCEPTION, FinalType.NOT_FINAL);
+			if (catchCount == 1) {
+				types = List.of(this.random.nextInt(3) == 0 ? BasicType.RUNTIME_EXCEPTION : BasicType.EXCEPTION);
+				var = new Var(entry.nextName(), types.get(0), FinalType.NOT_FINAL);
+			} else if (this.selector.maybe(Feature.CATCH_MULTI)) {
+				int alternatives = Math.min(unrelated.size(), 2 + this.random.nextInt(2));
+				types = new ArrayList<>(unrelated.subList(0, alternatives));
+				unrelated.subList(0, alternatives).clear();
+				// a multi-catch parameter is implicitly final
+				var = new Var(entry.nextName(), BasicType.RUNTIME_EXCEPTION, FinalType.IMPLICIT_FINAL);
+			} else {
+				types = List.of(unrelated.remove(0));
+				var = new Var(entry.nextName(), types.get(0), FinalType.NOT_FINAL);
+			}
 			entry.create(var, true);
 			entry.freeze();
 			long cache = context.partial(this.random, catchCount);
-			var clause = new TryCatchStatement.CatchClause(var, this.createScope(shouldComplete, false, context, sub, entry));
+			Scope catchScope;
+			try (var ignored = this.selector.enter(Frame.CATCH)) {
+				catchScope = this.createScope(shouldComplete, false, context, sub, entry);
+			}
+			var clause = new TryCatchStatement.CatchClause(var, types, catchScope);
 			catches.add(clause);
 			context.restore(cache);
 			context.applyBreakOuts(clause.catchStatement().breakOuts());
@@ -439,21 +462,24 @@ public class Creator {
 		}
 
 		VarsEntry vars = inVars;
-		Expression resource = null;
-		if (this.random.nextInt(3) == 0) {
+		VarDefStatement.VarDeclaration resource = null;
+		if (this.selector.maybe(Feature.TRY_RESOURCE)) {
 			vars = new VarsEntry(inVars);
 			Var var = new Var(vars.nextName(), BasicType.SCANNER, FinalType.IMPLICIT_FINAL);
 			vars.create(var, true);
 			vars.freeze();
 
-			// FIXME: assignment expression
-			resource = new LiteralExpression(var.type(), "Scanner " + var.name() + " = new Scanner(System.in)");
+			resource = new VarDefStatement.VarDeclaration(var, 0,
+				new NewExpression(BasicType.SCANNER, List.of(this.expressionCreator.createRandomString(3))));
 		}
 
 		Params sub = params.div(paramDiv);
 		long preTryCache = context.partial(this.random, contextDiv);
 
-		Scope tryStat = this.createScope(tryComplete, false, context, sub, vars);
+		Scope tryStat;
+		try (var ignored = this.selector.enter(Frame.TRY)) {
+			tryStat = this.createScope(tryComplete, false, context, sub, vars);
+		}
 
 		context.restore(preTryCache);
 		context.applyBreakOuts(tryStat.breakOuts());
@@ -520,7 +546,9 @@ public class Creator {
 				context.restore(preTryCache);
 			}
 
-			finallyStat = this.createScope(finallyComplete, false, context, sub, preFinally);
+			try (var ignored = this.selector.enter(Frame.FINALLY)) {
+				finallyStat = this.createScope(finallyComplete, false, context, sub, preFinally);
+			}
 
 			if (completesNormally) {
 				postVars = VarsEntry.applyScopeTo(inVars, finallyStat.varsEntry());
@@ -663,71 +691,57 @@ public class Creator {
 	}
 
 
-	// TODO: split into mutable and immutable?
+	/**
+	 * A body that jumps can't leave: a lambda or a switch expression case.
+	 *
+	 * @param returnAllowed whether {@code return;} is valid, i.e. the body is a void lambda
+	 */
+	public Scope createBody(boolean completesNormally, boolean returnAllowed, double size, VarsEntry vars) {
+		Params params = this.params(size);
+		Context context = new Context(this.typeCreator, this.expressionCreator, this.selector, params, returnAllowed);
+		Scope scope = this.createScope(completesNormally, false, context, params, vars.isFrozen() ? vars : vars.copy().freeze());
+		assert !context.needsBreakOuts();
+		assert context.continueTargets == 0;
+		assert context.breakTargets == 0;
+		return scope;
+	}
+
 	public record Params(boolean createLabels, boolean createInfiniteLoops, double size) {
-
-		public Params(double size) {
-			this(true, true, size);
-		}
-
 		Params div(double scale) {
-			return ofSize(this.size / scale);
-		}
-
-		Params ofSize(double size) {
-			return new Params(this.createLabels, this.createInfiniteLoops, size);
+			return new Params(this.createLabels, this.createInfiniteLoops, this.size / scale);
 		}
 
 		// poisson distribution
 		int targetSize(RandomGenerator randomGenerator) {
 			return poisson(this.size, randomGenerator);
 		}
-
-		public static final class Builder {
-			private boolean createLabels = true;
-			private boolean createInfiniteLoops = true;
-
-			public Builder createLabels(boolean createLabels) {
-				this.createLabels = createLabels;
-
-				return this;
-			}
-
-			public Builder createInfiniteLoops(boolean createInfiniteLoops) {
-				this.createInfiniteLoops = createInfiniteLoops;
-
-				return this;
-			}
-
-			public Params build(double size) {
-				return new Params(this.createLabels, this.createInfiniteLoops, size);
-			}
-		}
 	}
 
-	public static void main(String[] args) {
-		Statement statement = (new Creator(new JavaVersion(17, false), -2706962048981605674L)).method(
-			20
-		);
-		System.out.println(statement);
-
-		System.out.println();
-		System.out.println();
-		System.out.println();
-
-		StringBuilder stringBuilder = new StringBuilder();
-		statement.javaLike(stringBuilder, "");
-		System.out.println(stringBuilder);
+	private Params params(double size) {
+		return new Params(this.config.labels(), this.config.infiniteLoops(), size);
 	}
 
-	public Statement method(int size) {
-		return method(new Params(size));
+	/**
+	 * @param swarm what swarm testing changed for this seed, null when it is off
+	 */
+	public record GeneratedMethod(Scope body, String swarm) {
 	}
 
-	public Statement method(Params params) {
-		Context context = new Context(this.version, this.typeCreator, this.expressionCreator, params);
+	/**
+	 * Generates the body of {@code void test(Random rnd)}.
+	 *
+	 * @throws GenerationRejected if the configuration left no valid choice somewhere
+	 */
+	public GeneratedMethod method() {
+		VarsEntry.resetId();
+		Params params = this.params(this.config.size());
+		Context context = new Context(this.typeCreator, this.expressionCreator, this.selector, params, true);
 
-		final Scope scope = this.createScope(false, true, context, params, VarsEntry.empty());
+		VarsEntry root = new VarsEntry();
+		root.create(new Var(RANDOM_PARAMETER, BasicType.RANDOM, FinalType.IMPLICIT_FINAL), true);
+		root.freeze();
+
+		final Scope scope = this.createScope(false, true, context, params, root);
 		assert !context.needsBreakOuts();
 		assert context.continueTargets == 0;
 		assert context.breakTargets == 0;
@@ -735,14 +749,16 @@ public class Creator {
 			var base = WrappedBreakOutStatement.base(s);
 			return base instanceof Return || base instanceof Throw;
 		});
-		return scope;
+		return new GeneratedMethod(scope, this.selector.swarmDescription());
 	}
+
+	public static final String RANDOM_PARAMETER = "rnd";
 
 	private int poisson(double size) {
 		return poisson(size, this.random);
 	}
 
-	private static int poisson(double size, RandomGenerator randomGenerator) {
+	public static int poisson(double size, RandomGenerator randomGenerator) {
 		int res = 0;
 		double p = 1;
 		double l = Math.exp(-size);

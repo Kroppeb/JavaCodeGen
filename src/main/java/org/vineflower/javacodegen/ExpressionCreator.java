@@ -1,445 +1,712 @@
 package org.vineflower.javacodegen;
 
+import org.vineflower.javacodegen.config.Feature;
+import org.vineflower.javacodegen.config.Frame;
 import org.vineflower.javacodegen.expression.*;
+import org.vineflower.javacodegen.statement.Scope;
+import org.vineflower.javacodegen.statement.Statement;
+import org.vineflower.javacodegen.statement.VarDefStatement;
 import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.BasicType;
+import org.vineflower.javacodegen.types.FunctionalType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.Type;
+import org.vineflower.javacodegen.vars.FinalType;
 import org.vineflower.javacodegen.vars.Var;
 import org.vineflower.javacodegen.vars.VarState;
 import org.vineflower.javacodegen.vars.VarsEntry;
-import org.vineflower.javacodegen.expression.*;
 
-import java.text.DecimalFormat;
-import java.text.DecimalFormatSymbols;
-import java.util.*;
-import java.util.random.RandomGenerator;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 public class ExpressionCreator {
-	private final Random random;
-	private static final Expression DEFAULT = builder -> builder.append("new Random().nextInt()");
+	private static final int DEFAULT_DEPTH = 3;
+	// Bodies of lambdas and switch expressions inside each other; deeper ones aren't generated.
+	private static final int MAX_BODY_NESTING = 2;
+	private static final double BODY_SIZE = 1.5;
+	private static final List<PrimitiveTypes> NUMERIC_TYPES = List.of(
+		PrimitiveTypes.BYTE, PrimitiveTypes.CHAR, PrimitiveTypes.SHORT, PrimitiveTypes.INT,
+		PrimitiveTypes.LONG, PrimitiveTypes.FLOAT, PrimitiveTypes.DOUBLE);
+	private static final List<PrimitiveTypes> INTEGRAL_TYPES = List.of(
+		PrimitiveTypes.BYTE, PrimitiveTypes.CHAR, PrimitiveTypes.SHORT, PrimitiveTypes.INT, PrimitiveTypes.LONG);
+	private static final List<String> ELEMENT_TYPES_8 = List.of(
+		"TYPE", "FIELD", "METHOD", "PARAMETER", "CONSTRUCTOR", "LOCAL_VARIABLE", "ANNOTATION_TYPE", "PACKAGE",
+		"TYPE_PARAMETER", "TYPE_USE");
 
-	public ExpressionCreator(Random random) {
+	private final Random random;
+	private final FeatureSelector selector;
+	private final TypeCreator typeCreator;
+	private Creator creator;
+	private int bodyNesting = 0;
+	// For every lambda being generated, the variables it can see from outside.
+	private final List<Set<Var>> lambdaOuterVars = new ArrayList<>();
+
+	public ExpressionCreator(Random random, FeatureSelector selector, TypeCreator typeCreator) {
 		this.random = random;
+		this.selector = selector;
+		this.typeCreator = typeCreator;
 	}
 
-	public void random(Type type, StringBuilder builder, VarsEntry vars) {
-		if (type instanceof PrimitiveTypes primitiveType) {
-			if (primitiveType == PrimitiveTypes.BOOLEAN && random.nextInt(2) == 0) {
-				this.buildCondition(vars).javaLike(builder);
-			} else {
-				this.createPrimitiveConstantExpression(primitiveType).javaLike(builder);
-			}
-		} else if (type instanceof ArrayType arrayType) {
+	void setCreator(Creator creator) {
+		this.creator = creator;
+	}
 
-			builder.append("new ");
-			arrayType.base().javaLike(builder);
-			builder.append("[0]");
-			if (arrayType.depth() > 1) {
-				builder.append("[]".repeat(Math.max(0, arrayType.depth() - 1)));
+	public Random getRandom() {
+		return this.random;
+	}
+
+	public int javaVersion() {
+		return this.selector.config().javaVersion();
+	}
+
+	// ---- variables
+
+	/**
+	 * Every read of a variable goes through here, so captures by lambdas are tracked.
+	 */
+	public Expression read(Var var) {
+		for (Set<Var> outer : this.lambdaOuterVars) {
+			if (outer.contains(var)) {
+				var.markCaptured();
 			}
-		} else if (type instanceof BasicType basicType) {
-			if (type == BasicType.STRING) {
-				builder.append(createRandomString(random.nextInt(6) + 2).toJava());
-			} else if (type == BasicType.ELEMENT_TYPE) {
-				builder.append("ElementType.METHOD");
-			} else {
-				builder.append("null");
+		}
+		return new VariableExpression(var);
+	}
+
+	public boolean canModify(Var var) {
+		return var.canModify() && this.lambdaOuterVars.stream().noneMatch(outer -> outer.contains(var));
+	}
+
+	private Expression modify(Var var) {
+		var.markModified();
+		return new VariableExpression(var);
+	}
+
+	public static List<Var> readable(VarsEntry vars, Predicate<Type> type) {
+		List<Var> out = new ArrayList<>();
+		if (vars != null) {
+			for (Map.Entry<Var, VarState> entry : vars.vars.entrySet()) {
+				if (entry.getValue().isDefiniteAssigned() && type.test(entry.getKey().type())) {
+					out.add(entry.getKey());
+				}
 			}
-		} else if (type instanceof PrimitiveTypes.Boxed box) {
-			if (box.type() != PrimitiveTypes.BYTE && box.type() != PrimitiveTypes.SHORT) {
-				builder.append(box.name()).append(".valueOf(");
-			} else {
-				builder.append("((").append(box.type().name().toLowerCase(Locale.ROOT)).append(")");
+		}
+		return out;
+	}
+
+	private <T> T pick(List<T> list) {
+		return list.get(this.random.nextInt(list.size()));
+	}
+
+	// ---- value expressions
+
+	public Expression createExpression(Type type, VarsEntry vars) {
+		return this.createExpression(type, vars, DEFAULT_DEPTH);
+	}
+
+	public Expression buildCondition(VarsEntry vars) {
+		return this.createExpression(PrimitiveTypes.BOOLEAN, vars);
+	}
+
+	/**
+	 * A condition that isn't a constant expression, as a constant would make the loop body or
+	 * the code after it unreachable.
+	 */
+	public Expression buildLoopCondition(VarsEntry vars) {
+		for (int attempt = 0; attempt < 5; attempt++) {
+			Expression condition = this.buildCondition(vars);
+			if (!condition.isConstant()) {
+				return condition;
 			}
-			this.random(box.type(), builder, vars);
-			builder.append(")");
+		}
+		List<Var> random = readable(vars, BasicType.RANDOM::equals);
+		if (random.isEmpty()) {
+			throw new GenerationRejected("Only constant loop conditions");
+		}
+		return this.randomInput(PrimitiveTypes.BOOLEAN, random.get(0));
+	}
+
+	private Expression createExpression(Type type, VarsEntry vars, int depth) {
+		Options options = new Options();
+		List<Var> sameType = readable(vars, type::equals);
+		if (!sameType.isEmpty()) {
+			options.add(2, () -> this.readMaybeIncrementing(this.pick(sameType)));
+		}
+
+		if (type instanceof PrimitiveTypes primitive) {
+			this.primitiveOptions(primitive, vars, depth, options);
+		} else if (type instanceof PrimitiveTypes.Boxed boxed) {
+			options.add(1, () -> new StaticMethodInvocationExpression(
+				boxed, "valueOf", List.of(this.createExpression(boxed.type(), vars, depth - 1)), boxed));
+		} else if (type instanceof ArrayType array) {
+			options.add(2, () -> new ArrayCreationExpression(
+				array, new LiteralExpression(PrimitiveTypes.INT, this.random.nextInt(4))));
+			options.add(0.1, () -> new LiteralExpression(array, null));
+		} else if (type == BasicType.STRING) {
+			options.add(1, () -> this.createRandomString(3));
+			if (depth > 0) {
+				options.add(Feature.BINARY, () -> new BinaryOperatorExpression(
+					this.createExpression(type, vars, depth - 1),
+					this.createExpression(this.randomPrintablePrimitiveOrString(), vars, depth - 1),
+					BinaryOperatorExpression.Operator.ADD, type));
+				options.add(0.3, () -> new StaticMethodInvocationExpression(
+					BasicType.STRING, "valueOf", List.of(this.createExpression(this.typeCreator.createPrimitiveType(), vars, depth - 1)), type));
+			}
+		} else if (type == BasicType.ELEMENT_TYPE) {
+			options.add(1, () -> new StaticFieldAccessExpression(type, this.pick(this.elementTypeConstants()), type));
+		} else if (type == BasicType.OBJECT) {
+			options.add(0.5, () -> new LiteralExpression(type, null));
+			options.add(0.3, () -> new NewExpression(type, List.of()));
+			if (depth > 0) {
+				options.add(Feature.CAST, () -> new CastExpression(type,
+					this.createExpression(this.randomPrintablePrimitiveOrString(), vars, depth - 1)));
+			}
+		} else if (type instanceof BasicType basic && basic.isException()) {
+			options.add(1, () -> new NewExpression(
+				basic == BasicType.EXCEPTION || basic == BasicType.RUNTIME_EXCEPTION ? this.pick(BasicType.UNRELATED_EXCEPTIONS) : basic,
+				List.of()));
+		} else {
+			options.add(1, () -> new LiteralExpression(type, null));
+		}
+
+		if (depth > 0) {
+			options.add(Feature.TERNARY, () -> new TernaryExpression(
+				this.createExpression(PrimitiveTypes.BOOLEAN, vars, depth - 1),
+				this.createExpression(type, vars, depth - 1),
+				this.createExpression(type, vars, depth - 1),
+				type));
+			if (this.canSwitchOn(type)) {
+				options.addBody(Feature.SWITCH_EXPRESSION, () -> this.createSwitchExpression(type, vars, depth));
+			}
+		}
+		return options.pick();
+	}
+
+	private void primitiveOptions(PrimitiveTypes type, VarsEntry vars, int depth, Options options) {
+		options.add(type == PrimitiveTypes.BOOLEAN ? 0.3 : 1, () -> this.createPrimitiveConstantExpression(type));
+
+		List<Var> random = readable(vars, BasicType.RANDOM::equals);
+		if (!random.isEmpty()) {
+			options.add(type == PrimitiveTypes.BOOLEAN ? 1 : 0.5, () -> this.randomInput(type, this.pick(random)));
+		}
+
+		List<Var> arrays = readable(vars, t -> t instanceof ArrayType a && a.base() == type);
+		if (!arrays.isEmpty()) {
+			options.add(0.3, () -> this.elementOf(this.pick(arrays), vars));
+		}
+
+		if (depth <= 0) {
+			return;
+		}
+
+		if (type == PrimitiveTypes.BOOLEAN) {
+			options.add(2, () -> this.createComparison(vars, depth));
+			options.add(Feature.BINARY, () -> {
+				if (this.random.nextInt(5) == 0) {
+					return new UnaryOperatorExpression(this.createExpression(type, vars, depth - 1), UnaryOperatorExpression.Operator.NOT);
+				}
+				return new BooleanBinaryOperatorExpression(
+					this.createExpression(type, vars, depth - 1),
+					this.createExpression(type, vars, depth - 1),
+					this.pick(List.of(BooleanBinaryOperatorExpression.Operator.values())));
+			});
+			options.add(Feature.INSTANCEOF, () -> this.createInstanceof(vars, depth));
+		} else {
+			options.add(Feature.BINARY, () -> this.createArithmetic(type, vars, depth));
+			options.add(Feature.CAST, () -> {
+				PrimitiveTypes from = this.pick(NUMERIC_TYPES);
+				return new CastExpression(type, this.createExpression(from, vars, depth - 1));
+			});
+		}
+
+		List<FunctionalType> lambdaTypes = FunctionalType.VALUE_TYPES.stream().filter(f -> f.returnType() == type).toList();
+		if (!lambdaTypes.isEmpty()) {
+			options.addBody(Feature.LAMBDA, () -> this.createLambdaCall(this.pick(lambdaTypes), vars, depth));
 		}
 	}
 
-
-	public Expression createExpression(Type targetType, VarsEntry vars) {
-		return builder -> this.random(targetType, builder, vars);
+	private Expression readMaybeIncrementing(Var var) {
+		if (var.type() instanceof PrimitiveTypes p && p.isNumeric() && this.canModify(var) && this.random.nextInt(6) == 0) {
+			return new UnaryOperatorExpression(this.modify(var), this.pick(List.of(
+				UnaryOperatorExpression.Operator.PRE_INCREMENT, UnaryOperatorExpression.Operator.PRE_DECREMENT,
+				UnaryOperatorExpression.Operator.POST_INCREMENT, UnaryOperatorExpression.Operator.POST_DECREMENT)));
+		}
+		return this.read(var);
 	}
 
-	Expression createStandaloneExpression(Type targetType, VarsEntry vars) {
-		if (vars != null && !vars.vars.isEmpty() && this.random.nextInt(8) != 0) {
-			int i = vars.vars.size();
-			for (Map.Entry<Var, VarState> varVarStateEntry : vars.vars.entrySet()) {
-				if (varVarStateEntry.getValue().isDefiniteAssigned()) {
-					if (this.random.nextInt(i) == 0) {
-						Expression expr;
+	private Expression randomInput(PrimitiveTypes type, Var random) {
+		Expression rnd = this.read(random);
+		return switch (type) {
+			case BOOLEAN -> new InstanceMethodInvocationExpression(rnd, "nextBoolean", List.of(), type);
+			case INT -> this.random.nextInt(4) == 0
+				? new InstanceMethodInvocationExpression(rnd, "nextInt", List.of(), type)
+				: new InstanceMethodInvocationExpression(rnd, "nextInt", List.of(new LiteralExpression(PrimitiveTypes.INT, 1 + this.random.nextInt(100))), type);
+			case LONG -> new InstanceMethodInvocationExpression(rnd, "nextLong", List.of(), type);
+			case FLOAT -> new InstanceMethodInvocationExpression(rnd, "nextFloat", List.of(), type);
+			case DOUBLE -> new InstanceMethodInvocationExpression(rnd, "nextDouble", List.of(), type);
+			case BYTE, SHORT, CHAR -> new CastExpression(type, this.randomInput(PrimitiveTypes.INT, random));
+		};
+	}
 
-						if (random.nextInt(3) > 0) {
-							expr = this.buildReassign(vars);
+	/**
+	 * Indexes an array variable down to its base type.
+	 */
+	private Expression elementOf(Var array, VarsEntry vars) {
+		Expression out = this.read(array);
+		for (int i = ((ArrayType) array.type()).depth(); i > 0; i--) {
+			out = new ArrayAccessExpression(out, this.createIndex(vars));
+		}
+		return out;
+	}
 
-							if (expr != DEFAULT) {
-								return expr;
-							}
-						}
+	private Expression createIndex(VarsEntry vars) {
+		if (this.random.nextInt(3) == 0) {
+			return this.createExpression(PrimitiveTypes.INT, vars, 1);
+		}
+		return new LiteralExpression(PrimitiveTypes.INT, this.random.nextInt(3));
+	}
 
-						if (random.nextInt(3) == 0) {
-							expr = this.buildPPMM(varVarStateEntry.getKey(), vars);
+	private Expression createComparison(VarsEntry vars, int depth) {
+		List<Var> references = readable(vars, t -> !(t instanceof PrimitiveTypes));
+		if (!references.isEmpty() && this.random.nextInt(4) == 0) {
+			return new CompareBinaryOperatorExpression(
+				this.read(this.pick(references)), new LiteralExpression(BasicType.OBJECT, null),
+				this.random.nextBoolean() ? CompareBinaryOperatorExpression.Operator.EQ : CompareBinaryOperatorExpression.Operator.NE);
+		}
 
-							if (expr != DEFAULT) {
-								return expr;
-							}
-						}
+		PrimitiveTypes type = this.pick(NUMERIC_TYPES);
+		List<Var> numeric = readable(vars, t -> t instanceof PrimitiveTypes p && p.isNumeric());
+		Expression left;
+		if (!numeric.isEmpty() && this.random.nextBoolean()) {
+			Var var = this.pick(numeric);
+			type = (PrimitiveTypes) var.type();
+			left = this.readMaybeIncrementing(var);
+		} else {
+			left = this.createExpression(type, vars, depth - 1);
+		}
+		Expression right = this.random.nextBoolean()
+			? this.createPrimitiveConstantExpression(type)
+			: this.createExpression(type, vars, depth - 1);
+		return new CompareBinaryOperatorExpression(left, right, this.pick(List.of(CompareBinaryOperatorExpression.Operator.values())));
+	}
 
-						expr = this.buildIncrement(varVarStateEntry.getKey(), vars);
+	private Expression createArithmetic(PrimitiveTypes type, VarsEntry vars, int depth) {
+		if (this.random.nextInt(6) == 0) {
+			var op = type.isIntegral() && this.random.nextBoolean()
+				? UnaryOperatorExpression.Operator.BITWISE_NOT
+				: UnaryOperatorExpression.Operator.NEGATE;
+			return this.castIfPromoted(type, new UnaryOperatorExpression(this.createExpression(type, vars, depth - 1), op));
+		}
+		List<BinaryOperatorExpression.Operator> ops = List.of(BinaryOperatorExpression.Operator.values());
+		if (!type.isIntegral()) {
+			ops = ops.stream().filter(BinaryOperatorExpression.Operator::isArithmetic).toList();
+		}
+		BinaryOperatorExpression.Operator op = this.pick(ops);
+		Expression left = this.createExpression(type, vars, depth - 1);
+		Expression right = this.createExpression(op.isShift() ? this.pick(INTEGRAL_TYPES) : type, vars, depth - 1);
+		return this.castIfPromoted(type, new BinaryOperatorExpression(left, right, op, type.promoted()));
+	}
 
-						if (this.random.nextInt(4) == 0 || expr == DEFAULT) {
-							return builder -> builder.append("System.out.println(").append(varVarStateEntry.getKey().name()).append(")");
-						} else {
-							return expr;
-						}
+	private Expression castIfPromoted(PrimitiveTypes type, Expression expression) {
+		return expression.type() == type ? expression : new CastExpression(type, expression);
+	}
+
+	private Expression createInstanceof(VarsEntry vars, int depth) {
+		List<Var> objects = readable(vars, BasicType.OBJECT::equals);
+		Expression operand = !objects.isEmpty() && this.random.nextBoolean()
+			? this.read(this.pick(objects))
+			: new CastExpression(BasicType.OBJECT, this.createExpression(this.randomPrintablePrimitiveOrString(), vars, depth - 1));
+		Type checked = this.random.nextInt(4) == 0 ? BasicType.STRING : this.typeCreator.createPrimitiveType().box();
+
+		if (this.selector.maybe(Feature.INSTANCEOF_PATTERN)) {
+			VarsEntry inner = new VarsEntry(vars);
+			Var binding = new Var(inner.nextName(), checked, FinalType.NOT_FINAL);
+			inner.create(binding, true);
+			inner.freeze();
+			return new BooleanBinaryOperatorExpression(
+				new InstanceofExpression(operand, checked, binding),
+				this.createExpression(PrimitiveTypes.BOOLEAN, inner, depth - 1),
+				BooleanBinaryOperatorExpression.Operator.ANDAND);
+		}
+		return new InstanceofExpression(operand, checked, null);
+	}
+
+	// ---- expressions with statement bodies
+
+	private boolean canSwitchOn(Type type) {
+		return this.typeCreator.isCreatable(type);
+	}
+
+	private Expression createSwitchExpression(Type type, VarsEntry vars, int depth) {
+		// selector
+		Type selectorType;
+		Expression selector;
+		List<Var> candidates = readable(vars, t -> t == BasicType.STRING || t == BasicType.ELEMENT_TYPE
+			|| t instanceof PrimitiveTypes p && p.promotesToInt());
+		if (!candidates.isEmpty() && this.random.nextInt(4) != 0) {
+			Var var = this.pick(candidates);
+			selectorType = var.type();
+			selector = this.read(var);
+		} else {
+			selectorType = this.pick(List.of(PrimitiveTypes.INT, PrimitiveTypes.CHAR, BasicType.STRING, BasicType.ELEMENT_TYPE));
+			selector = this.createExpression(selectorType, vars, depth - 1);
+		}
+
+		VarsEntry frozen = vars.copy().freeze();
+		List<SwitchExpression.Case> cases = new ArrayList<>();
+		Set<Object> used = new HashSet<>();
+		int caseCount = 1 + this.random.nextInt(4);
+		try (var ignored = this.selector.enter(Frame.SWITCH_EXPRESSION)) {
+			for (int i = 0; i < caseCount; i++) {
+				List<Expression> labels = new ArrayList<>();
+				int labelCount = this.random.nextInt(4) == 0 ? 2 : 1;
+				for (int j = 0; j < labelCount; j++) {
+					Expression label = this.createCaseLabel(selectorType);
+					if (used.add(label)) {
+						labels.add(label);
 					}
 				}
-				i--;
+				if (!labels.isEmpty()) {
+					cases.add(this.createSwitchExpressionCase(labels, type, frozen, depth, true));
+				}
+			}
+			// the default arm always yields, since a switch expression needs at least one result
+			cases.add(this.createSwitchExpressionCase(List.of(), type, frozen, depth, false));
+		}
+		return new SwitchExpression(selector, cases, type);
+	}
+
+	private Expression createCaseLabel(Type selectorType) {
+		if (selectorType == BasicType.STRING) {
+			return this.createRandomString(4);
+		} else if (selectorType == BasicType.ELEMENT_TYPE) {
+			return new CaseLabels.EnumConstant(selectorType, this.pick(this.elementTypeConstants()));
+		} else {
+			return this.createPrimitiveConstantExpression((PrimitiveTypes) selectorType);
+		}
+	}
+
+	private SwitchExpression.Case createSwitchExpressionCase(List<Expression> labels, Type type, VarsEntry vars, int depth, boolean mayThrow) {
+		if (!this.selector.maybe(Feature.SWITCH_EXPRESSION_BLOCK)) {
+			return new SwitchExpression.Case(labels, null, this.createExpression(type, vars, depth - 1));
+		}
+		boolean completes = !mayThrow || this.random.nextInt(4) != 0 || !this.selector.canChoose(Feature.THROW);
+		Scope block = this.creator.createBody(completes, false, BODY_SIZE, vars);
+		List<Statement> statements = new ArrayList<>(block.statements());
+		Expression value = null;
+		if (completes) {
+			value = this.createExpression(type, block.varsEntry(), depth - 1);
+			if (value.toJava().startsWith("(")) {
+				// javac can mistake `yield (...` for a call of a method named yield
+				VarsEntry withTemporary = new VarsEntry(block.varsEntry());
+				Var temporary = new Var(withTemporary.nextName(), type, FinalType.NOT_FINAL);
+				withTemporary.create(temporary, true);
+				statements.add(new VarDefStatement(type, List.of(new VarDefStatement.VarDeclaration(temporary, 0, value)), withTemporary));
+				value = new VariableExpression(temporary);
+			}
+		}
+		return new SwitchExpression.Case(labels, statements, value);
+	}
+
+	/**
+	 * {@code ((IntUnaryOperator) (vvv1) -> ...).applyAsInt(...)}
+	 */
+	private Expression createLambdaCall(FunctionalType type, VarsEntry vars, int depth) {
+		List<Expression> arguments = type.parameters().stream()
+			.map(p -> this.createExpression(p, vars, depth - 1))
+			.toList();
+		LambdaExpression lambda = this.createLambda(type, vars, depth);
+		return new InstanceMethodInvocationExpression(new CastExpression(type, lambda), type.method(), arguments, type.returnType());
+	}
+
+	private LambdaExpression createLambda(FunctionalType type, VarsEntry vars, int depth) {
+		VarsEntry body = new VarsEntry();
+		Set<Var> outer = new HashSet<>();
+		for (Map.Entry<Var, VarState> entry : vars.vars.entrySet()) {
+			// captured variables have to be effectively final, so only definitely assigned ones that are never modified
+			if (entry.getValue().isDefiniteAssigned() && entry.getKey().canCapture()) {
+				body.vars.put(entry.getKey(), entry.getValue());
+				outer.add(entry.getKey());
+			}
+		}
+		List<Var> parameters = new ArrayList<>();
+		for (PrimitiveTypes parameterType : type.parameters()) {
+			Var parameter = new Var(body.nextName(), parameterType, FinalType.NOT_FINAL);
+			body.create(parameter, true);
+			parameters.add(parameter);
+		}
+		body.freeze();
+
+		this.lambdaOuterVars.add(outer);
+		try (var ignored = this.selector.enter(Frame.LAMBDA)) {
+			if (type.returnType() == null) {
+				Scope block = this.creator.createBody(this.random.nextInt(4) != 0, true, BODY_SIZE, body);
+				return new LambdaExpression(type, parameters, null, block.statements(), null);
+			} else if (this.random.nextBoolean()) {
+				return new LambdaExpression(type, parameters, this.createExpression(type.returnType(), body, depth - 1), null, null);
+			} else {
+				boolean completes = this.random.nextInt(4) != 0 || !this.selector.canChoose(Feature.THROW);
+				Scope block = this.creator.createBody(completes, false, BODY_SIZE, body);
+				Expression result = completes ? this.createExpression(type.returnType(), block.varsEntry(), depth - 1) : null;
+				return new LambdaExpression(type, parameters, null, block.statements(), result);
+			}
+		} finally {
+			this.lambdaOuterVars.remove(this.lambdaOuterVars.size() - 1);
+		}
+	}
+
+	// ---- statement expressions
+
+	/**
+	 * An expression that is useful as a statement on its own. May assign variables in {@code vars}.
+	 */
+	Expression createStandaloneExpression(VarsEntry vars) {
+		assert !vars.isFrozen();
+		List<Var> modifiable = new ArrayList<>();
+		List<Var> numeric = new ArrayList<>();
+		List<Var> compoundable = new ArrayList<>();
+		for (Map.Entry<Var, VarState> entry : vars.vars.entrySet()) {
+			Var var = entry.getKey();
+			boolean assigned = entry.getValue().isDefiniteAssigned();
+			if (assigned && var.type() instanceof ArrayType a && a.base() instanceof PrimitiveTypes p && p.isNumeric()) {
+				// element assignments don't modify the variable itself
+				numeric.add(var);
+				compoundable.add(var);
+			}
+			if (!this.canModify(var) || !this.typeCreator.isCreatable(var.type())) {
+				continue;
+			}
+			modifiable.add(var);
+			if (assigned && var.type() instanceof PrimitiveTypes p) {
+				compoundable.add(var);
+				if (p.isNumeric()) {
+					numeric.add(var);
+				}
+			} else if (assigned && var.type() == BasicType.STRING) {
+				compoundable.add(var);
 			}
 		}
 
-		return builder -> builder.append("System.out.println(").append(createRandomString(3).toJava()).append(")");
+		Options options = new Options();
+		options.add(Feature.PRINT, () -> this.createPrint(vars));
+		if (!modifiable.isEmpty()) {
+			options.add(Feature.ASSIGN, () -> {
+				Var target = this.pick(modifiable);
+				// modify first, so a lambda in the value can't capture the target
+				Expression targetExpression = this.modify(target);
+				Expression value = this.createExpression(target.type(), vars);
+				vars.assign(target);
+				return new AssignExpression(targetExpression, null, value);
+			});
+		}
+		if (!compoundable.isEmpty()) {
+			options.add(Feature.COMPOUND_ASSIGN, () -> this.createCompoundAssign(this.pick(compoundable), vars));
+		}
+		if (!numeric.isEmpty()) {
+			options.add(Feature.INCREMENT, () -> {
+				Var var = this.pick(numeric);
+				Expression target = var.type() instanceof ArrayType ? this.elementOf(var, vars) : this.modify(var);
+				return new UnaryOperatorExpression(target, this.pick(List.of(
+					UnaryOperatorExpression.Operator.PRE_INCREMENT, UnaryOperatorExpression.Operator.PRE_DECREMENT,
+					UnaryOperatorExpression.Operator.POST_INCREMENT, UnaryOperatorExpression.Operator.POST_DECREMENT)));
+			});
+		}
+		options.addBody(Feature.RUN_LAMBDA, () -> new InstanceMethodInvocationExpression(
+			new CastExpression(FunctionalType.RUNNABLE, this.createLambda(FunctionalType.RUNNABLE, vars, DEFAULT_DEPTH)),
+			FunctionalType.RUNNABLE.method(), List.of(), null));
+		return options.pick();
+	}
+
+	private Expression createCompoundAssign(Var var, VarsEntry vars) {
+		Expression target;
+		PrimitiveTypes type;
+		if (var.type() instanceof ArrayType array) {
+			target = this.elementOf(var, vars);
+			type = (PrimitiveTypes) array.base();
+		} else if (var.type() == BasicType.STRING) {
+			target = this.modify(var);
+			return new AssignExpression(target, BinaryOperatorExpression.Operator.ADD,
+				this.createExpression(this.randomPrintablePrimitiveOrString(), vars));
+		} else {
+			// modify first, so a lambda in the value can't capture the target
+			target = this.modify(var);
+			type = (PrimitiveTypes) var.type();
+		}
+
+		BinaryOperatorExpression.Operator op;
+		PrimitiveTypes valueType;
+		if (type == PrimitiveTypes.BOOLEAN) {
+			op = this.pick(List.of(BinaryOperatorExpression.Operator.AND, BinaryOperatorExpression.Operator.OR, BinaryOperatorExpression.Operator.XOR));
+			valueType = PrimitiveTypes.BOOLEAN;
+		} else if (type.isIntegral() && this.random.nextInt(3) == 0) {
+			op = this.pick(List.of(
+				BinaryOperatorExpression.Operator.AND, BinaryOperatorExpression.Operator.OR, BinaryOperatorExpression.Operator.XOR,
+				BinaryOperatorExpression.Operator.SHL, BinaryOperatorExpression.Operator.SHR, BinaryOperatorExpression.Operator.USHR));
+			valueType = this.pick(INTEGRAL_TYPES);
+		} else {
+			op = this.pick(List.of(
+				BinaryOperatorExpression.Operator.ADD, BinaryOperatorExpression.Operator.SUB, BinaryOperatorExpression.Operator.MUL,
+				BinaryOperatorExpression.Operator.DIV, BinaryOperatorExpression.Operator.MOD));
+			// compound assignment casts implicitly, so any numeric value works
+			valueType = this.random.nextInt(3) == 0 ? this.pick(NUMERIC_TYPES) : type;
+		}
+		Expression value = this.random.nextBoolean()
+			? this.createPrimitiveConstantExpression(valueType)
+			: this.createExpression(valueType, vars);
+		return new AssignExpression(target, op, value);
+	}
+
+	private Expression createPrint(VarsEntry vars) {
+		List<Var> printable = readable(vars, Type::isPrintable);
+		Expression value;
+		if (!printable.isEmpty() && this.random.nextInt(4) != 0) {
+			Var var = this.pick(printable);
+			value = this.read(var);
+			if (var.type() instanceof ArrayType array) {
+				value = new StaticMethodInvocationExpression(BasicType.ARRAYS, array.depth() > 1 ? "deepToString" : "toString", List.of(value), BasicType.STRING);
+			}
+		} else {
+			value = this.createExpression(this.randomPrintablePrimitiveOrString(), vars);
+		}
+		return createPrintExpression(value);
 	}
 
 	static Expression createPrintExpression(Expression expression) {
 		return new InstanceMethodInvocationExpression(
-				new StaticFieldAccessExpression(
-						BasicType.SYSTEM,
-						"out"
-				),
-				"println",
-				List.of(expression)
+			new StaticFieldAccessExpression(BasicType.SYSTEM, "out", new BasicType("PrintStream")),
+			"println",
+			List.of(expression),
+			null
 		);
 	}
 
-	public Expression buildPPMM(Var var, VarsEntry vars) {
-		if (var.type() instanceof PrimitiveTypes pt && pt.integralType()) {
-			return builder -> builder.append(var.name()).append(random.nextBoolean() ? "++" : "--");
-		}
-
-		if (var.type() instanceof ArrayType at && at.base() instanceof PrimitiveTypes pt && pt.integralType()) {
-			return builder -> {
-				builder.append(var.name());
-				for (int i = 0; i < at.depth(); i++) {
-					builder.append("[").append(buildIntegralExpression(vars).toJava()).append("]");
-				}
-
-				builder.append(random.nextBoolean() ? "++" : "--");
-			};
-		}
-
-		return DEFAULT;
-	}
-
-	public Expression buildIntegralExpression(VarsEntry vars) {
-		List<Var> varsChoice = new ArrayList<>();
-
-		for (Map.Entry<Var, VarState> varVarStateEntry : vars.vars.entrySet()) {
-			if (varVarStateEntry.getValue().isDefiniteAssigned()) {
-				Var key = varVarStateEntry.getKey();
-
-				if (key.type() instanceof PrimitiveTypes pt && pt.integralType()) {
-					varsChoice.add(key);
-				}
-//				else if (key.type() instanceof ArrayType at && at.base() instanceof PrimitiveTypes pt && pt.integralType()) {
-//					varsChoice.add(key);
-//				}
-			}
-		}
-
-		if (varsChoice.isEmpty() || random.nextInt(3) == 0) {
-			return new LiteralExpression(PrimitiveTypes.INT, 0);
-		}
-
-		Var choice1 = varsChoice.get(random.nextInt(varsChoice.size()));
-		if (random.nextBoolean()) {
-			if (choice1.type() instanceof ArrayType at) {
-//				return at
-			} else {
-				return new VariableExpression(choice1);
-			}
-		}
-
-		// math expression
-
-		String cond = switch (this.random.nextInt(8)) {
-			case 0 -> " + ";
-			case 1 -> " - ";
-			case 2 -> " * ";
-			case 3 -> " / ";
-			case 4 -> " % ";
-			case 5 -> " & ";
-			case 6 -> " | ";
-			case 7 -> " ^ ";
-			default -> throw new IllegalStateException();
-		};
-
-		if (random.nextBoolean()) {
-			return builder -> builder.append(choice1.name()).append(cond).append(this.createPrimitiveConstantExpression(PrimitiveTypes.INT).toJava());
-		}
-
-		if (random.nextBoolean()) {
-			Var choice2 = varsChoice.get(random.nextInt(varsChoice.size()));
-
-			return builder -> builder.append(choice1.name()).append(cond).append(choice2.name());
-		}
-
-		return builder -> builder.append(choice1.name()).append(cond).append(this.buildIntegralExpression(vars).toJava());
-	}
-
-	public Expression buildCondition(VarsEntry vars) {
-		return buildCondition(vars, false);
-	}
-
-	public Expression buildCondition(VarsEntry vars, boolean allowLiterals) {
-		List<Var> varsChoice = new ArrayList<>();
-		
-		if (vars != null && !vars.vars.isEmpty() && this.random.nextInt(8) != 0) {
-			for (Map.Entry<Var, VarState> varVarStateEntry : vars.vars.entrySet()) {
-				if (varVarStateEntry.getValue().isDefiniteAssigned()) {
-					varsChoice.add(varVarStateEntry.getKey());
-				}
-			}
-		}
-
-		if (!varsChoice.isEmpty()) {
-			if (random.nextInt(8) == 0) {
-				Expression cond = buildCondition(vars, true);
-				Expression a = buildCondition(vars, true);
-				Expression b = buildCondition(vars, true);
-
-				return new TernaryExpression(cond, a, b);
-			} else if (random.nextInt(4) == 0) {
-				Expression a = buildCondition(vars, true);
-				Expression b = buildCondition(vars, true);
-
-				BooleanBinaryOperatorExpression.Operator opr = switch (random.nextInt(2)) {
-					case 0 -> BooleanBinaryOperatorExpression.Operator.ANDAND;
-					case 1 -> BooleanBinaryOperatorExpression.Operator.OROR;
-					default -> throw new IllegalStateException();
-				};
-
-				return new BooleanBinaryOperatorExpression(a, b, opr);
-			}
-
-			return buildCondition(varsChoice.get(this.random.nextInt(varsChoice.size())));
-		}
-
-		if (random.nextInt(4) == 0 && allowLiterals) {
-			return random.nextBoolean() ? new LiteralExpression(PrimitiveTypes.BOOLEAN, true) : new LiteralExpression(PrimitiveTypes.BOOLEAN, false);
-		}
-
-		return builder -> builder.append("new Random().nextBoolean()");
-	}
+	// ---- loops
 
 	public Expression buildCondition(Var var) {
-		if (var.type() instanceof PrimitiveTypes primitiveType) {
-			if (primitiveType == PrimitiveTypes.BOOLEAN) {
-				return builder -> builder.append(this.random.nextBoolean() ? "!" : "").append(var.name());
-			} else if (primitiveType == PrimitiveTypes.CHAR) {
-				return builder -> builder.append(var.name()).append(this.random.nextBoolean() ? " != " : " == ")
-						.append("'").append((char) (this.random.nextInt(26) + 'a')).append("'");
-			}
-
-			String varStr = var.name();
-			if (((PrimitiveTypes) var.type()).integralType() && random.nextInt(5) == 0) {
-				String ppmm = random.nextBoolean() ? "++" : "--";
-				varStr = random.nextBoolean() ? varStr + ppmm : ppmm + varStr;
-			}
-
-			String cond = switch (this.random.nextInt(6)) {
-				case 0 -> "!=";
-				case 1 -> "==";
-				case 2 -> ">";
-				case 3 -> "<";
-				case 4 -> ">=";
-				case 5 -> "<=";
-				default -> throw new IllegalStateException();
-			};
-
-			String finalVarStr = varStr;
-			return builder -> {
-				builder.append(finalVarStr).append(" ").append(cond).append(" ");
-				this.createPrimitiveConstantExpression(primitiveType).javaLike(builder);
-			};
-		} else {
-			return builder -> builder.append(var.name()).append(this.random.nextBoolean() ? " != null" : " == null");
-		}
+		PrimitiveTypes type = (PrimitiveTypes) var.type();
+		return new CompareBinaryOperatorExpression(
+			this.read(var), this.createPrimitiveConstantExpression(type),
+			this.pick(List.of(CompareBinaryOperatorExpression.Operator.values())));
 	}
 
-	Expression buildReassign(VarsEntry vars) {
-		if(vars.isFrozen()) {
-			throw new IllegalArgumentException("Cannot reassign frozen vars");
-		}
-		if (vars.vars.size() > 1 && this.random.nextInt(8) != 0) {
-			int i = vars.vars.size();
-			for (Map.Entry<Var, VarState> varVarStateEntry : vars.vars.entrySet()) {
-				if (!varVarStateEntry.getKey().finalType().isFinal() && this.random.nextInt(i) == 0) {
-					int j = vars.vars.size();
-					for (Map.Entry<Var, VarState> varVarStateEntryInner : vars.vars.entrySet()) {
-						if (varVarStateEntryInner.getValue().isDefiniteAssigned()) {
-							if (this.random.nextInt(j) == 0 && varVarStateEntryInner.getKey() != varVarStateEntry.getKey()) {
-								if (varVarStateEntryInner.getKey().type() == varVarStateEntry.getKey().type()) {
-									String assign = (!varVarStateEntry.getValue().isDefiniteAssigned() || !canPerformMath(varVarStateEntry.getKey().type())) ? "=" : switch (this.random.nextInt(10)) {
-										case 0 -> "+=";
-										case 1 -> "-=";
-										case 2 -> "*=";
-										case 3 -> "/=";
-										default -> "=";
-									};
-
-									vars.assign(varVarStateEntry.getKey());
-
-									return builder -> builder.append(varVarStateEntry.getKey().name())
-											.append(" ").append(assign).append(" ").append(varVarStateEntryInner.getKey().name());
-								}
-							}
-						}
-						j--;
-					}
-				}
-				i--;
-			}
-		}
-
-		return DEFAULT;
-	}
-
-	Expression buildIncrement(VarsEntry vars) {
-		if (!vars.vars.isEmpty()) {
-			int i = vars.vars.size();
-			for (Map.Entry<Var, VarState> varVarStateEntry : vars.vars.entrySet()) {
-				if (varVarStateEntry.getValue().isDefiniteAssigned()) {
-					if (this.random.nextInt(i) == 0) {
-						return this.buildIncrement(varVarStateEntry.getKey(), vars);
-					}
-				}
-				i--;
-			}
-		}
-
-		return DEFAULT;
-	}
-
-	public Expression buildIncrement(Var var, VarsEntry vars) {
-		Expression value;
-		Type type = var.type();
-		if (type instanceof ArrayType at) {
-			type = at.base();
-		}
-
-		if (type instanceof PrimitiveTypes primitiveType) {
-			if (!isPrimitiveNumerical(primitiveType)) {
-				return DEFAULT;
-			}
-
-			value = this.createPrimitiveConstantExpression(primitiveType);
-		} else if (type instanceof PrimitiveTypes.Boxed boxed) {
-			if (!isPrimitiveNumerical(boxed.type())) {
-				return DEFAULT;
-			}
-
-			value = this.createPrimitiveConstantExpression(boxed.type());
-		} else {
-			if (type == BasicType.STRING) {
-				value = this.createRandomString(3);
-			} else {
-				return DEFAULT;
-			}
-		}
-		Type realType = var.type();
-
-		// TODO: %=, &=, |=, ^=, <<=, >>=, >>>= for integral types only
-
-		String incr = type == BasicType.STRING ? "+=" : switch (this.random.nextInt(4)) {
-			case 0 -> "+=";
-			case 1 -> "-=";
-			case 2 -> "*=";
-			case 3 -> "/=";
-			default -> throw new IllegalStateException();
-		};
-
-		StringBuilder val = new StringBuilder();
-		value.javaLike(val);
-
-		return builder -> {
-			builder.append(var.name());
-			if (realType instanceof ArrayType at) {
-				for (int i = 0; i < at.depth(); i++) {
-					builder.append("[").append(buildIntegralExpression(vars).toJava()).append("]");
-				}
-			}
-			builder.append(" ").append(incr).append(" ").append(val);
+	/**
+	 * The update of a counting for loop. Generate it before the body, as it modifies the variable.
+	 */
+	public Expression buildLoopUpdate(Var var) {
+		PrimitiveTypes type = (PrimitiveTypes) var.type();
+		Expression target = this.modify(var);
+		return switch (this.random.nextInt(4)) {
+			case 0 -> new UnaryOperatorExpression(target, UnaryOperatorExpression.Operator.POST_INCREMENT);
+			case 1 -> new UnaryOperatorExpression(target, UnaryOperatorExpression.Operator.PRE_DECREMENT);
+			default -> new AssignExpression(target, this.pick(List.of(
+				BinaryOperatorExpression.Operator.ADD, BinaryOperatorExpression.Operator.SUB,
+				BinaryOperatorExpression.Operator.MUL, BinaryOperatorExpression.Operator.DIV)),
+				this.createPrimitiveConstantExpression(type));
 		};
 	}
 
-	public LiteralExpression createPrimitiveConstantExpression(PrimitiveTypes primitiveType) {
-		return new LiteralExpression(primitiveType, switch (primitiveType) {
-			case BOOLEAN -> this.random.nextBoolean() ? "true" : "false";
-			case BYTE -> "(byte)" + this.random.nextInt(Byte.MIN_VALUE, Byte.MAX_VALUE + 1) + "";
-			case CHAR -> "'" + (char) (this.random.nextInt(26) + 'a') + "'";
-			case SHORT -> "((short)" + this.random.nextInt(Short.MIN_VALUE, Short.MAX_VALUE + 1) + ")";
-			case INT -> (this.random.nextInt(5) == 0 ? this.random.nextInt() : this.random.nextInt(-150, 501)) + "";
-			case LONG -> (this.random.nextInt(5) == 0 ? this.random.nextLong() : this.random.nextLong(-1000, 1001)) + "L";
-			case FLOAT -> new DecimalFormat("###.##", DecimalFormatSymbols.getInstance(Locale.ROOT)).format(200 * this.random.nextFloat() - 50) + "F";
-			case DOUBLE -> new DecimalFormat("###.##", DecimalFormatSymbols.getInstance(Locale.ROOT)).format(200 * this.random.nextDouble() - 50) + "";
+	// ---- literals
+
+	public LiteralExpression createPrimitiveConstantExpression(PrimitiveTypes type) {
+		return new LiteralExpression(type, switch (type) {
+			case BOOLEAN -> this.random.nextBoolean();
+			case BYTE -> this.random.nextInt(Byte.MIN_VALUE, Byte.MAX_VALUE + 1);
+			case CHAR -> (char) (this.random.nextInt(26) + 'a');
+			case SHORT -> this.random.nextInt(Short.MIN_VALUE, Short.MAX_VALUE + 1);
+			case INT -> this.random.nextInt(5) == 0 ? this.random.nextInt() : this.random.nextInt(-150, 501);
+			case LONG -> this.random.nextInt(5) == 0 ? this.random.nextLong() : this.random.nextLong(-1000, 1001);
+			case FLOAT -> Math.round(20000 * this.random.nextFloat() - 5000) / 100f;
+			case DOUBLE -> Math.round(20000 * this.random.nextDouble() - 5000) / 100d;
 		});
 	}
 
 	public LiteralExpression createRandomString(int size) {
-		int amt = 1 + this.poisson(size);
-
+		int length = 1 + Creator.poisson(size, this.random);
 		StringBuilder buf = new StringBuilder();
+		for (int i = length; i > 0; i--) {
+			String letter = String.valueOf((char) ('A' + this.random.nextInt(26)));
+			buf.append(this.random.nextBoolean() ? letter.toLowerCase(Locale.ROOT) : letter);
+		}
+		return new LiteralExpression(BasicType.STRING, buf.toString());
+	}
 
-		for (int i = amt; i > 0; i--) {
-			int letter = this.random.nextInt(26);
-			boolean lowercase = this.random.nextBoolean();
+	public List<String> elementTypeConstants() {
+		List<String> out = new ArrayList<>(ELEMENT_TYPES_8);
+		if (this.javaVersion() >= 9) {
+			out.add("MODULE");
+		}
+		if (this.javaVersion() >= 16) {
+			out.add("RECORD_COMPONENT");
+		}
+		return out;
+	}
 
-			String gen = String.valueOf((char)(65 + letter));
+	private Type randomPrintablePrimitiveOrString() {
+		return this.random.nextInt(4) == 0 ? BasicType.STRING : this.typeCreator.createPrimitiveType();
+	}
 
-			if (lowercase) {
-				gen = gen.toLowerCase(Locale.ROOT);
+	/**
+	 * Weighted alternatives, mixing fixed weights with configurable features.
+	 */
+	private final class Options {
+		private final List<Double> weights = new ArrayList<>();
+		private final List<Supplier<Expression>> makers = new ArrayList<>();
+		private final List<Feature> features = new ArrayList<>();
+
+		void add(double weight, Supplier<Expression> maker) {
+			this.add(weight, maker, null);
+		}
+
+		void add(Feature feature, Supplier<Expression> maker) {
+			this.add(ExpressionCreator.this.selector.weight(feature), maker, feature);
+		}
+
+		/**
+		 * A feature with a statement body; not offered when bodies are already nested too deep.
+		 */
+		void addBody(Feature feature, Supplier<Expression> maker) {
+			if (ExpressionCreator.this.bodyNesting < MAX_BODY_NESTING) {
+				this.add(feature, () -> {
+					ExpressionCreator.this.bodyNesting++;
+					try {
+						return maker.get();
+					} finally {
+						ExpressionCreator.this.bodyNesting--;
+					}
+				});
 			}
-
-			buf.append(gen);
 		}
 
-		return new LiteralExpression(BasicType.STRING, "\"" + buf.toString() + "\"");
-	}
-
-	private int poisson(double size) {
-		return poisson(size, this.random);
-	}
-
-	private static int poisson(double size, RandomGenerator randomGenerator) {
-		int res = 0;
-		double p = 1;
-		double l = Math.exp(-size);
-		while ((p *= randomGenerator.nextDouble()) >= l) {
-			res++;
-		}
-		return res;
-	}
-
-	public Random getRandom() {
-		return random;
-	}
-
-	static boolean isPrimitiveNumerical(PrimitiveTypes type) {
-		return switch (type) {
-			case BOOLEAN, BYTE, CHAR, SHORT -> false;
-			default -> true;
-		};
-	}
-
-	static boolean canPerformMath(Type type) {
-		if (type instanceof PrimitiveTypes primitiveType) {
-			return isPrimitiveNumerical(primitiveType);
-		} else if (type instanceof PrimitiveTypes.Boxed boxed) {
-			return isPrimitiveNumerical(boxed.type());
+		private void add(double weight, Supplier<Expression> maker, Feature feature) {
+			if (weight > 0) {
+				this.weights.add(weight);
+				this.makers.add(maker);
+				this.features.add(feature);
+			}
 		}
 
-		return false;
+		Expression pick() {
+			double total = this.weights.stream().mapToDouble(Double::doubleValue).sum();
+			if (total == 0) {
+				throw new GenerationRejected("No allowed expression inside " + ExpressionCreator.this.selector.frames());
+			}
+			double pick = ExpressionCreator.this.random.nextDouble(total);
+			int i = 0;
+			while (i < this.weights.size() - 1 && (pick -= this.weights.get(i)) >= 0) {
+				i++;
+			}
+			Feature feature = this.features.get(i);
+			if (feature != null) {
+				ExpressionCreator.this.selector.record(feature);
+			}
+			return this.makers.get(i).get();
+		}
 	}
 }

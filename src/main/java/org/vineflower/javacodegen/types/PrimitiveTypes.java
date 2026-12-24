@@ -19,12 +19,33 @@ public enum PrimitiveTypes implements Type {
 		this.boxed = new Boxed(boxed, this);
 	}
 
-	public Boxed Box() {
+	public Boxed box() {
 		return this.boxed;
 	}
 
-	public boolean integralType() {
-		return this == INT || this == BYTE || this == SHORT;
+	public boolean isNumeric() {
+		return this != BOOLEAN;
+	}
+
+	/**
+	 * Types the bitwise and shift operators accept.
+	 */
+	public boolean isIntegral() {
+		return this == BYTE || this == CHAR || this == SHORT || this == INT || this == LONG;
+	}
+
+	/**
+	 * Types usable as array index or as the selector of a non-pattern switch.
+	 */
+	public boolean promotesToInt() {
+		return this == BYTE || this == CHAR || this == SHORT || this == INT;
+	}
+
+	/**
+	 * The type of a unary or binary numeric operation on this type alone.
+	 */
+	public PrimitiveTypes promoted() {
+		return this.promotesToInt() ? INT : this;
 	}
 
 	@Override

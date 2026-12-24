@@ -1,0 +1,93 @@
+# JavaCodeGen configuration. Every commented-out line shows the default.
+# Run with: ./gradlew run --args="path/to/config.toml"
+
+[generator]
+# Expected amount of statements in the method body; nested bodies get smaller.
+# size = 8.0
+# Features newer than this aren't generated; also passed to javac as --release.
+# java = 21
+# Labeled statements and labeled break/continue.
+# labels = false
+# while (true) loops that are only left through a break.
+# infiniteLoops = true
+
+# Relative weights of the choices the generator makes. 0 turns a feature off.
+[weights]
+# -- compound statements
+# "label" = 2
+# "if" = 3
+# "while" = 2
+# "for" = 2
+# "scope" = 1
+# "sync" = 2
+# "try" = 4
+# "foreach" = 2
+# "switch" = 2
+# -- simple statements
+# "empty" = 0.05
+# "varDef" = 0.33
+# "expressionStatement" = 0.62
+# -- statements that don't complete normally
+# "return" = 1
+# "throw" = 1
+# "break" = 1
+# "continue" = 1
+# -- what a switch statement switches on
+# "switch.string" = 1
+# "switch.int" = 1
+# "switch.enum" = 1
+# "switch.pattern" = 1  # Java 21+
+# -- expression statements
+# "assign" = 3
+# "compoundAssign" = 3
+# "increment" = 1.5
+# "print" = 2
+# "lambda.run" = 0.5
+# -- expressions, on top of literals and variables
+# "binary" = 1
+# "ternary" = 0.3
+# "cast" = 0.3
+# "switchExpr" = 0.2  # Java 14+
+# "lambda" = 0.2
+# "instanceof" = 0.3
+# -- optional parts, each against a fixed weight of 1 for "no"
+# "try.resource" = 0.5
+# "catch.multi" = 0.3
+# "catch.extra" = 0.5
+# "instanceof.pattern" = 1  # Java 16+
+# "switchExpr.block" = 0.7  # Java 14+
+
+# Multiply the weight of the last feature while generating inside all the frames before it, in that
+# order but not necessarily directly. Frames: label, if, else, while, for, foreach, switch, try,
+# catch, finally, sync, lambda, switchExpr.
+[rules]
+# "finally > switch > throw" = 0
+
+# At most this many occurrences inside a single frame. The counter is a feature or jumpOut
+# (any break, continue, return or throw). Lambda bodies inside the frame count too.
+[limits]
+# "finally.jumpOut" = 1
+
+# Swarm testing: every seed turns off a random subset of features and scales the others.
+[swarm]
+# enabled = false
+# disableProbability = 0.5
+# minMultiplier = 0.25
+# maxMultiplier = 4.0
+# Features that are never turned off.
+# keep = ["return", "throw", "expressionStatement", "print"]
+
+[harness]
+# count = 500
+# Global seed; a random one is picked and printed when absent.
+# seed = 1234
+# output = "output"
+# JDK used for javac and to run the classes; defaults to the one running the harness.
+# javaHome = "/usr/lib/jvm/java-21"
+# Without a Vineflower jar the run stops after compiling.
+# vineflowerJar = "../vineflower/build/libs/vineflower.jar"
+# vineflowerArgs = ["-jrt=1"]
+# Loop iterations and method entries the original class may use before it counts as not terminating.
+# fuel = 1000000
+# Wall-clock limit of one runner process.
+# timeoutSeconds = 300

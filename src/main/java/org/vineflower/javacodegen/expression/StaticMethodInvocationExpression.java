@@ -4,25 +4,19 @@ import org.vineflower.javacodegen.types.Type;
 
 import java.util.List;
 
-public record StaticMethodInvocationExpression(
-		Type type,
-		String name,
-		List<? extends Expression> parameters
-) implements Expression{
+/**
+ * @param type the return type, null for void
+ */
+public record StaticMethodInvocationExpression(Type owner, String name, List<? extends Expression> arguments, Type type) implements Expression {
+	@Override
+	public boolean isAtomic() {
+		return true;
+	}
+
 	@Override
 	public void javaLike(StringBuilder builder) {
-		type.javaLike(builder);
-		builder.append(".");
-		builder.append(name);
-		builder.append("(");
-		boolean first = true;
-		for (Expression parameter : parameters) {
-			if (!first) {
-				builder.append(", ");
-			}
-			first = false;
-			parameter.javaLike(builder);
-		}
-		builder.append(")");
+		this.owner.javaLike(builder);
+		builder.append('.').append(this.name);
+		Expression.arguments(this.arguments, builder);
 	}
 }

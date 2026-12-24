@@ -1,22 +1,30 @@
 package org.vineflower.javacodegen.expression;
 
-public record UnaryOperatorExpression (
-		Expression inner,
-		Operator operator
-) implements Expression{
+import org.vineflower.javacodegen.types.PrimitiveTypes;
+import org.vineflower.javacodegen.types.Type;
+
+public record UnaryOperatorExpression(Expression inner, Operator operator) implements Expression {
+	@Override
+	public Type type() {
+		if (this.operator.changesValue()) {
+			return this.inner.type();
+		}
+		return this.operator == Operator.NOT ? PrimitiveTypes.BOOLEAN : ((PrimitiveTypes) this.inner.type()).promoted();
+	}
+
 	@Override
 	public boolean isConstant() {
-		return this.inner.isConstant();
+		return !this.operator.changesValue() && this.inner.isConstant();
 	}
 
 	@Override
 	public void javaLike(StringBuilder builder) {
-		if(!this.operator.postfix) {
-			builder.append(this.operator.operator);
-			this.inner.javaLike(builder);
+		if (this.operator.postfix) {
+			Expression.nested(this.inner, builder);
+			builder.append(this.operator.symbol);
 		} else {
-			this.inner.javaLike(builder);
-			builder.append(this.operator.operator);
+			builder.append(this.operator.symbol);
+			Expression.nested(this.inner, builder);
 		}
 	}
 
@@ -24,22 +32,25 @@ public record UnaryOperatorExpression (
 		NOT("!"),
 		NEGATE("-"),
 		BITWISE_NOT("~"),
-		PLUS("+"),
 		PRE_INCREMENT("++"),
 		PRE_DECREMENT("--"),
 		POST_INCREMENT("++", true),
 		POST_DECREMENT("--", true);
 
-		private final String operator;
+		private final String symbol;
 		private final boolean postfix;
 
-		Operator(String operator, boolean postfix) {
-			this.operator = operator;
+		Operator(String symbol, boolean postfix) {
+			this.symbol = symbol;
 			this.postfix = postfix;
 		}
 
-		Operator(String operator) {
-			this(operator, false);
+		Operator(String symbol) {
+			this(symbol, false);
+		}
+
+		public boolean changesValue() {
+			return this.ordinal() >= PRE_INCREMENT.ordinal();
 		}
 	}
 }

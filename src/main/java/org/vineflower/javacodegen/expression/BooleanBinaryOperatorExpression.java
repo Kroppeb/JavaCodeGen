@@ -1,57 +1,33 @@
 package org.vineflower.javacodegen.expression;
 
-/**
- * assert left.type == right.type
- */
-public record BooleanBinaryOperatorExpression(
-		Expression left,
-		Expression right,
-		Operator op
-) implements Expression {
-	public BooleanBinaryOperatorExpression {
-		// assert this.left().type().equals(this.right().type());
-	}
+import org.vineflower.javacodegen.types.PrimitiveTypes;
+import org.vineflower.javacodegen.types.Type;
 
-//	@Override
-//	public Type.Primitive.BOOLEAN type() {
-//		return Type.Primitive.BOOLEAN.INSTANCE;
-//	}
+public record BooleanBinaryOperatorExpression(Expression left, Expression right, Operator op) implements Expression {
+	@Override
+	public Type type() {
+		return PrimitiveTypes.BOOLEAN;
+	}
 
 	@Override
 	public boolean isConstant() {
-		return switch (this.op) {
-			case ANDAND -> this.left().isConstant()
-					&& this.left().evaluateConstant().equals(false) || this.right.isConstant();
-			case OROR -> this.left().isConstant()
-					&& this.left().evaluateConstant().equals(true) || this.right.isConstant();
-			default -> this.left.isConstant() && this.right.isConstant();
-		};
-	}
-
-	@Override
-	public Boolean evaluateConstant() {
-		return switch (this.op) {
-			case ANDAND -> ((Boolean) this.left().evaluateConstant()) && ((Boolean) this.right().evaluateConstant());
-			case OROR -> ((Boolean) this.left().evaluateConstant()) || ((Boolean) this.right().evaluateConstant());
-			case AND -> ((Boolean) this.left().evaluateConstant()) & ((Boolean) this.right().evaluateConstant());
-			case OR -> ((Boolean) this.left().evaluateConstant()) | ((Boolean) this.right().evaluateConstant());
-		};
+		return this.left.isConstant() && this.right.isConstant();
 	}
 
 	@Override
 	public void javaLike(StringBuilder builder) {
-		this.left().javaLike(builder);
-		builder.append(" ").append(this.op.s).append(" ");
-		this.right().javaLike(builder);
+		Expression.nested(this.left, builder);
+		builder.append(' ').append(this.op.symbol).append(' ');
+		Expression.nested(this.right, builder);
 	}
 
 	public enum Operator {
-		AND("&"), OR("|"), ANDAND("&&"), OROR("||");
+		AND("&"), OR("|"), XOR("^"), ANDAND("&&"), OROR("||");
 
-		final String s;
+		private final String symbol;
 
-		Operator(String s) {
-			this.s = s;
+		Operator(String symbol) {
+			this.symbol = symbol;
 		}
 	}
 }

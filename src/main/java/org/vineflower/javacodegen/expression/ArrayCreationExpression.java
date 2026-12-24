@@ -1,11 +1,18 @@
 package org.vineflower.javacodegen.expression;
 
-import org.vineflower.javacodegen.types.Type;
+import org.vineflower.javacodegen.types.ArrayType;
 
-public record ArrayCreationExpression(Type type) implements Expression{
-
+/**
+ * {@code new T[length][]...}
+ */
+public record ArrayCreationExpression(ArrayType type, Expression length) implements Expression {
 	@Override
 	public void javaLike(StringBuilder builder) {
-		throw new IllegalStateException("Not implemented");
+		builder.append("new ");
+		this.type.base().javaLike(builder);
+		builder.append('[');
+		this.length.javaLike(builder);
+		builder.append(']');
+		builder.append("[]".repeat(this.type.depth() - 1));
 	}
 }

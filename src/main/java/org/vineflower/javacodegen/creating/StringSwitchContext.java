@@ -27,7 +27,7 @@ public class StringSwitchContext implements SwitchContext {
 
 	@Override
 	public Expression createDefault() {
-		return new LiteralExpression(BasicType.STRING, "\"default\"");
+		return new LiteralExpression(BasicType.STRING, "default");
 	}
 
 	@Override

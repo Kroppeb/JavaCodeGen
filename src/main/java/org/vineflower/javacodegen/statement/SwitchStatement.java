@@ -1,5 +1,6 @@
 package org.vineflower.javacodegen.statement;
 
+import org.vineflower.javacodegen.expression.CaseLabels;
 import org.vineflower.javacodegen.expression.Expression;
 import org.vineflower.javacodegen.vars.VarsEntry;
 
@@ -42,7 +43,7 @@ public record SwitchStatement(
 			var casevals = cb.casevals;
 
 			for (Expression caseval : casevals) {
-				if (caseval == DEFAULT) {
+				if (caseval == CaseLabels.Default.INSTANCE) {
 					builder.append(caseIndent).append("default: \n");
 				} else {
 					builder.append(caseIndent).append("case ").append(caseval.toJava()).append(": ");
@@ -63,6 +64,4 @@ public record SwitchStatement(
 	public record CaseBranch(List<? extends Expression> casevals, List<? extends Statement> statement) {
 
 	}
-
-	public static Expression DEFAULT = __ -> {throw new IllegalStateException();};
 }

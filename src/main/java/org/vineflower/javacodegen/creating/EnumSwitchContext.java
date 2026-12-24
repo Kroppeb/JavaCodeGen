@@ -1,63 +1,54 @@
 package org.vineflower.javacodegen.creating;
 
-import org.jetbrains.annotations.Nullable;
 import org.vineflower.javacodegen.ExpressionCreator;
+import org.vineflower.javacodegen.expression.CaseLabels;
 import org.vineflower.javacodegen.expression.Expression;
-import org.vineflower.javacodegen.expression.LiteralExpression;
+import org.vineflower.javacodegen.expression.StaticFieldAccessExpression;
 import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.vars.Var;
 
+import java.util.List;
 import java.util.function.Predicate;
 
 public class EnumSwitchContext implements SwitchContext {
-	private @Nullable Var var;
+	private final List<String> constants;
 	private int branchesIn = -1;
+
+	/**
+	 * @param constants the constants that exist in the targeted java version
+	 */
+	public EnumSwitchContext(List<String> constants) {
+		this.constants = constants;
+	}
 
 	@Override
 	public Type getType(boolean isDefault) {
-		// if not default, var nonnull
-
 		return BasicType.ELEMENT_TYPE;
 	}
 
 	@Override
 	public void setVar(Var var) {
-		this.var = var;
 	}
 
 	@Override
 	public Expression createDefault() {
-		return new LiteralExpression(BasicType.ELEMENT_TYPE, "ElementType.TYPE");
+		return new StaticFieldAccessExpression(BasicType.ELEMENT_TYPE, "TYPE", BasicType.ELEMENT_TYPE);
 	}
 
 	@Override
 	public int modifyCaseAmt(int rawIn) {
-		return Math.min(rawIn, 12 / branchesIn);
+		return Math.min(rawIn, this.constants.size() / this.branchesIn);
 	}
 
 	@Override
 	public int modifyBranchAmt(int rawIn) {
-		return branchesIn = Math.min(rawIn, 12);
+		return this.branchesIn = Math.min(rawIn, this.constants.size());
 	}
 
 	@Override
-	public LiteralExpression makeCaseLiteral(ExpressionCreator expressionCreator) {
-		return new LiteralExpression(BasicType.ELEMENT_TYPE, switch (expressionCreator.getRandom().nextInt(12)) {
-			case 0 -> "TYPE";
-			case 1 -> "FIELD";
-			case 2 -> "METHOD";
-			case 3 -> "PARAMETER";
-			case 4 -> "CONSTRUCTOR";
-			case 5 -> "LOCAL_VARIABLE";
-			case 6 -> "ANNOTATION_TYPE";
-			case 7 -> "PACKAGE";
-			case 8 -> "TYPE_PARAMETER";
-			case 9 -> "TYPE_USE";
-			case 10 -> "MODULE";
-			case 11 -> "RECORD_COMPONENT";
-			default -> throw new IllegalStateException();
-		});
+	public Expression makeCaseLiteral(ExpressionCreator expressionCreator) {
+		return new CaseLabels.EnumConstant(BasicType.ELEMENT_TYPE, this.constants.get(expressionCreator.getRandom().nextInt(this.constants.size())));
 	}
 
 	@Override

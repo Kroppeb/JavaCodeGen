@@ -1,0 +1,18 @@
+dependencies {
+    implementation 'org.ow2.asm:asm:9.7.1'
+}
+
+jar {
+    manifest {
+        attributes(
+            'Premain-Class': 'org.vineflower.javacodegen.agent.FuelAgent',
+            'Can-Retransform-Classes': 'false'
+        )
+    }
+    // The agent jar is passed to -javaagent, so it has to carry ASM itself.
+    from {
+        configurations.runtimeClasspath.collect { it.isDirectory() ? it : zipTree(it) }
+    }
+    exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA', 'module-info.class', 'META-INF/versions/**'
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}

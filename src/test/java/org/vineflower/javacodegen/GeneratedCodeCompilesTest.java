@@ -1,0 +1,58 @@
+package org.vineflower.javacodegen;
+
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.vineflower.javacodegen.config.GeneratorConfig;
+import org.vineflower.javacodegen.config.SwarmConfig;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * AC1: whatever the configuration, the generator only produces code that javac accepts.
+ */
+class GeneratedCodeCompilesTest {
+	private static final int SEEDS = 200;
+
+	static Stream<Arguments> profiles() {
+		GeneratorConfig defaults = GeneratorConfig.defaults();
+		return Stream.of(
+			Arguments.of("default", defaults),
+			Arguments.of("java8", defaults.withJavaVersion(8)),
+			Arguments.of("java17", defaults.withJavaVersion(17)),
+			Arguments.of("labels", defaults.withLabels(true)),
+			Arguments.of("swarm", defaults.withSwarm(SwarmConfig.enabledWithDefaults())),
+			Arguments.of("swarm-labels-java11", defaults.withJavaVersion(11).withLabels(true).withSwarm(SwarmConfig.enabledWithDefaults()))
+		);
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("profiles")
+	void compiles(String profile, GeneratorConfig config) {
+		List<GeneratedClass> classes = new ArrayList<>();
+		int rejected = 0;
+		for (int i = 0; i < SEEDS; i++) {
+			GeneratedClass generated = GeneratedClass.generate("Fuzzed_" + profile.replace('-', '_') + "_" + i, config, profile.hashCode() * 1000L + i);
+			rejected += generated.attempts();
+			classes.add(generated);
+		}
+
+		Map<String, List<String>> errors = InMemoryJavac.compile(classes, config.javaVersion(), null);
+
+		StringBuilder message = new StringBuilder();
+		errors.forEach((name, list) -> {
+			message.append(name).append(":\n");
+			list.stream().limit(3).forEach(e -> message.append("  ").append(e).append('\n'));
+		});
+		assertTrue(errors.isEmpty(), errors.size() + " of " + SEEDS + " classes don't compile:\n" + message);
+
+		double rejectionRate = rejected / (double) (rejected + SEEDS);
+		System.out.printf("%s: rejected %d seeds (%.1f%%)%n", profile, rejected, 100 * rejectionRate);
+		assertTrue(rejectionRate < 0.2, "rejection rate " + rejectionRate);
+	}
+}

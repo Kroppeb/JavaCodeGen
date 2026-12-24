@@ -1,30 +1,38 @@
 package org.vineflower.javacodegen;
 
+import org.vineflower.javacodegen.config.Feature;
 import org.vineflower.javacodegen.statement.*;
+import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.vars.VarsEntry;
-import org.vineflower.javacodegen.statement.*;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.random.RandomGenerator;
 
+/**
+ * Tracks the jump targets of the statement being generated. Every method, lambda and
+ * switch expression body gets its own, as jumps can't leave those.
+ */
 public class Context {
-	public final JavaVersion version;
 	public final TypeCreator typeCreator;
 	public final ExpressionCreator expressionCreator;
+	public final FeatureSelector selector;
+	private final boolean returnAllowed;
 
-	boolean canProduceBreaks = false;
 	int neededBreaks = 0;
 	private int neededContinues = 0; // should always be 0
 	int breakTargets = 0;
 	int continueTargets = 0;
 	private final Creator.Params params; // original params for data about code creation
 
-	public Context(JavaVersion version, TypeCreator typeCreator, ExpressionCreator expressionCreator, Creator.Params params) {
-		this.version = version;
+	public Context(TypeCreator typeCreator, ExpressionCreator expressionCreator, FeatureSelector selector, Creator.Params params, boolean returnAllowed) {
 		this.typeCreator = typeCreator;
 		this.expressionCreator = expressionCreator;
+		this.selector = selector;
 		this.params = params;
+		this.returnAllowed = returnAllowed;
 	}
 
 	public Context catchesUnlabeledBreaks() {
@@ -61,24 +69,38 @@ public class Context {
 		} else if (this.neededContinues > 1) {
 			throw new IllegalStateException("Can't have more than one continue in the same statement");
 		} else if (this.neededBreaks > 0) {
+			this.selector.record(Feature.BREAK);
 			return new Break(!this.params.createLabels() || randomGenerator.nextBoolean(), varsEntry);
 		} else if (this.neededContinues > 0) {
+			this.selector.record(Feature.CONTINUE);
 			return new Continue(!this.params.createLabels() || randomGenerator.nextBoolean(), varsEntry);
 		} else {
 			int bt = this.params.createLabels() || this.breakTargets == 0 ? this.breakTargets : 1;
 			int ct = this.params.createLabels() || this.continueTargets == 0 ? this.continueTargets : 1;
-			int count = bt + ct + 2;
-			int target = randomGenerator.nextInt(count) - 2;
-			if (target == -2) {
-				return new Return(varsEntry);
-			} else if (target == -1) {
-				return new Throw(varsEntry);
-			} else if (target < bt) {
-				return new Break(!this.params.createLabels() || randomGenerator.nextBoolean(), varsEntry);
-			} else {
-				return new Continue(!this.params.createLabels() || randomGenerator.nextBoolean(), varsEntry);
+			Map<Feature, Double> options = new EnumMap<>(Feature.class);
+			if (this.returnAllowed) {
+				options.put(Feature.RETURN, 1.0);
 			}
+			options.put(Feature.THROW, 1.0);
+			if (bt > 0) {
+				options.put(Feature.BREAK, (double) bt);
+			}
+			if (ct > 0) {
+				options.put(Feature.CONTINUE, (double) ct);
+			}
+			return switch (this.selector.choose(options)) {
+				case RETURN -> new Return(varsEntry);
+				case THROW -> new Throw(this.randomException(randomGenerator), varsEntry);
+				case BREAK -> new Break(!this.params.createLabels() || randomGenerator.nextBoolean(), varsEntry);
+				case CONTINUE -> new Continue(!this.params.createLabels() || randomGenerator.nextBoolean(), varsEntry);
+				default -> throw new IllegalStateException();
+			};
 		}
+	}
+
+	private BasicType randomException(RandomGenerator randomGenerator) {
+		int i = randomGenerator.nextInt(BasicType.UNRELATED_EXCEPTIONS.size() + 1);
+		return i == 0 ? BasicType.RUNTIME_EXCEPTION : BasicType.UNRELATED_EXCEPTIONS.get(i - 1);
 	}
 
 	boolean canBeSingle(boolean completesNormally) {

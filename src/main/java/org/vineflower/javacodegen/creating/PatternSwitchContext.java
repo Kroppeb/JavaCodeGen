@@ -2,7 +2,9 @@ package org.vineflower.javacodegen.creating;
 
 import org.vineflower.javacodegen.ExpressionCreator;
 import org.vineflower.javacodegen.expression.Expression;
+import org.vineflower.javacodegen.expression.CaseLabels;
 import org.vineflower.javacodegen.expression.LiteralExpression;
+import org.vineflower.javacodegen.expression.NewExpression;
 import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.Type;
@@ -17,14 +19,14 @@ import java.util.function.Predicate;
 
 public class PatternSwitchContext implements SwitchContext {
 	private static List<Type> POSSIBLE = List.of(
-		PrimitiveTypes.BOOLEAN.Box(),
-		PrimitiveTypes.BYTE.Box(),
-		PrimitiveTypes.CHAR.Box(),
-		PrimitiveTypes.SHORT.Box(),
-		PrimitiveTypes.INT.Box(),
-		PrimitiveTypes.LONG.Box(),
-		PrimitiveTypes.FLOAT.Box(),
-		PrimitiveTypes.DOUBLE.Box(),
+		PrimitiveTypes.BOOLEAN.box(),
+		PrimitiveTypes.BYTE.box(),
+		PrimitiveTypes.CHAR.box(),
+		PrimitiveTypes.SHORT.box(),
+		PrimitiveTypes.INT.box(),
+		PrimitiveTypes.LONG.box(),
+		PrimitiveTypes.FLOAT.box(),
+		PrimitiveTypes.DOUBLE.box(),
 		Type.NULL
 		// TODO: more types, array types generated on demand
 	);
@@ -56,11 +58,11 @@ public class PatternSwitchContext implements SwitchContext {
 
 	@Override
 	public Expression createDefault() {
-		return sb -> sb.append("new Object()");
+		return new NewExpression(BasicType.OBJECT, List.of());
 	}
 
 	@Override
-	public LiteralExpression makeCaseLiteral(ExpressionCreator expressionCreator) {
+	public Expression makeCaseLiteral(ExpressionCreator expressionCreator) {
 		Type type = POSSIBLE.get(expressionCreator.getRandom().nextInt(POSSIBLE.size()));
 		while (this.usedTypes.contains(type)) {
 			type = POSSIBLE.get(expressionCreator.getRandom().nextInt(POSSIBLE.size()));
@@ -69,13 +71,13 @@ public class PatternSwitchContext implements SwitchContext {
 		this.usedTypes.add(type);
 
 		if (type == Type.NULL) {
-			return new LiteralExpression(type, "null");
+			return new LiteralExpression(BasicType.OBJECT, null);
 		}
 
 		Var var = new Var(localInVars.nextName(), type, FinalType.NOT_FINAL);
 		localInVars.create(var, true);
 
-		return new LiteralExpression(type, type.toJava() + " " + var.name());
+		return new CaseLabels.TypePattern(var);
 	}
 
 	@Override

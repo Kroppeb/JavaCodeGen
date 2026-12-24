@@ -31,12 +31,12 @@ public class IntegralSwitchContext implements SwitchContext {
 	}
 
 	@Override
-	public LiteralExpression makeCaseLiteral(ExpressionCreator expressionCreator) {
+	public Expression makeCaseLiteral(ExpressionCreator expressionCreator) {
 		return expressionCreator.createPrimitiveConstantExpression((PrimitiveTypes) getType(var == null));
 	}
 
 	@Override
 	public Predicate<Type> buildFilter() {
-		return t -> t instanceof PrimitiveTypes pt && pt.integralType();
+		return t -> t instanceof PrimitiveTypes pt && pt.promotesToInt();
 	}
 }
