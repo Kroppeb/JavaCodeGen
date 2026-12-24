@@ -91,6 +91,9 @@ public enum Feature {
 	// a guard on a pattern case, case Integer x when x > 3; off by default, as it is Java 21 and would
 	// change what every existing seed generates
 	SWITCH_GUARD("switch.guard", Group.MAYBE, 0, 21),
+	// the last catch clause catches Throwable, instead of Exception or RuntimeException; off by default, as it
+	// would change what every existing seed generates
+	CATCH_THROWABLE("catch.throwable", Group.MAYBE, 0),
 	;
 
 	public static final String JUMP_OUT = "jumpOut";

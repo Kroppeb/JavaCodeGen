@@ -47,6 +47,9 @@ class RunnerTest {
 		pair("NeverEnds", "while (rnd != null) { System.out.println(1); }", "while (rnd != null) { System.out.println(1); }");
 		// the fuel error is swallowed by the finally, but the run still counts as not terminating
 		pair("SwallowedFuel", "try { while (rnd != null) { } } finally { return; }", "try { while (rnd != null) { } } finally { return; }");
+		// every way back into the loop needs fuel, so catching the error can't keep it going
+		String caught = "while (rnd != null) { try { while (rnd != null) { } } catch (Throwable t) { try { continue; } catch (Throwable u) { continue; } } }";
+		pair("CaughtFuel", caught, caught);
 		// well within the fuel, but each iteration does a lot of work
 		String slow = "for (int i = 0; i < 50000; i++) { String.valueOf(i).repeat(100000).hashCode(); }";
 		pair("TooSlow", slow, slow);
@@ -137,6 +140,7 @@ class RunnerTest {
 	void nonTerminatingOriginalsAreSkipped() {
 		assertEquals(Runner.Verdict.SKIPPED, result("NeverEnds").verdict());
 		assertEquals(Runner.Verdict.SKIPPED, result("SwallowedFuel").verdict());
+		assertEquals(Runner.Verdict.SKIPPED, result("CaughtFuel").verdict());
 		assertEquals(Runner.Verdict.SKIPPED, result("TooSlow").verdict());
 	}
 
@@ -151,6 +155,7 @@ class RunnerTest {
 	@Test
 	void generatedClassesAreDeterministic(@TempDir Path classes) {
 		GeneratorConfig config = GeneratorConfig.defaults().withLabels(true).withSwarm(SwarmConfig.enabledWithDefaults())
+			.withWeight(Feature.CATCH_THROWABLE, 1)
 			// javac crashes on some switch expressions: JDK-8396810, JDK-8396813
 			.withWeight(Feature.SWITCH_EXPRESSION, 0);
 		List<GeneratedClass> generated = new ArrayList<>();

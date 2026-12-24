@@ -191,7 +191,7 @@ public class ExpressionCreator {
 			}
 		} else if (type instanceof BasicType basic && basic.isException()) {
 			options.add(1, () -> new NewExpression(
-				basic == BasicType.EXCEPTION || basic == BasicType.RUNTIME_EXCEPTION ? this.pick(BasicType.UNRELATED_EXCEPTIONS) : basic,
+				BasicType.UNRELATED_EXCEPTIONS.contains(basic) ? basic : this.pick(BasicType.UNRELATED_EXCEPTIONS),
 				List.of()));
 		} else {
 			options.add(1, () -> new LiteralExpression(type, null));

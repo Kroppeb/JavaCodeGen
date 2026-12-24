@@ -417,7 +417,8 @@ public class Creator {
 			boolean unnamed = this.selector.maybe(Feature.UNNAMED);
 			String name = unnamed ? Var.UNNAMED : entry.nextName();
 			if (catchCount == 1) {
-				types = List.of(this.random.nextInt(3) == 0 ? BasicType.RUNTIME_EXCEPTION : BasicType.EXCEPTION);
+				types = List.of(this.selector.maybe(Feature.CATCH_THROWABLE) ? BasicType.THROWABLE
+					: this.random.nextInt(3) == 0 ? BasicType.RUNTIME_EXCEPTION : BasicType.EXCEPTION);
 				var = new Var(name, types.get(0), FinalType.NOT_FINAL);
 			} else if (multi) {
 				int alternatives = Math.min(unrelated.size(), 2 + this.random.nextInt(2));

@@ -38,7 +38,7 @@ public final class Fuel {
 	 * Called on every back-edge and method entry.
 	 */
 	public static void tick() {
-		// stays exhausted: a finally block that swallows the error can't keep looping
+		// stays exhausted: a finally or catch (Throwable) block that swallows the error can't keep looping
 		if (exhausted || remaining-- <= 0) {
 			exhausted = true;
 			throw new FuelExhausted();

@@ -194,7 +194,7 @@ public final class Runner {
 				System.setOut(realOut);
 			}
 			if (Fuel.exhausted()) {
-				// a finally block may have swallowed the error, but the run didn't finish on its own
+				// a finally or catch (Throwable) block may have swallowed the error, but the run didn't finish on its own
 				outcome = Fuel.tooSlow() ? TOO_SLOW : FUEL;
 			}
 		} catch (ReflectiveOperationException | LinkageError e) {

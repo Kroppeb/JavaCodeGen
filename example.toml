@@ -59,6 +59,9 @@
 # "try.finally" = 2
 # "catch.multi" = 0.3
 # "catch.extra" = 0.5
+# catch (Throwable t) as the last clause, rather than Exception or RuntimeException. Off by default, as
+# turning it on changes what every seed generates.
+# "catch.throwable" = 0
 # A switch statement without any case, when one comes up.
 # "switch.empty" = 1
 # In a pattern switch, case null after a case with a type pattern.
@@ -96,7 +99,7 @@
 # fallthrough (a case that falls into the next), tryBlock, catch, finally, sync, lambda, switchExpr,
 # varDef (a local's initializer, also of a for), guard (the condition after when). Some chosen features
 # are constructs too, with their options:
-# - try, with try.finally, try.resource, catch.multi, catch.extra
+# - try, with try.finally, try.resource, catch.multi, catch.extra, catch.throwable
 # - the switch kinds: switch.string, switch.int, switch.enum, switch.pattern, with switch.empty,
 #   switch.nullAfterPattern, switch.defaultOnly, switch.multiPattern and switch.guard
 # - every expression feature (binary, concat, ternary, cast, instanceof, assign, compoundAssign,

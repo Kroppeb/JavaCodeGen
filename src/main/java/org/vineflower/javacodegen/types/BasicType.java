@@ -12,6 +12,7 @@ public record BasicType(String name) implements Type {
 	public static final BasicType SCANNER = new BasicType("Scanner");
 	public static final BasicType ELEMENT_TYPE = new BasicType("ElementType");
 
+	public static final BasicType THROWABLE = new BasicType("Throwable");
 	public static final BasicType EXCEPTION = new BasicType("Exception");
 	public static final BasicType RUNTIME_EXCEPTION = new BasicType("RuntimeException");
 	/**
@@ -28,7 +29,7 @@ public record BasicType(String name) implements Type {
 	);
 
 	public boolean isException() {
-		return this == EXCEPTION || this == RUNTIME_EXCEPTION || UNRELATED_EXCEPTIONS.contains(this);
+		return this == THROWABLE || this == EXCEPTION || this == RUNTIME_EXCEPTION || UNRELATED_EXCEPTIONS.contains(this);
 	}
 
 	@Override
