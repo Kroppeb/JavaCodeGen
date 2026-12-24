@@ -24,13 +24,15 @@ count = 1000
 ./gradlew run -PrunJavaHome=/path/to/jdk-25 --args="ecj.toml"   # -PrunJavaHome only for java above 21
 ```
 
-- `ecjJar` replaces the bundled ecj release, e.g. with a
-  [snapshot](https://repo.eclipse.org/content/repositories/eclipse-snapshots/org/eclipse/jdt/ecj/). It can
-  also be a directory of classes, for a build of your own.
+- `ecjJar` replaces the bundled ecj release. To find new bugs, use a
+  [snapshot](https://repo.eclipse.org/content/repositories/eclipse-snapshots/org/eclipse/jdt/ecj/): many of
+  the bugs in the release are already fixed. It can also be a directory of classes, for a build of your own.
 - By default ecj leaves out unused locals. Run both with and without `-preserveAllLocals`: they find
   different bugs.
 
 ## Findings
+
+The report is in `output/report.txt`, and each finding in `output/failures/<category>/<class>.txt`.
 
 | Category | Meaning |
 |---|---|
