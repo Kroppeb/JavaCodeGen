@@ -16,12 +16,18 @@ public enum Frame {
 	FOR("for"),
 	FOREACH("foreach"),
 	SWITCH("switch"),
-	TRY("try"),
+	// a case of a switch statement that falls through into the next one
+	FALLTHROUGH("fallthrough"),
+	// the try block; "try" is the whole statement, with its options
+	TRY_BLOCK("tryBlock"),
 	CATCH("catch"),
 	FINALLY("finally"),
 	SYNC("sync"),
 	LAMBDA("lambda"),
 	SWITCH_EXPRESSION("switchExpr"),
+	// the initializer of a local variable
+	VAR_DEF("varDef"),
+
 	;
 
 	private static final Map<String, Frame> BY_KEY = Arrays.stream(values())
@@ -35,6 +41,10 @@ public enum Frame {
 
 	public String key() {
 		return this.key;
+	}
+
+	public static boolean isKey(String key) {
+		return BY_KEY.containsKey(key);
 	}
 
 	public static Frame byKey(String key) {

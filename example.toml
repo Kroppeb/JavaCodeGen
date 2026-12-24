@@ -44,7 +44,10 @@
 # "print" = 2
 # "lambda.run" = 0.5
 # -- expressions, on top of literals and variables
+# A ++ or -- on a variable read inside an expression.
+# "inlineIncrement" = 0.2
 # "binary" = 1
+# "concat" = 1
 # "ternary" = 0.3
 # "cast" = 0.3
 # "switchExpr" = 0.2  # Java 14+
@@ -52,14 +55,46 @@
 # "instanceof" = 0.3
 # -- optional parts, each against a fixed weight of 1 for "no"
 # "try.resource" = 0.5
+# A finally block, with or without catch clauses, rather than only catch clauses.
+# "try.finally" = 2
 # "catch.multi" = 0.3
 # "catch.extra" = 0.5
+# A switch statement without any case, when one comes up.
+# "switch.empty" = 1
+# In a pattern switch, case null after a case with a type pattern.
+# "switch.nullAfterPattern" = 1
+# A pattern switch with only default.
+# "switch.defaultOnly" = 1
 # "instanceof.pattern" = 1  # Java 16+
+# A numeric cast to a wider type, e.g. (float) of a byte, rather than to a narrower or unrelated one.
+# "cast.widening" = 1
+# A cast of a primitive or String to Object as an Object value, `Object v = (Object) 0`. Not a choice of
+# its own: only 0 (off) or not.
+# "cast.object" = 1
+# A ternary whose condition is a constant expression, like `true ? 0 : rnd.nextInt()`.
+# "ternary.constant" = 1
+# A primitive or String cast to Object as operand, rather than an Object variable.
+# "instanceof.cast" = 1
 # "switchExpr.block" = 0.7  # Java 14+
+# A read of a block's own locals at its end, `Objects.hash(a, b)`, so javac gives each a
+# LocalVariableTable entry even when it's declared by the block's last statement.
+# "readLocals" = 0
 
-# Multiply the weight of the last feature while generating inside all the frames before it, in that
-# order but not necessarily directly. Frames: label, if, else, while, for, foreach, switch, try,
-# catch, finally, sync, lambda, switchExpr.
+# Multiply the weight of a feature in a context. ">" separates nested constructs, not necessarily
+# directly nested: "finally > switch > throw" is a throw anywhere in a switch anywhere in a finally.
+# "&" combines what one construct has: "switch.enum & switch.empty" is an empty enum switch, and
+# "finally > try & try.resource" a try-with-resources inside a finally.
+#
+# A construct is a frame: label, if, else, while, for, foreach, switch (the case bodies),
+# fallthrough (a case that falls into the next), tryBlock, catch, finally, sync, lambda, switchExpr,
+# varDef (a local's initializer, also of a for). Some chosen features are constructs too, with their options:
+# - try, with try.finally, try.resource, catch.multi, catch.extra
+# - the switch kinds: switch.string, switch.int, switch.enum, switch.pattern, with switch.empty,
+#   switch.nullAfterPattern and switch.defaultOnly
+# - every expression feature (binary, concat, ternary, cast, instanceof, assign, compoundAssign,
+#   increment, print, lambda, switchExpr, ...) for its operands, with its options like
+#   cast.widening, cast.object, ternary.constant, instanceof.cast and instanceof.pattern; inlineIncrement is an
+#   option of the expression it's read in, readLocals of the innermost construct around the block
 [rules]
 # "finally > switch > throw" = 0
 
@@ -75,7 +110,7 @@
 # minMultiplier = 0.25
 # maxMultiplier = 4.0
 # Features that are never turned off.
-# keep = ["return", "throw", "expressionStatement", "print"]
+# keep = ["return", "throw", "break", "expressionStatement", "print"]
 
 [harness]
 # count = 500
@@ -94,3 +129,8 @@
 # runSeconds = 5
 # Wall-clock limit of the process that runs all classes.
 # timeoutSeconds = 1800
+# Directory with the known issues, see "Known issues" in README.md; none are applied when absent.
+# knownIssues = "../reports"
+# Checks on the decompiled source: stackVar (var10000-style variables), intTrue (int x = true),
+# label (labels when the generated code has none).
+# validators = ["stackVar", "intTrue", "label"]

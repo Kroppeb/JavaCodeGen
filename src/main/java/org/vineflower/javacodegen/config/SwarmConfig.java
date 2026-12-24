@@ -23,7 +23,7 @@ public record SwarmConfig(
 	public static final double DEFAULT_MAX_MULTIPLIER = 4;
 	// The building blocks most other features need: without them most seeds would be rejected.
 	// Printing is also what makes a run observable for the differential test.
-	public static final Set<Feature> DEFAULT_KEEP = Set.of(Feature.RETURN, Feature.THROW, Feature.EXPRESSION_STATEMENT, Feature.PRINT);
+	public static final Set<Feature> DEFAULT_KEEP = Set.of(Feature.RETURN, Feature.THROW, Feature.BREAK, Feature.EXPRESSION_STATEMENT, Feature.PRINT);
 
 	public SwarmConfig {
 		if (disableProbability < 0 || disableProbability > 1) {

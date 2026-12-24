@@ -41,6 +41,25 @@ global seed it prints, and a single class from the seed in its header.
 - `[swarm]` turns a random subset of features off for every class, which makes rare combinations
   more common.
 
+## Known issues
+
+`harness.knownIssues` points to a directory with a folder per known Vineflower bug, each with an
+`issue.toml`:
+
+```toml
+title = "A ternary with a constant condition is folded into a constant"
+signatures = ["^recompile: unreachable statement$"]   # regexes for the signatures in the report
+
+[disable.weights]   # or disable.rules, disable.limits; what stops generating it
+"ternary.constant" = 0
+```
+
+The harness applies every `[disable]` section, and lists findings that still match a signature
+separately from the new ones.
+
+`./gradlew reduce --args="<config> <class> [<part of the signature>]"` shrinks a class of the last
+run while it keeps its signature; the result is in `output/reduced/<class>/<signature>/`.
+
 ## How it works
 
 The generated method is `void test(Random rnd)`. All of its input comes from `rnd`, so a run is

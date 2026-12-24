@@ -15,6 +15,8 @@ import java.util.OptionalLong;
  * @param fuel           back-edges and method entries the original class may use before it counts as non-terminating
  * @param runSeconds     wall-clock limit of one run of one class, for loops that are short but slow
  * @param timeoutSeconds wall-clock limit of the runner process, which runs all classes
+ * @param knownIssues    directory with a folder per known issue, see {@code README.md}
+ * @param validators     checks on the decompiled source: stackVar, intTrue, label
  */
 public record HarnessConfig(
 	int count,
@@ -25,7 +27,9 @@ public record HarnessConfig(
 	List<String> vineflowerArgs,
 	long fuel,
 	long runSeconds,
-	long timeoutSeconds
+	long timeoutSeconds,
+	Optional<Path> knownIssues,
+	List<String> validators
 ) {
 	public static final int DEFAULT_COUNT = 500;
 	public static final Path DEFAULT_OUTPUT = Path.of("output");
@@ -34,8 +38,11 @@ public record HarnessConfig(
 	public static final long DEFAULT_RUN_SECONDS = 5;
 	public static final long DEFAULT_TIMEOUT_SECONDS = 1800;
 
+	public static final List<String> DEFAULT_VALIDATORS = List.of("stackVar", "intTrue", "label");
+
 	public HarnessConfig {
 		vineflowerArgs = List.copyOf(vineflowerArgs);
+		validators = List.copyOf(validators);
 	}
 
 	public static Path runningJavaHome() {
@@ -45,6 +52,6 @@ public record HarnessConfig(
 	public static HarnessConfig defaults() {
 		return new HarnessConfig(
 			DEFAULT_COUNT, OptionalLong.empty(), DEFAULT_OUTPUT, runningJavaHome(), Optional.empty(),
-			DEFAULT_VINEFLOWER_ARGS, DEFAULT_FUEL, DEFAULT_RUN_SECONDS, DEFAULT_TIMEOUT_SECONDS);
+			DEFAULT_VINEFLOWER_ARGS, DEFAULT_FUEL, DEFAULT_RUN_SECONDS, DEFAULT_TIMEOUT_SECONDS, Optional.empty(), DEFAULT_VALIDATORS);
 	}
 }

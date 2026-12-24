@@ -149,6 +149,10 @@ final class Javac {
 		Map<Path, StringBuilder> errors = new LinkedHashMap<>();
 		StringBuilder current = null;
 		for (String line : output.lines().toList()) {
+			if (line.startsWith("[")) {
+				// -verbose progress, e.g. [checking X]
+				continue;
+			}
 			Matcher matcher = ERROR_LINE.matcher(line);
 			if (matcher.find()) {
 				current = errors.computeIfAbsent(Path.of(matcher.group(1)), p -> new StringBuilder());

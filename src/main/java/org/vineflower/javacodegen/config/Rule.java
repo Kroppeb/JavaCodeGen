@@ -2,36 +2,67 @@ package org.vineflower.javacodegen.config;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 
 /**
- * Multiplies the weight of {@code feature} while the generator is inside all of {@code ancestors},
- * in that order, with any number of other frames in between.
- * <p>
- * Written as {@code "finally > switch > throw" = 0}.
+ * Multiplies the weight of a feature in a given context. Written as {@code "finally > switch > throw" = 0}:
+ * <ul>
+ *     <li>{@code >} separates nesting: each part is a construct inside the one before it, not
+ *     necessarily directly. The last part is what's being chosen.</li>
+ *     <li>{@code &} combines what has to hold for one construct: its kind ({@link Frame} or chosen
+ *     {@link Feature}) and the options decided for it. {@code "switch.enum & switch.empty"} is an
+ *     empty enum switch, whichever of the two is decided last.</li>
+ * </ul>
+ *
+ * @param ancestors for each enclosing part, the keys its construct needs
+ * @param last      the keys of the last part; the rule applies to choosing one of them when the
+ *                  others are already decided for the same construct
  */
-public record Rule(List<Frame> ancestors, Feature feature, double multiplier) {
+public record Rule(List<Set<String>> ancestors, Set<String> last, double multiplier) {
 	public static Rule parse(String selector, double multiplier) {
 		if (multiplier < 0) {
 			throw new IllegalArgumentException("Rule multiplier must not be negative: " + selector);
 		}
-		List<String> parts = Arrays.stream(selector.split(">")).map(String::trim).toList();
-		if (parts.stream().anyMatch(String::isEmpty)) {
-			throw new IllegalArgumentException("Malformed rule: " + selector);
+		List<Set<String>> parts = Arrays.stream(selector.split(">"))
+			.map(part -> Set.of(Arrays.stream(part.split("&")).map(String::trim).toArray(String[]::new)))
+			.toList();
+		for (Set<String> part : parts) {
+			for (String key : part) {
+				if (!Frame.isKey(key) && !Feature.isKey(key)) {
+					throw new IllegalArgumentException("Unknown frame or feature in rule " + selector + ": '" + key + "'");
+				}
+			}
 		}
-		List<Frame> ancestors = parts.subList(0, parts.size() - 1).stream().map(Frame::byKey).toList();
-		return new Rule(ancestors, Feature.byKey(parts.get(parts.size() - 1)), multiplier);
+		Set<String> last = parts.get(parts.size() - 1);
+		if (!last.stream().allMatch(Feature::isKey)) {
+			// it describes the construct being chosen: the feature and its options
+			throw new IllegalArgumentException("The last part of a rule can only name features: " + selector);
+		}
+		return new Rule(parts.subList(0, parts.size() - 1), last, multiplier);
 	}
 
 	/**
-	 * @param stack the frames from outermost to innermost
+	 * @param frames for each frame, outermost first, its key and the options decided for it
 	 */
-	public boolean matches(Feature feature, List<Frame> stack) {
-		if (feature != this.feature) {
+	public boolean matches(Feature feature, List<Set<String>> frames) {
+		if (!this.last.contains(feature.key())) {
 			return false;
 		}
+		if (this.last.size() > 1) {
+			// the other options have to be on the construct the feature is chosen for
+			if (frames.isEmpty()) {
+				return false;
+			}
+			Set<String> current = frames.get(frames.size() - 1);
+			for (String key : this.last) {
+				if (!key.equals(feature.key()) && !current.contains(key)) {
+					return false;
+				}
+			}
+		}
 		int next = 0;
-		for (Frame frame : stack) {
-			if (next < this.ancestors.size() && this.ancestors.get(next) == frame) {
+		for (Set<String> frame : frames) {
+			if (next < this.ancestors.size() && frame.containsAll(this.ancestors.get(next))) {
 				next++;
 			}
 		}

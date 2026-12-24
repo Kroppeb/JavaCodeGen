@@ -8,9 +8,11 @@ import org.vineflower.javacodegen.creating.*;
 import org.vineflower.javacodegen.expression.CaseLabels;
 import org.vineflower.javacodegen.expression.Expression;
 import org.vineflower.javacodegen.expression.NewExpression;
+import org.vineflower.javacodegen.expression.StaticMethodInvocationExpression;
 import org.vineflower.javacodegen.statement.*;
 import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.BasicType;
+import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.vars.FinalType;
 import org.vineflower.javacodegen.vars.Var;
@@ -50,7 +52,7 @@ public class Creator {
 		var vars = new VarsEntry(inVars);
 		if (this.random.nextInt(5) != 0) {
 			// simple single postFinallyVars
-			Expression value = this.random.nextInt(3) == 0 ? null : this.expressionCreator.createExpression(outerType, inVars);
+			Expression value = this.random.nextInt(3) == 0 ? null : this.createInitializer(outerType, inVars);
 			final Var var = new Var(vars.nextName(), outerType, FinalType.NOT_FINAL);
 			vars.create(var, value != null);
 			vars.freeze();
@@ -66,7 +68,7 @@ public class Creator {
 			for (int i = 0; i < varCount; i++) {
 				int depth = this.random.nextInt(5) == 0 ? this.poisson(3) : 0;
 				Type innerType = ArrayType.ofDepth(outerType, depth);
-				Expression value = this.random.nextInt(3) == 0 ? null : this.expressionCreator.createExpression(innerType, inVars);
+				Expression value = this.random.nextInt(3) == 0 ? null : this.createInitializer(innerType, inVars);
 				final Var var = new Var(vars.nextName(), innerType, FinalType.NOT_FINAL);
 				vars.create(var, value != null);
 				varDeclarations.add(new VarDefStatement.VarDeclaration(var, depth, value));
@@ -77,6 +79,12 @@ public class Creator {
 			return new VarDefStatement(outerType, varDeclarations, vars);
 		}
 
+	}
+
+	public Expression createInitializer(Type type, VarsEntry vars) {
+		try (var ignored = this.selector.enter(Frame.VAR_DEF)) {
+			return this.expressionCreator.createExpression(type, vars);
+		}
 	}
 
 	SimpleSingleCompletingStatement createSimpleSingleCompletingStatement(VarsEntry vars, boolean allowSingleVarDef) {
@@ -200,20 +208,26 @@ public class Creator {
 
 	private static final Feature[] SWITCH_KINDS = {Feature.SWITCH_STRING, Feature.SWITCH_INT, Feature.SWITCH_ENUM, Feature.SWITCH_PATTERN};
 
-	private SwitchContext randomSwitchContext() {
-		return switch (this.selector.choose(SWITCH_KINDS)) {
+	private SwitchContext switchContext(Feature kind) {
+		return switch (kind) {
 			case SWITCH_STRING -> new StringSwitchContext();
 			case SWITCH_INT -> new IntegralSwitchContext();
 			case SWITCH_ENUM -> new EnumSwitchContext(this.expressionCreator.elementTypeConstants());
-			case SWITCH_PATTERN -> new PatternSwitchContext();
+			case SWITCH_PATTERN -> new PatternSwitchContext(this.selector);
 			default -> throw new IllegalStateException();
 		};
 	}
 
 	private Statement createSwitchStatement(boolean completesNormally, Context context, Params params, VarsEntry inVars) {
+		Feature kind = this.selector.choose(SWITCH_KINDS);
+		try (var ignored = this.selector.enter(kind)) {
+			return this.createSwitchStatement(this.switchContext(kind), completesNormally, context, params, inVars);
+		}
+	}
+
+	private Statement createSwitchStatement(SwitchContext switchContext, boolean completesNormally, Context context, Params params, VarsEntry inVars) {
 		context.catchesUnlabeledBreaks();
 		int breakCache = -1;
-		SwitchContext switchContext = this.randomSwitchContext();
 		List<Var> foundVars = ExpressionCreator.readable(inVars, switchContext.buildFilter());
 
 		// TODO: move into a creator class
@@ -226,6 +240,9 @@ public class Creator {
 			if (this.random.nextBoolean() && !context.needsBreakOuts()) {
 				// allow there to be no branches
 				branchAmt = this.poisson(3);
+				if (branchAmt == 0 && !this.selector.maybe(Feature.SWITCH_EMPTY)) {
+					branchAmt = 1;
+				}
 				lastCompletesNormally = true;
 				includeDefault = false;
 			} else {
@@ -247,11 +264,6 @@ public class Creator {
 		}
 
 		includeDefault = switchContext.modifyIncludesDefault(includeDefault);
-		branchAmt = switchContext.modifyBranchAmt(branchAmt); // TODO: default
-		long preCache = context.cache(); // cache the initial context
-
-		params.div(Math.sqrt(branchAmt));
-
 		Type type;
 		Expression expression;
 		if (foundVars.isEmpty()) {
@@ -265,11 +277,21 @@ public class Creator {
 			expression = this.expressionCreator.read(var);
 		}
 
+		// after the selector is chosen: how many labels a switch can have depends on its type
+		branchAmt = switchContext.modifyBranchAmt(branchAmt); // TODO: default
+		long preCache = context.cache(); // cache the initial context
+
+		params.div(Math.sqrt(branchAmt));
+
 		List<Expression> exprsAll = new ArrayList<>();
 
 		VarsEntry previousCaseVars = VarsEntry.never();
 		List<SwitchStatement.CaseBranch> caseBranches = new ArrayList<>();
 		List<SimpleSingleNoFallThroughStatement> allBreakOuts = new ArrayList<>();
+		if (includeDefault && branchAmt <= 1 && switchContext.modifyCaseAmt(2) == 1
+			&& !this.selector.maybe(Feature.SWITCH_DEFAULT_ONLY)) {
+			branchAmt = switchContext.modifyBranchAmt(2);
+		}
 		int needsDefault = includeDefault ? switchContext.changeDefaultPosition(this.random.nextInt(Math.max(branchAmt, 1)) + 1) : -1;
 		if (includeDefault) {
 			branchAmt = Math.max(branchAmt, 1);
@@ -305,15 +327,19 @@ public class Creator {
 
 			scopeInVars.freeze();
 
-			List<? extends Statement> statements;
-			try (var ignored = this.selector.enter(Frame.SWITCH)) {
+			List<Statement> statements;
+			// a case that completes normally and isn't the last falls through into the next
+			boolean fallsThrough = i > 1 && shouldCaseCompleteNormally;
+			try (var ignored = this.selector.enter(Frame.SWITCH);
+				 var ignored2 = fallsThrough ? this.selector.enter(Frame.FALLTHROUGH) : null) {
 				if (this.random.nextBoolean()) {
 					// create scope, and unbox it
 					Scope fakeScope = this.createScope(shouldCaseCompleteNormally, false, context, params, scopeInVars);
-					statements = fakeScope.statements();
+					statements = new ArrayList<>(fakeScope.statements());
 				} else {
-					// single statement (maybe a scope)
-					statements = List.of(this.createMaybeScope(shouldCaseCompleteNormally, true, context, params, scopeInVars));
+					// single statement (maybe a scope), which can be a declaration
+					statements = new ArrayList<>(List.of(this.createMaybeScope(shouldCaseCompleteNormally, true, context, params, scopeInVars)));
+					this.maybeReadOwnLocals(statements, scopeInVars);
 				}
 			}
 			if (!statements.isEmpty()) {
@@ -387,10 +413,11 @@ public class Creator {
 			List<BasicType> types;
 			Var var;
 			VarsEntry entry = new VarsEntry(vars);
+			boolean multi = catchCount > 1 && this.selector.maybe(Feature.CATCH_MULTI);
 			if (catchCount == 1) {
 				types = List.of(this.random.nextInt(3) == 0 ? BasicType.RUNTIME_EXCEPTION : BasicType.EXCEPTION);
 				var = new Var(entry.nextName(), types.get(0), FinalType.NOT_FINAL);
-			} else if (this.selector.maybe(Feature.CATCH_MULTI)) {
+			} else if (multi) {
 				int alternatives = Math.min(unrelated.size(), 2 + this.random.nextInt(2));
 				types = new ArrayList<>(unrelated.subList(0, alternatives));
 				unrelated.subList(0, alternatives).clear();
@@ -417,7 +444,17 @@ public class Creator {
 	}
 
 	private Statement createTryCatchStatement(boolean completesNormally, Context context, Params params, VarsEntry inVars) {
-		int tryCatchFinallyCase = this.random.nextInt(3); // 0 => only catch, 1 => only finally
+		// a frame for the whole statement, which collects its options
+		try (var ignored = this.selector.enter(Feature.TRY)) {
+			boolean withFinally = this.selector.maybe(Feature.TRY_FINALLY);
+			boolean withResource = this.selector.maybe(Feature.TRY_RESOURCE);
+			return this.createTryCatchStatement(withFinally, withResource, completesNormally, context, params, inVars);
+		}
+	}
+
+	private Statement createTryCatchStatement(boolean withFinally, boolean withResource, boolean completesNormally, Context context, Params params, VarsEntry inVars) {
+		// 0 => only catch, 1 => only finally, 2 => both
+		int tryCatchFinallyCase = withFinally ? 1 + this.random.nextInt(2) : 0;
 
 		boolean tryComplete = completesNormally;
 		boolean catchComplete = completesNormally;
@@ -463,7 +500,7 @@ public class Creator {
 
 		VarsEntry vars = inVars;
 		VarDefStatement.VarDeclaration resource = null;
-		if (this.selector.maybe(Feature.TRY_RESOURCE)) {
+		if (withResource) {
 			vars = new VarsEntry(inVars);
 			Var var = new Var(vars.nextName(), BasicType.SCANNER, FinalType.IMPLICIT_FINAL);
 			vars.create(var, true);
@@ -477,7 +514,7 @@ public class Creator {
 		long preTryCache = context.partial(this.random, contextDiv);
 
 		Scope tryStat;
-		try (var ignored = this.selector.enter(Frame.TRY)) {
+		try (var ignored = this.selector.enter(Frame.TRY_BLOCK)) {
 			tryStat = this.createScope(tryComplete, false, context, sub, vars);
 		}
 
@@ -678,6 +715,8 @@ public class Creator {
 			assert context.breakTargets > 0 || statement.breakOuts().stream().noneMatch(s -> WrappedBreakOutStatement.base(s) instanceof Break);
 		}
 
+		this.maybeReadOwnLocals(statements, inVars);
+
 		return new Scope(
 			statements,
 			VarsEntry.applyScopeTo(inVars, vars),
@@ -690,6 +729,24 @@ public class Creator {
 		);
 	}
 
+
+	/**
+	 * Reads the locals the statements declared, if they complete normally. A block that ends in a jump
+	 * already has code after every store: the jump.
+	 */
+	private void maybeReadOwnLocals(List<Statement> statements, VarsEntry inVars) {
+		VarsEntry vars = statements.isEmpty() ? null : statements.get(statements.size() - 1).varsEntry();
+		if (vars == null) {
+			return;
+		}
+		List<Expression> ownLocals = ExpressionCreator.readable(vars, type -> true).stream()
+			.filter(var -> !inVars.vars.containsKey(var))
+			.map(this.expressionCreator::read)
+			.toList();
+		if (!ownLocals.isEmpty() && this.selector.maybe(Feature.READ_LOCALS)) {
+			statements.add(new ExpressionStatement(vars, new StaticMethodInvocationExpression(BasicType.OBJECTS, "hash", ownLocals, PrimitiveTypes.INT)));
+		}
+	}
 
 	/**
 	 * A body that jumps can't leave: a lambda or a switch expression case.

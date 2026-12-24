@@ -1,6 +1,8 @@
 package org.vineflower.javacodegen.creating;
 
 import org.vineflower.javacodegen.ExpressionCreator;
+import org.vineflower.javacodegen.FeatureSelector;
+import org.vineflower.javacodegen.config.Feature;
 import org.vineflower.javacodegen.expression.Expression;
 import org.vineflower.javacodegen.expression.CaseLabels;
 import org.vineflower.javacodegen.expression.LiteralExpression;
@@ -33,6 +35,11 @@ public class PatternSwitchContext implements SwitchContext {
 
 
 	private final List<Type> usedTypes = new ArrayList<>();
+	private final FeatureSelector selector;
+
+	public PatternSwitchContext(FeatureSelector selector) {
+		this.selector = selector;
+	}
 
 	private VarsEntry localInVars;
 
@@ -66,6 +73,15 @@ public class PatternSwitchContext implements SwitchContext {
 		Type type = POSSIBLE.get(expressionCreator.getRandom().nextInt(POSSIBLE.size()));
 		while (this.usedTypes.contains(type)) {
 			type = POSSIBLE.get(expressionCreator.getRandom().nextInt(POSSIBLE.size()));
+		}
+		boolean afterPattern = this.usedTypes.stream().anyMatch(t -> t != Type.NULL);
+		if (type == Type.NULL && afterPattern && !this.selector.maybe(Feature.SWITCH_NULL_AFTER_PATTERN)) {
+			List<Type> others = POSSIBLE.stream().filter(t -> t != Type.NULL && !this.usedTypes.contains(t)).toList();
+			if (others.isEmpty()) {
+				this.selector.force(Feature.SWITCH_NULL_AFTER_PATTERN);
+			} else {
+				type = others.get(expressionCreator.getRandom().nextInt(others.size()));
+			}
 		}
 
 		this.usedTypes.add(type);

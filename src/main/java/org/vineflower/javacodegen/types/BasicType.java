@@ -7,6 +7,7 @@ public record BasicType(String name) implements Type {
 	public static final BasicType STRING = new BasicType("String");
 	public static final BasicType SYSTEM = new BasicType("System");
 	public static final BasicType ARRAYS = new BasicType("Arrays");
+	public static final BasicType OBJECTS = new BasicType("Objects");
 	public static final BasicType RANDOM = new BasicType("Random");
 	public static final BasicType SCANNER = new BasicType("Scanner");
 	public static final BasicType ELEMENT_TYPE = new BasicType("ElementType");

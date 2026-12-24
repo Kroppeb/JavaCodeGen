@@ -25,6 +25,24 @@ public class IntegralSwitchContext implements SwitchContext {
 		this.var = var;
 	}
 
+	private int branches = 1;
+
+	@Override
+	public int modifyBranchAmt(int rawIn) {
+		this.branches = Math.min(rawIn, this.labelCount());
+		return this.branches;
+	}
+
+	@Override
+	public int modifyCaseAmt(int rawIn) {
+		return Math.min(rawIn, this.labelCount() / Math.max(this.branches, 1));
+	}
+
+	// char case labels are 'a' to 'z', see ExpressionCreator.createPrimitiveConstantExpression
+	private int labelCount() {
+		return this.var != null && this.var.type() == PrimitiveTypes.CHAR ? 26 : Integer.MAX_VALUE;
+	}
+
 	@Override
 	public Expression createDefault() {
 		return new LiteralExpression(PrimitiveTypes.INT, 10000);

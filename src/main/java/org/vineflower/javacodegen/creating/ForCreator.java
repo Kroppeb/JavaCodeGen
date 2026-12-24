@@ -52,7 +52,7 @@ public class ForCreator {
 
 		return ForCreator.createFor(
 			inVars,
-			new VarDefStatement.VarDeclaration(var, 0, context.expressionCreator.createExpression(outerType, inVars)),
+			new VarDefStatement.VarDeclaration(var, 0, creator.createInitializer(outerType, inVars)),
 			null,
 			body,
 			update,
@@ -82,7 +82,7 @@ public class ForCreator {
 
 		return ForCreator.createFor(
 			inVars,
-			new VarDefStatement.VarDeclaration(var, 0, context.expressionCreator.createExpression(outerType, inVars)),
+			new VarDefStatement.VarDeclaration(var, 0, creator.createInitializer(outerType, inVars)),
 			context.expressionCreator.buildCondition(var),
 			body,
 			update,
@@ -113,7 +113,7 @@ public class ForCreator {
 
 		return ForCreator.createFor(
 			inVars,
-			new VarDefStatement.VarDeclaration(var, 0, context.expressionCreator.createExpression(outerType, inVars)),
+			new VarDefStatement.VarDeclaration(var, 0, creator.createInitializer(outerType, inVars)),
 			null,
 			body,
 			update,

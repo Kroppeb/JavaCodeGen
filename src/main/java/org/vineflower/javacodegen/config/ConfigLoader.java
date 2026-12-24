@@ -41,12 +41,7 @@ public final class ConfigLoader {
 	 * @param baseDir relative paths in the config resolve against this
 	 */
 	public static Config parse(String toml, Path baseDir) {
-		JsonNode root;
-		try {
-			root = new TomlMapper().readTree(toml);
-		} catch (IOException e) {
-			throw new IllegalArgumentException("Invalid TOML: " + e.getMessage(), e);
-		}
+		JsonNode root = readToml(toml);
 		checkKeys(root, "", Set.of("generator", "weights", "rules", "limits", "swarm", "harness"));
 
 		return new Config(parseGenerator(root), parseHarness(root.path("harness"), baseDir));
@@ -56,6 +51,27 @@ public final class ConfigLoader {
 		JsonNode generator = root.path("generator");
 		checkKeys(generator, "generator", Set.of("size", "java", "labels", "infiniteLoops"));
 
+		Adjustments adjustments = parseAdjustments(root);
+
+		int javaVersion = generator.path("java").asInt(GeneratorConfig.DEFAULT_JAVA_VERSION);
+		if (javaVersion < 8) {
+			throw new IllegalArgumentException("javac supports --release 8 and up, not " + javaVersion);
+		}
+		return new GeneratorConfig(
+			generator.path("size").asDouble(GeneratorConfig.DEFAULT_SIZE),
+			javaVersion,
+			generator.path("labels").asBoolean(false),
+			generator.path("infiniteLoops").asBoolean(true),
+			adjustments.weights(),
+			adjustments.rules(),
+			adjustments.limits(),
+			parseSwarm(root.path("swarm")));
+	}
+
+	/**
+	 * The {@code [weights]}, {@code [rules]} and {@code [limits]} tables of {@code root}.
+	 */
+	public static Adjustments parseAdjustments(JsonNode root) {
 		Map<Feature, Double> weights = new EnumMap<>(Feature.class);
 		flatten(root.path("weights")).forEach((key, value) -> {
 			double weight = requireNumber(value, "weights." + key);
@@ -76,19 +92,15 @@ public final class ConfigLoader {
 		flatten(root.path("limits")).forEach((key, value) ->
 			limits.add(Limit.parse(key, (int) requireNumber(value, "limits." + key))));
 
-		int javaVersion = generator.path("java").asInt(GeneratorConfig.DEFAULT_JAVA_VERSION);
-		if (javaVersion < 8) {
-			throw new IllegalArgumentException("javac supports --release 8 and up, not " + javaVersion);
+		return new Adjustments(weights, rules, limits);
+	}
+
+	public static JsonNode readToml(String toml) {
+		try {
+			return new TomlMapper().readTree(toml);
+		} catch (IOException e) {
+			throw new IllegalArgumentException("Invalid TOML: " + e.getMessage(), e);
 		}
-		return new GeneratorConfig(
-			generator.path("size").asDouble(GeneratorConfig.DEFAULT_SIZE),
-			javaVersion,
-			generator.path("labels").asBoolean(false),
-			generator.path("infiniteLoops").asBoolean(true),
-			weights,
-			rules,
-			limits,
-			parseSwarm(root.path("swarm")));
 	}
 
 	private static SwarmConfig parseSwarm(JsonNode swarm) {
@@ -111,7 +123,7 @@ public final class ConfigLoader {
 	}
 
 	private static HarnessConfig parseHarness(JsonNode harness, Path baseDir) {
-		checkKeys(harness, "harness", Set.of("count", "seed", "output", "javaHome", "vineflowerJar", "vineflowerArgs", "fuel", "runSeconds", "timeoutSeconds"));
+		checkKeys(harness, "harness", Set.of("count", "seed", "output", "javaHome", "vineflowerJar", "vineflowerArgs", "fuel", "runSeconds", "timeoutSeconds", "knownIssues", "validators"));
 		List<String> vineflowerArgs = HarnessConfig.DEFAULT_VINEFLOWER_ARGS;
 		if (harness.has("vineflowerArgs")) {
 			vineflowerArgs = new ArrayList<>();
@@ -128,7 +140,17 @@ public final class ConfigLoader {
 			vineflowerArgs,
 			harness.path("fuel").asLong(HarnessConfig.DEFAULT_FUEL),
 			harness.path("runSeconds").asLong(HarnessConfig.DEFAULT_RUN_SECONDS),
-			harness.path("timeoutSeconds").asLong(HarnessConfig.DEFAULT_TIMEOUT_SECONDS));
+			harness.path("timeoutSeconds").asLong(HarnessConfig.DEFAULT_TIMEOUT_SECONDS),
+			harness.has("knownIssues") ? Optional.of(baseDir.resolve(harness.get("knownIssues").asText())) : Optional.empty(),
+			harness.has("validators") ? texts(harness.get("validators")) : HarnessConfig.DEFAULT_VALIDATORS);
+	}
+
+	private static List<String> texts(JsonNode array) {
+		List<String> out = new ArrayList<>();
+		for (JsonNode element : array) {
+			out.add(element.asText());
+		}
+		return out;
 	}
 
 	private static double requireNumber(JsonNode node, String key) {
@@ -138,7 +160,7 @@ public final class ConfigLoader {
 		return node.asDouble();
 	}
 
-	private static void checkKeys(JsonNode node, String section, Set<String> allowed) {
+	public static void checkKeys(JsonNode node, String section, Set<String> allowed) {
 		Set<String> unknown = new HashSet<>();
 		node.fieldNames().forEachRemaining(key -> {
 			if (!allowed.contains(key)) {

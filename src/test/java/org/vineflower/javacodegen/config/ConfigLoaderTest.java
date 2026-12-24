@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -67,8 +68,8 @@ class ConfigLoaderTest {
 		assertTrue(generator.labels());
 		assertEquals(Map.of(Feature.TRY, 0.0, Feature.SWITCH_PATTERN, 3.0, Feature.CATCH_MULTI, 2.5), generator.weights());
 		assertEquals(List.of(
-			new Rule(List.of(Frame.FINALLY, Frame.SWITCH), Feature.THROW, 0),
-			new Rule(List.of(Frame.LAMBDA), Feature.PRINT, 0.5)
+			new Rule(List.of(Set.of("finally"), Set.of("switch")), Set.of("throw"), 0),
+			new Rule(List.of(Set.of("lambda")), Set.of("print"), 0.5)
 		), generator.rules());
 		assertEquals(List.of(new Limit(Frame.FINALLY, Feature.JUMP_OUT, 1)), generator.limits());
 		assertTrue(generator.swarm().enabled());
@@ -81,15 +82,35 @@ class ConfigLoaderTest {
 		assertThrows(IllegalArgumentException.class, () -> ConfigLoader.parse("[generator]\nsiez = 3", Path.of(".")));
 		assertThrows(IllegalArgumentException.class, () -> ConfigLoader.parse("[weights]\nwhile_ = 3", Path.of(".")));
 		assertThrows(IllegalArgumentException.class, () -> ConfigLoader.parse("[rules]\n\"finaly > throw\" = 0", Path.of(".")));
+		assertThrows(IllegalArgumentException.class, () -> ConfigLoader.parse("[rules]\n\"switch.enum & finally\" = 0", Path.of(".")).generator());
+		ConfigLoader.parse("[rules]\n\"switch.enum & switch.empty\" = 0", Path.of("."));
 		assertThrows(IllegalArgumentException.class, () -> ConfigLoader.parse("[limits]\nfinally.jumps = 1", Path.of(".")));
 	}
 
 	@Test
 	void ruleMatchesAncestorsInOrderWithGaps() {
 		Rule rule = Rule.parse("finally > switch > throw", 0);
-		assertTrue(rule.matches(Feature.THROW, List.of(Frame.TRY, Frame.FINALLY, Frame.IF, Frame.SWITCH, Frame.WHILE)));
-		assertTrue(!rule.matches(Feature.THROW, List.of(Frame.SWITCH, Frame.FINALLY)));
-		assertTrue(!rule.matches(Feature.THROW, List.of(Frame.FINALLY)));
-		assertTrue(!rule.matches(Feature.RETURN, List.of(Frame.FINALLY, Frame.SWITCH)));
+		assertTrue(rule.matches(Feature.THROW, frames("try", "finally", "if", "switch", "while")));
+		assertTrue(!rule.matches(Feature.THROW, frames("switch", "finally")));
+		assertTrue(!rule.matches(Feature.THROW, frames("finally")));
+		assertTrue(!rule.matches(Feature.RETURN, frames("finally", "switch")));
+	}
+
+	@Test
+	void ampersandCombinesOptionsOfOneConstruct() {
+		Rule rule = Rule.parse("switch.enum & switch.empty", 0);
+		// whichever is decided last
+		assertTrue(rule.matches(Feature.SWITCH_EMPTY, List.of(Set.of("if"), Set.of("switch.enum"))));
+		assertTrue(rule.matches(Feature.SWITCH_ENUM, List.of(Set.of("switch.empty"))));
+		// not when the other one belongs to an enclosing construct
+		assertTrue(!rule.matches(Feature.SWITCH_EMPTY, List.of(Set.of("switch.enum"), Set.of("switch"), Set.of("switch.int"))));
+
+		Rule nested = Rule.parse("finally > switch.enum & switch.empty", 0);
+		assertTrue(nested.matches(Feature.SWITCH_EMPTY, List.of(Set.of("finally"), Set.of("switch.enum"))));
+		assertTrue(!nested.matches(Feature.SWITCH_EMPTY, List.of(Set.of("switch.enum"))));
+	}
+
+	private static List<Set<String>> frames(String... keys) {
+		return java.util.Arrays.stream(keys).map(Set::of).toList();
 	}
 }

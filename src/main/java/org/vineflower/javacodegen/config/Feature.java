@@ -40,24 +40,49 @@ public enum Feature {
 	SWITCH_PATTERN("switch.pattern", Group.SWITCH_KIND, 1, 21),
 
 	TRY_RESOURCE("try.resource", Group.MAYBE, 0.5),
+	// a finally block, with or without catch clauses; otherwise only catch clauses
+	TRY_FINALLY("try.finally", Group.MAYBE, 2),
 	CATCH_MULTI("catch.multi", Group.MAYBE, 0.3),
 	CATCH_EXTRA("catch.extra", Group.MAYBE, 0.5),
+	// keep a switch statement without any case when one comes up, instead of giving it one
+	SWITCH_EMPTY("switch.empty", Group.MAYBE, 1),
+	// in a pattern switch, case null after a type pattern case, instead of only before them
+	SWITCH_NULL_AFTER_PATTERN("switch.nullAfterPattern", Group.MAYBE, 1),
+	// a switch whose only label is default, instead of giving it a second branch; only decided for
+	// kinds with one label per branch (pattern switches), the others get more labels by chance
+	SWITCH_DEFAULT_ONLY("switch.defaultOnly", Group.MAYBE, 1),
+	// reads a block's own locals at its end, so each gets a LocalVariableTable entry: javac drops the
+	// entry of a local declared by the last code of its block, and Vineflower then guesses its type
+	// and name; 1 against 1 reads them in every other block that completes normally
+	READ_LOCALS("readLocals", Group.MAYBE, 0),
 
 	// expression statements
 	ASSIGN("assign", Group.STATEMENT_EXPRESSION, 3),
 	COMPOUND_ASSIGN("compoundAssign", Group.STATEMENT_EXPRESSION, 3),
 	INCREMENT("increment", Group.STATEMENT_EXPRESSION, 1.5),
+	// ++ or -- on a variable read inside an expression; 0.2 against 1 is one in six reads
+	INLINE_INCREMENT("inlineIncrement", Group.MAYBE, 0.2),
 	PRINT("print", Group.STATEMENT_EXPRESSION, 2),
 	RUN_LAMBDA("lambda.run", Group.STATEMENT_EXPRESSION, 0.5),
 
 	// expressions producing a value, on top of literals and variables
 	BINARY("binary", Group.EXPRESSION, 1),
+	CONCAT("concat", Group.EXPRESSION, 1),
 	TERNARY("ternary", Group.EXPRESSION, 0.3),
 	CAST("cast", Group.EXPRESSION, 0.3),
 	SWITCH_EXPRESSION("switchExpr", Group.EXPRESSION, 0.2, 14),
 	LAMBDA("lambda", Group.EXPRESSION, 0.2),
 	INSTANCEOF("instanceof", Group.EXPRESSION, 0.3),
 	INSTANCEOF_PATTERN("instanceof.pattern", Group.MAYBE, 1, 16),
+	// a numeric cast to a wider type, e.g. (float) of a byte, against one that isn't
+	CAST_WIDENING("cast.widening", Group.MAYBE, 1),
+	// a cast that boxes a primitive or String into an Object value; not a choice of its own, so its weight
+	// only turns it on or off, without changing what other seeds generate
+	CAST_OBJECT("cast.object", Group.MAYBE, 1),
+	// keep a ternary whose condition came out as a constant, instead of generating another condition
+	TERNARY_CONSTANT("ternary.constant", Group.MAYBE, 1),
+	// a value cast to Object as operand, rather than an Object variable
+	INSTANCEOF_CAST("instanceof.cast", Group.MAYBE, 1),
 	SWITCH_EXPRESSION_BLOCK("switchExpr.block", Group.MAYBE, 0.7, 14),
 	;
 
@@ -111,6 +136,10 @@ public enum Feature {
 			throw new IllegalArgumentException("Unknown feature: " + key);
 		}
 		return feature;
+	}
+
+	public static boolean isKey(String key) {
+		return BY_KEY.containsKey(key);
 	}
 
 	public static boolean isCounter(String key) {

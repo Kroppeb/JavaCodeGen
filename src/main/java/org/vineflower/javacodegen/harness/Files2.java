@@ -12,6 +12,15 @@ final class Files2 {
 	}
 
 	static void recreateDirectory(Path dir) {
+		deleteRecursively(dir);
+		try {
+			Files.createDirectories(dir);
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	static void deleteRecursively(Path dir) {
 		try {
 			if (Files.exists(dir)) {
 				try (Stream<Path> walk = Files.walk(dir)) {
@@ -20,7 +29,6 @@ final class Files2 {
 					}
 				}
 			}
-			Files.createDirectories(dir);
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);
 		}

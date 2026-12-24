@@ -31,10 +31,11 @@ public final class Harness {
 	 * Path of the fuel agent jar; the Gradle run task sets it.
 	 */
 	public static final String AGENT_JAR_PROPERTY = "jcg.agentJar";
-	private static final String GAVE_UP_MARKER = "$VF: Couldn't be decompiled";
+	static final String GAVE_UP_MARKER = "$VF: Couldn't be decompiled";
 
 	private final GeneratorConfig generator;
 	private final HarnessConfig harness;
+	private final List<KnownIssue> knownIssues;
 	private final Path fuzzed;
 	private final Path compiled;
 	private final Path decompiled;
@@ -42,7 +43,8 @@ public final class Harness {
 	private final Path failures;
 
 	public Harness(GeneratorConfig generator, HarnessConfig harness) {
-		this.generator = generator;
+		this.knownIssues = harness.knownIssues().map(KnownIssue::loadAll).orElse(List.of());
+		this.generator = KnownIssue.disableAll(generator, this.knownIssues);
 		this.harness = harness;
 		Path output = harness.output();
 		this.fuzzed = output.resolve("fuzzed");
@@ -61,6 +63,7 @@ public final class Harness {
 		System.out.println(text);
 		try {
 			Files.writeString(config.harness().output().resolve("report.txt"), text);
+			Files.writeString(config.harness().output().resolve("findings.tsv"), report.toTsv());
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);
 		}
@@ -69,7 +72,11 @@ public final class Harness {
 	public Report run() {
 		long globalSeed = this.harness.seed().orElseGet(() -> new Random().nextLong());
 		Report report = new Report(globalSeed);
-		for (Path dir : List.of(this.fuzzed, this.compiled, this.decompiled, this.recompiled, this.failures)) {
+		if (!this.knownIssues.isEmpty()) {
+			report.notes.add("Applied the disable config of " + this.knownIssues.size() + " known issues.");
+		}
+		// reductions belong to the findings of one run
+		for (Path dir : List.of(this.fuzzed, this.compiled, this.decompiled, this.recompiled, this.failures, this.harness.output().resolve("reduced"))) {
 			Files2.recreateDirectory(dir);
 		}
 
@@ -107,10 +114,7 @@ public final class Harness {
 		}
 
 		// validate and recompile
-		List<FileValidator> validators = new ArrayList<>(List.of(NoStackVarValidator.INSTANCE, IntTrueValidator.INSTANCE));
-		if (!this.generator.labels()) {
-			validators.add(NoLabelValidator.INSTANCE);
-		}
+		List<FileValidator> validators = validators(this.generator, this.harness);
 		List<Path> decompiledSources = new ArrayList<>();
 		for (String name : names) {
 			Path source = this.decompiled.resolve(name + ".java");
@@ -124,16 +128,9 @@ public final class Harness {
 				continue;
 			}
 			decompiledSources.add(source);
-			List<String> findings = new ArrayList<>();
-			for (FileValidator validator : validators) {
-				try {
-					validator.validate(source);
-				} catch (IllegalStateException e) {
-					findings.add(e.getMessage());
-				}
-			}
+			String findings = validate(validators, read(source));
 			if (!findings.isEmpty()) {
-				this.recordFailure(report, Report.Category.VALIDATOR, name, String.join("\n", findings));
+				this.recordFailure(report, Report.Category.VALIDATOR, name, findings);
 			}
 		}
 		Map<Path, Javac.Failure> recompileErrors = javac.compile(decompiledSources, this.recompiled);
@@ -143,6 +140,39 @@ public final class Harness {
 
 		this.runAndCompare(report, runnable);
 		return report;
+	}
+
+	static List<FileValidator> validators(GeneratorConfig generator, HarnessConfig harness) {
+		List<FileValidator> validators = new ArrayList<>();
+		for (String name : harness.validators()) {
+			switch (name) {
+				case "stackVar" -> validators.add(NoStackVarValidator.INSTANCE);
+				case "intTrue" -> validators.add(IntTrueValidator.INSTANCE);
+				// labels are only unexpected when the source has none
+				case "label" -> {
+					if (!generator.labels()) {
+						validators.add(NoLabelValidator.INSTANCE);
+					}
+				}
+				default -> throw new IllegalArgumentException("Unknown validator: " + name);
+			}
+		}
+		return validators;
+	}
+
+	/**
+	 * What the validators find in decompiled source, one message per line; empty when nothing.
+	 */
+	static String validate(List<FileValidator> validators, String source) {
+		List<String> findings = new ArrayList<>();
+		for (FileValidator validator : validators) {
+			try {
+				validator.validate(source);
+			} catch (IllegalStateException e) {
+				findings.add(e.getMessage());
+			}
+		}
+		return String.join("\n", findings);
 	}
 
 	private void runAndCompare(Report report, List<String> names) {
@@ -192,7 +222,12 @@ public final class Harness {
 	}
 
 	private void recordFailure(Report report, Report.Category category, String name, String detail) {
-		report.failures.computeIfAbsent(category, c -> new ArrayList<>()).add(name);
+		List<String> signatures = Signatures.of(category, detail);
+		// several issues can share a signature; it only leaked if every one of them should have been disabled
+		List<KnownIssue> known = this.knownIssues.stream().filter(issue -> issue.matches(signatures)).toList();
+		report.findings.add(new Report.Finding(name, category, signatures,
+			known.isEmpty() ? null : String.join(" / ", known.stream().map(KnownIssue::name).toList()),
+			!known.isEmpty() && known.stream().allMatch(KnownIssue::isDisabled)));
 		Path file = this.failures.resolve(category.name().toLowerCase()).resolve(name + ".txt");
 		try {
 			Files.createDirectories(file.getParent());
@@ -211,7 +246,7 @@ public final class Harness {
 		return Path.of(System.getProperty("java.home"), "bin", "java").toString();
 	}
 
-	private static String read(Path path) {
+	static String read(Path path) {
 		try {
 			return Files.readString(path);
 		} catch (IOException e) {
@@ -219,7 +254,7 @@ public final class Harness {
 		}
 	}
 
-	private static Path write(Path path, String text) {
+	static Path write(Path path, String text) {
 		try {
 			return Files.writeString(path, text);
 		} catch (IOException e) {

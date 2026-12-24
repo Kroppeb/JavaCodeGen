@@ -1,11 +1,19 @@
 package org.vineflower.javacodegen;
 
 import com.sun.source.tree.BlockTree;
+import com.sun.source.tree.CaseTree;
+import com.sun.source.tree.DefaultCaseLabelTree;
+import com.sun.source.tree.ForLoopTree;
+import com.sun.source.tree.InstanceOfTree;
 import com.sun.source.tree.CompilationUnitTree;
+import com.sun.source.tree.MethodInvocationTree;
+import com.sun.source.tree.StatementTree;
+import com.sun.source.tree.SwitchTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.TryTree;
 import com.sun.source.util.TreePath;
 import org.junit.jupiter.api.Test;
+import org.vineflower.javacodegen.config.Feature;
 import org.vineflower.javacodegen.config.GeneratorConfig;
 import org.vineflower.javacodegen.config.Limit;
 import org.vineflower.javacodegen.config.Rule;
@@ -58,6 +66,99 @@ class RulesAndLimitsTest {
 			}
 		}
 		assertTrue(throwsInSwitch > 0);
+	}
+
+	@Test
+	void ruleAppliesInsideExpressionFrames() {
+		GeneratorConfig config = GeneratorConfig.defaults().withRules(List.of(Rule.parse("print > ternary", 0)));
+		assertEquals(0, ternariesInPrints(config));
+		assertTrue(ternariesInPrints(GeneratorConfig.defaults()) > 0);
+	}
+
+	private static int ternariesInPrints(GeneratorConfig config) {
+		int count = 0;
+		for (GeneratedClass generated : generate(config)) {
+			CompilationUnitTree unit = SourceTrees.parse(generated);
+			for (TreePath path : SourceTrees.find(unit, Tree.Kind.METHOD_INVOCATION)) {
+				MethodInvocationTree call = (MethodInvocationTree) path.getLeaf();
+				if (call.getMethodSelect().toString().equals("System.out.println")) {
+					count += SourceTrees.findInside(unit, call, true, Tree.Kind.CONDITIONAL_EXPRESSION).size();
+				}
+			}
+		}
+		return count;
+	}
+
+	@Test
+	void ampersandRuleRemovesPatternSwitchesWithOnlyDefault() {
+		GeneratorConfig patternsOnly = GeneratorConfig.defaults()
+			.withWeight(Feature.SWITCH, 10)
+			.withWeight(Feature.SWITCH_STRING, 0)
+			.withWeight(Feature.SWITCH_INT, 0)
+			.withWeight(Feature.SWITCH_ENUM, 0);
+		GeneratorConfig ruled = patternsOnly.withRules(List.of(Rule.parse("switch.pattern & switch.defaultOnly", 0)));
+
+		assertEquals(0, defaultOnlySwitches(ruled));
+		assertTrue(defaultOnlySwitches(patternsOnly) > 0);
+	}
+
+	private static int defaultOnlySwitches(GeneratorConfig config) {
+		int count = 0;
+		for (GeneratedClass generated : generate(config)) {
+			for (TreePath path : SourceTrees.find(SourceTrees.parse(generated), Tree.Kind.SWITCH)) {
+				List<? extends CaseTree> cases = ((SwitchTree) path.getLeaf()).getCases();
+				if (cases.size() == 1 && cases.get(0).getLabels().stream().allMatch(l -> l instanceof DefaultCaseLabelTree)) {
+					count++;
+				}
+			}
+		}
+		return count;
+	}
+
+	@Test
+	void ruleRemovesIncrementsInsideTernaries() {
+		// switch expressions bring for loops into ternaries, whose updates aren't chosen
+		GeneratorConfig base = GeneratorConfig.defaults().withWeight(Feature.SWITCH_EXPRESSION, 0);
+		GeneratorConfig config = base.withRules(List.of(Rule.parse("ternary > increment", 0), Rule.parse("ternary > inlineIncrement", 0)));
+		assertEquals(0, incrementsInTernaries(config));
+		// the increment expression feature alone leaves the ones on variable reads
+		assertTrue(incrementsInTernaries(base.withRules(List.of(Rule.parse("ternary > increment", 0)))) > 0);
+	}
+
+	private static int incrementsInTernaries(GeneratorConfig config) {
+		int count = 0;
+		for (GeneratedClass generated : generate(config)) {
+			CompilationUnitTree unit = SourceTrees.parse(generated);
+			for (TreePath path : SourceTrees.find(unit, Tree.Kind.CONDITIONAL_EXPRESSION)) {
+				count += SourceTrees.findInside(unit, path.getLeaf(), true, Tree.Kind.PREFIX_INCREMENT, Tree.Kind.PREFIX_DECREMENT,
+					Tree.Kind.POSTFIX_INCREMENT, Tree.Kind.POSTFIX_DECREMENT).size();
+			}
+		}
+		return count;
+	}
+
+	@Test
+	void forInitializersAreVarDefFrames() {
+		GeneratorConfig config = GeneratorConfig.defaults().withRules(List.of(Rule.parse("varDef > instanceof & instanceof.pattern", 0)));
+		assertEquals(0, patternsInForInitializers(config));
+		assertTrue(patternsInForInitializers(GeneratorConfig.defaults()) > 0);
+	}
+
+	private static int patternsInForInitializers(GeneratorConfig config) {
+		int count = 0;
+		for (GeneratedClass generated : generate(config)) {
+			CompilationUnitTree unit = SourceTrees.parse(generated);
+			for (TreePath path : SourceTrees.find(unit, Tree.Kind.FOR_LOOP)) {
+				for (StatementTree init : ((ForLoopTree) path.getLeaf()).getInitializer()) {
+					for (Tree found : SourceTrees.findInside(unit, init, true, Tree.Kind.INSTANCE_OF)) {
+						if (((InstanceOfTree) found).getPattern() != null) {
+							count++;
+						}
+					}
+				}
+			}
+		}
+		return count;
 	}
 
 	@Test

@@ -9,6 +9,8 @@ import org.vineflower.javacodegen.config.SwarmConfig;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 import java.util.SplittableRandom;
@@ -67,13 +69,31 @@ public final class FeatureSelector {
 	}
 
 	public FrameScope enter(Frame frame) {
-		FrameState state = new FrameState(frame, new int[this.config.limits().size()]);
+		return this.enter(frame.key(), frame);
+	}
+
+	/**
+	 * A chosen feature is a frame while the rest of its construct is generated. The options decided
+	 * for that construct ({@link #maybe}) are added to it, so rules can combine them:
+	 * {@code "switch.enum & switch.empty"}.
+	 */
+	public FrameScope enter(Feature feature) {
+		return this.enter(feature.key(), null);
+	}
+
+	private FrameScope enter(String key, Frame frame) {
+		Set<String> keys = new HashSet<>();
+		keys.add(key);
+		FrameState state = new FrameState(key, frame, keys, new int[this.config.limits().size()]);
 		this.stack.add(state);
 		return new FrameScope(this, state);
 	}
 
-	public List<Frame> frames() {
-		return this.stack.stream().map(FrameState::frame).toList();
+	/**
+	 * For each frame, outermost first: its key and the options decided for it.
+	 */
+	public List<Set<String>> frames() {
+		return this.stack.stream().map(FrameState::keys).toList();
 	}
 
 	public double weight(Feature feature) {
@@ -81,7 +101,7 @@ public final class FeatureSelector {
 		if (weight == 0) {
 			return 0;
 		}
-		List<Frame> frames = this.frames();
+		List<Set<String>> frames = this.frames();
 		for (Rule rule : this.config.rules()) {
 			if (rule.matches(feature, frames)) {
 				weight *= rule.multiplier();
@@ -142,26 +162,41 @@ public final class FeatureSelector {
 	}
 
 	/**
-	 * Decides whether to use an optional feature: it competes against a fixed weight of 1.
+	 * Decides whether to use an optional feature: it competes against a fixed weight of 1. When it's
+	 * used, it's added to the innermost frame, which has to be the construct it's an option of.
 	 */
 	public boolean maybe(Feature feature) {
 		assert feature.group() == Feature.Group.MAYBE;
 		double weight = this.weight(feature);
 		if (weight > 0 && this.random.nextDouble(weight + 1) < weight) {
-			this.record(feature);
+			this.force(feature);
 			return true;
 		}
 		return false;
 	}
 
 	/**
+	 * Uses an optional feature without a choice, because the construct needs it.
+	 *
+	 * @throws GenerationRejected if the weights, rules or limits don't allow it here
+	 */
+	public void force(Feature feature) {
+		this.record(feature);
+		// an option of the construct being generated
+		if (!this.stack.isEmpty()) {
+			this.stack.get(this.stack.size() - 1).keys.add(feature.key());
+		}
+	}
+
+	/**
 	 * Counts a feature that was generated without a choice, e.g. a break that the surrounding loop requires.
 	 *
-	 * @throws GenerationRejected if that exceeds a limit
+	 * @throws GenerationRejected if the weights, rules or limits don't allow it here
 	 */
 	public void record(Feature feature) {
-		if (this.wouldExceedLimit(feature)) {
-			throw new GenerationRejected("Limit exceeded by " + feature.key() + " inside " + this.frames());
+		if (this.weight(feature) == 0) {
+			// turned off here by a weight, rule or limit, but the surrounding code needs it
+			throw new GenerationRejected("Needed " + feature.key() + ", which isn't allowed inside " + this.frames());
 		}
 		List<Limit> limits = this.config.limits();
 		for (int i = 0; i < limits.size(); i++) {
@@ -194,11 +229,15 @@ public final class FeatureSelector {
 	private void exit(FrameState state) {
 		FrameState top = this.stack.remove(this.stack.size() - 1);
 		if (top != state) {
-			throw new IllegalStateException("Frames exited out of order: " + top.frame + " instead of " + state.frame);
+			throw new IllegalStateException("Frames exited out of order: " + top.key + " instead of " + state.key);
 		}
 	}
 
-	private record FrameState(Frame frame, int[] counts) {
+	/**
+	 * @param frame null for a chosen feature, which limits don't apply to
+	 * @param keys  the key and the options decided for this construct
+	 */
+	private record FrameState(String key, Frame frame, Set<String> keys, int[] counts) {
 	}
 
 	public static final class FrameScope implements AutoCloseable {

@@ -55,3 +55,13 @@ test {
     jvmArgs '-ea'
     maxHeapSize = '2g'
 }
+
+tasks.register('reduce', JavaExec) {
+    description = 'Reduces a finding of the last run: --args="<config> <class> [<signature part>]"'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'org.vineflower.javacodegen.harness.Reduce'
+    dependsOn agentJar
+    systemProperty 'jcg.agentJar', agentJar.get().archiveFile.get().asFile.absolutePath
+    workingDir = rootDir
+    jvmArgs '-ea'
+}

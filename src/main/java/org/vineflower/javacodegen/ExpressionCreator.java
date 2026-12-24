@@ -122,7 +122,7 @@ public class ExpressionCreator {
 	public Expression buildLoopCondition(VarsEntry vars) {
 		for (int attempt = 0; attempt < 5; attempt++) {
 			Expression condition = this.buildCondition(vars);
-			if (!condition.isConstant()) {
+			if (!mayBeDecidedByJavac(condition)) {
 				return condition;
 			}
 		}
@@ -131,6 +131,25 @@ public class ExpressionCreator {
 			throw new GenerationRejected("Only constant loop conditions");
 		}
 		return this.randomInput(PrimitiveTypes.BOOLEAN, random.get(0));
+	}
+
+	/**
+	 * Whether javac may compile this condition without a branch: a constant expression, or one where a
+	 * constant operand of || or && can decide it, e.g. {@code 1 < 2 || rnd.nextBoolean()}. That isn't a
+	 * constant expression for reachability, but the bytecode has no trace of the branch not taken.
+	 */
+	static boolean mayBeDecidedByJavac(Expression condition) {
+		if (condition.isConstant()) {
+			return true;
+		}
+		if (condition instanceof UnaryOperatorExpression unary && unary.operator() == UnaryOperatorExpression.Operator.NOT) {
+			return mayBeDecidedByJavac(unary.inner());
+		}
+		if (condition instanceof BooleanBinaryOperatorExpression binary
+			&& (binary.op() == BooleanBinaryOperatorExpression.Operator.ANDAND || binary.op() == BooleanBinaryOperatorExpression.Operator.OROR)) {
+			return mayBeDecidedByJavac(binary.left()) || mayBeDecidedByJavac(binary.right());
+		}
+		return false;
 	}
 
 	private Expression createExpression(Type type, VarsEntry vars, int depth) {
@@ -152,7 +171,7 @@ public class ExpressionCreator {
 		} else if (type == BasicType.STRING) {
 			options.add(1, () -> this.createRandomString(3));
 			if (depth > 0) {
-				options.add(Feature.BINARY, () -> new BinaryOperatorExpression(
+				options.add(Feature.CONCAT, () -> new BinaryOperatorExpression(
 					this.createExpression(type, vars, depth - 1),
 					this.createExpression(this.randomPrintablePrimitiveOrString(), vars, depth - 1),
 					BinaryOperatorExpression.Operator.ADD, type));
@@ -164,9 +183,11 @@ public class ExpressionCreator {
 		} else if (type == BasicType.OBJECT) {
 			options.add(0.5, () -> new LiteralExpression(type, null));
 			options.add(0.3, () -> new NewExpression(type, List.of()));
-			if (depth > 0) {
-				options.add(Feature.CAST, () -> new CastExpression(type,
-					this.createExpression(this.randomPrintablePrimitiveOrString(), vars, depth - 1)));
+			if (depth > 0 && this.selector.canChoose(Feature.CAST_OBJECT)) {
+				options.add(Feature.CAST, () -> {
+					this.selector.force(Feature.CAST_OBJECT);
+					return new CastExpression(type, this.createExpression(this.randomPrintablePrimitiveOrString(), vars, depth - 1));
+				});
 			}
 		} else if (type instanceof BasicType basic && basic.isException()) {
 			options.add(1, () -> new NewExpression(
@@ -177,11 +198,13 @@ public class ExpressionCreator {
 		}
 
 		if (depth > 0) {
-			options.add(Feature.TERNARY, () -> new TernaryExpression(
-				this.createExpression(PrimitiveTypes.BOOLEAN, vars, depth - 1),
-				this.createExpression(type, vars, depth - 1),
-				this.createExpression(type, vars, depth - 1),
-				type));
+			options.add(Feature.TERNARY, () -> {
+				Expression condition = this.createExpression(PrimitiveTypes.BOOLEAN, vars, depth - 1);
+				if (mayBeDecidedByJavac(condition) && !this.selector.maybe(Feature.TERNARY_CONSTANT)) {
+					condition = this.buildLoopCondition(vars);
+				}
+				return new TernaryExpression(condition, this.createExpression(type, vars, depth - 1), this.createExpression(type, vars, depth - 1), type);
+			});
 			if (this.canSwitchOn(type)) {
 				options.addBody(Feature.SWITCH_EXPRESSION, () -> this.createSwitchExpression(type, vars, depth));
 			}
@@ -217,12 +240,20 @@ public class ExpressionCreator {
 					this.createExpression(type, vars, depth - 1),
 					this.pick(List.of(BooleanBinaryOperatorExpression.Operator.values())));
 			});
-			options.add(Feature.INSTANCEOF, () -> this.createInstanceof(vars, depth));
+			// without an Object variable the operand has to be a cast
+			if (!readable(vars, BasicType.OBJECT::equals).isEmpty() || this.selector.canChoose(Feature.INSTANCEOF_CAST)) {
+				options.add(Feature.INSTANCEOF, () -> this.createInstanceof(vars, depth));
+			}
 		} else {
 			options.add(Feature.BINARY, () -> this.createArithmetic(type, vars, depth));
 			options.add(Feature.CAST, () -> {
-				PrimitiveTypes from = this.pick(NUMERIC_TYPES);
-				return new CastExpression(type, this.createExpression(from, vars, depth - 1));
+				boolean widening = this.selector.maybe(Feature.CAST_WIDENING);
+				List<PrimitiveTypes> from = NUMERIC_TYPES.stream().filter(f -> isWidening(f, type) == widening).toList();
+				if (from.isEmpty()) {
+					// nothing widens to byte, and everything widens to double
+					from = NUMERIC_TYPES;
+				}
+				return new CastExpression(type, this.createExpression(this.pick(from), vars, depth - 1));
 			});
 		}
 
@@ -233,7 +264,7 @@ public class ExpressionCreator {
 	}
 
 	private Expression readMaybeIncrementing(Var var) {
-		if (var.type() instanceof PrimitiveTypes p && p.isNumeric() && this.canModify(var) && this.random.nextInt(6) == 0) {
+		if (var.type() instanceof PrimitiveTypes p && p.isNumeric() && this.canModify(var) && this.selector.maybe(Feature.INLINE_INCREMENT)) {
 			return new UnaryOperatorExpression(this.modify(var), this.pick(List.of(
 				UnaryOperatorExpression.Operator.PRE_INCREMENT, UnaryOperatorExpression.Operator.PRE_DECREMENT,
 				UnaryOperatorExpression.Operator.POST_INCREMENT, UnaryOperatorExpression.Operator.POST_DECREMENT)));
@@ -314,15 +345,33 @@ public class ExpressionCreator {
 		return this.castIfPromoted(type, new BinaryOperatorExpression(left, right, op, type.promoted()));
 	}
 
+	/**
+	 * JLS 5.1.2, without the identity conversion.
+	 */
+	static boolean isWidening(PrimitiveTypes from, PrimitiveTypes to) {
+		return switch (from) {
+			case BYTE -> to == PrimitiveTypes.SHORT || to == PrimitiveTypes.INT || to == PrimitiveTypes.LONG || to == PrimitiveTypes.FLOAT || to == PrimitiveTypes.DOUBLE;
+			case SHORT, CHAR -> to == PrimitiveTypes.INT || to == PrimitiveTypes.LONG || to == PrimitiveTypes.FLOAT || to == PrimitiveTypes.DOUBLE;
+			case INT -> to == PrimitiveTypes.LONG || to == PrimitiveTypes.FLOAT || to == PrimitiveTypes.DOUBLE;
+			case LONG -> to == PrimitiveTypes.FLOAT || to == PrimitiveTypes.DOUBLE;
+			case FLOAT -> to == PrimitiveTypes.DOUBLE;
+			default -> false;
+		};
+	}
+
 	private Expression castIfPromoted(PrimitiveTypes type, Expression expression) {
 		return expression.type() == type ? expression : new CastExpression(type, expression);
 	}
 
 	private Expression createInstanceof(VarsEntry vars, int depth) {
 		List<Var> objects = readable(vars, BasicType.OBJECT::equals);
-		Expression operand = !objects.isEmpty() && this.random.nextBoolean()
-			? this.read(this.pick(objects))
-			: new CastExpression(BasicType.OBJECT, this.createExpression(this.randomPrintablePrimitiveOrString(), vars, depth - 1));
+		boolean cast = objects.isEmpty() ? this.selector.canChoose(Feature.INSTANCEOF_CAST) : this.selector.maybe(Feature.INSTANCEOF_CAST);
+		if (cast && objects.isEmpty()) {
+			this.selector.force(Feature.INSTANCEOF_CAST);
+		}
+		Expression operand = cast
+			? new CastExpression(BasicType.OBJECT, this.createExpression(this.randomPrintablePrimitiveOrString(), vars, depth - 1))
+			: this.read(this.pick(objects));
 		Type checked = this.random.nextInt(4) == 0 ? BasicType.STRING : this.typeCreator.createPrimitiveType().box();
 
 		if (this.selector.maybe(Feature.INSTANCEOF_PATTERN)) {
@@ -703,10 +752,13 @@ public class ExpressionCreator {
 				i++;
 			}
 			Feature feature = this.features.get(i);
-			if (feature != null) {
-				ExpressionCreator.this.selector.record(feature);
+			if (feature == null) {
+				return this.makers.get(i).get();
 			}
-			return this.makers.get(i).get();
+			ExpressionCreator.this.selector.record(feature);
+			try (var ignored = ExpressionCreator.this.selector.enter(feature)) {
+				return this.makers.get(i).get();
+			}
 		}
 	}
 }
