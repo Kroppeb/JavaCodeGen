@@ -121,18 +121,19 @@ public final class Harness {
 		// decompile; a frequent exception would otherwise lose its message and stack trace, and so its signature
 		List<String> command = new ArrayList<>(List.of(javaExecutable(), "-XX:-OmitStackTraceInFastThrow", "-jar", this.harness.vineflowerJar().get().toString()));
 		command.addAll(this.harness.vineflowerArgs());
-		command.add(this.compiled.toAbsolutePath().toString());
-		command.add(this.decompiled.toAbsolutePath().toString());
-		ProcessOutput vineflower = ProcessOutput.run(command, 0);
-		write(this.harness.output().resolve("vineflower.log"), vineflower.output());
-		if (vineflower.exitCode() != 0) {
-			report.notes.add("Vineflower exited with " + vineflower.exitCode() + ", see vineflower.log");
-		}
+		Decompiler decompiler = new Decompiler(command, this.harness.decompileSeconds(), this.harness.output().resolve("vineflower-input"));
+		Decompiler.Result vineflower = decompiler.decompile(this.compiled, names, this.decompiled);
+		write(this.harness.output().resolve("vineflower.log"), vineflower.log());
+		report.notes.addAll(vineflower.notes());
+		vineflower.hung().forEach((name, output) -> this.recordFailure(report, Report.Category.DECOMPILE_HANG, name, output));
 
 		// validate and recompile
 		List<FileValidator> validators = validators(this.generator, this.harness);
 		List<Path> decompiledSources = new ArrayList<>();
 		for (String name : names) {
+			if (vineflower.hung().containsKey(name)) {
+				continue;
+			}
 			Path source = this.decompiled.resolve(name + ".java");
 			if (!Files.exists(source)) {
 				this.recordFailure(report, Report.Category.NOT_DECOMPILED, name, "");

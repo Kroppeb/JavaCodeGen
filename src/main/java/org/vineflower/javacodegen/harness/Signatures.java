@@ -28,6 +28,7 @@ final class Signatures {
 			case ECJ_CRASH -> List.of("ecj crash: " + exception(detail));
 			// the verifier's "Reason:" is on a line of its own, so its message tells verify errors apart
 			case RUN_ERROR -> List.of("load failure: " + firstMatching(detail, "VerifyError", "Error"));
+			case DECOMPILE_HANG -> List.of("decompile hang");
 			case GAVE_UP -> List.of("gave up: " + exception(detail));
 			case VALIDATOR -> detail.lines().map(line -> "validator: " + normalize(line)).distinct().toList();
 			case MISMATCH -> mismatch("mismatch", detail);

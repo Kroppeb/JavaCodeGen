@@ -21,6 +21,7 @@ global seed it prints, and a single class from the seed in its header.
 | `generator_compile_error`, `generator_nondeterministic` | bug in JavaCodeGen |
 | `javac_crash`, `ecj_crash`, `run_error` | the compiler crashed, or produced a class that doesn't verify |
 | `compiler_mismatch` | with `harness.compiler = "ecj"`: the original behaves differently compiled by javac |
+| `decompile_hang` | Vineflower doesn't finish on the class within `harness.decompileSeconds` |
 | `gave_up` | Vineflower couldn't decompile a method |
 | `validator` | decompiled source contains a label or stack variable where it shouldn't, or `int x = true` |
 | `recompile_error` | decompiled source doesn't compile |

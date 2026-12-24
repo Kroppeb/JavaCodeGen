@@ -142,6 +142,9 @@
 # Without a Vineflower jar the run stops after compiling.
 # vineflowerJar = "../vineflower/build/libs/vineflower.jar"
 # vineflowerArgs = ["-jrt=1"]
+# Wall-clock limit of one Vineflower process, which decompiles up to 250 classes. After a timeout, smaller
+# groups are tried to find the class it hangs on, each with the same limit.
+# decompileSeconds = 60
 # Loop iterations and method entries the original class may use before it counts as not terminating.
 # fuel = 100000
 # Wall-clock limit of one run of one class, for loops that are short but slow.

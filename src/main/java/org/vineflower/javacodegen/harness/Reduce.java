@@ -86,6 +86,10 @@ public final class Reduce {
 		ConfigLoader.Config config, String className, Report.Category category, String signature, String original, Path work,
 		Path source, Path decompiled, Path findingFile
 	) {
+		if (category == Report.Category.DECOMPILE_HANG) {
+			// candidates are decompiled in this JVM, without a time limit
+			throw new IllegalArgumentException("Can't reduce " + className + ": Vineflower doesn't finish on it");
+		}
 		System.out.println("Reducing " + className + " (" + category.name().toLowerCase() + "): " + signature);
 		// the same config the harness ran with, including the known issues it applied
 		var generator = config.harness().knownIssues()

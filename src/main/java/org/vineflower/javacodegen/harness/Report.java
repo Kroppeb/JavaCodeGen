@@ -23,6 +23,7 @@ public final class Report {
 		COMPILER_MISMATCH("the original behaves differently compiled by javac and by ecj (bug in either)"),
 		// decompiler findings
 		NOT_DECOMPILED("no decompiled source"),
+		DECOMPILE_HANG("Vineflower doesn't finish"),
 		GAVE_UP("Vineflower couldn't decompile a method"),
 		VALIDATOR("suspicious decompiled source"),
 		RECOMPILE_ERROR("decompiled code doesn't compile"),

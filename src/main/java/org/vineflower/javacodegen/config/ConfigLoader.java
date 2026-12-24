@@ -123,7 +123,7 @@ public final class ConfigLoader {
 	}
 
 	private static HarnessConfig parseHarness(JsonNode harness, Path baseDir) {
-		checkKeys(harness, "harness", Set.of("count", "seed", "output", "javaHome", "compiler", "ecjJar", "ecjArgs", "vineflowerJar", "vineflowerArgs", "fuel", "runSeconds", "timeoutSeconds", "knownIssues", "validators"));
+		checkKeys(harness, "harness", Set.of("count", "seed", "output", "javaHome", "compiler", "ecjJar", "ecjArgs", "vineflowerJar", "vineflowerArgs", "decompileSeconds", "fuel", "runSeconds", "timeoutSeconds", "knownIssues", "validators"));
 		List<String> vineflowerArgs = HarnessConfig.DEFAULT_VINEFLOWER_ARGS;
 		if (harness.has("vineflowerArgs")) {
 			vineflowerArgs = new ArrayList<>();
@@ -141,6 +141,7 @@ public final class ConfigLoader {
 			harness.has("ecjArgs") ? texts(harness.get("ecjArgs")) : List.of(),
 			harness.has("vineflowerJar") ? Optional.of(baseDir.resolve(harness.get("vineflowerJar").asText())) : Optional.empty(),
 			vineflowerArgs,
+			harness.path("decompileSeconds").asLong(HarnessConfig.DEFAULT_DECOMPILE_SECONDS),
 			harness.path("fuel").asLong(HarnessConfig.DEFAULT_FUEL),
 			harness.path("runSeconds").asLong(HarnessConfig.DEFAULT_RUN_SECONDS),
 			harness.path("timeoutSeconds").asLong(HarnessConfig.DEFAULT_TIMEOUT_SECONDS),
