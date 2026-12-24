@@ -21,6 +21,7 @@ final class FailureCheck implements Predicate<String> {
 	private final GeneratorConfig generator;
 	private final HarnessConfig harness;
 	private final VineflowerLibrary vineflower;
+	private final Ecj ecj;
 	private final List<FileValidator> validators;
 	private final Path agentJar;
 	private final Path work;
@@ -33,6 +34,7 @@ final class FailureCheck implements Predicate<String> {
 		this.harness = harness;
 		this.vineflower = new VineflowerLibrary(harness.vineflowerJar().orElseThrow(), harness.vineflowerArgs());
 		this.validators = Harness.validators(generator, harness);
+		this.ecj = new Ecj(harness.ecjJar());
 		this.agentJar = agentJar;
 		this.work = work;
 	}
@@ -49,12 +51,40 @@ final class FailureCheck implements Predicate<String> {
 		Path compiled = this.work.resolve("compiled");
 		Path decompiled = this.work.resolve("decompiled");
 		Path recompiled = this.work.resolve("recompiled");
-		for (Path dir : List.of(compiled, decompiled, recompiled)) {
+		Path sourceDir = this.work.resolve("source");
+		for (Path dir : List.of(sourceDir, compiled, decompiled, recompiled)) {
 			Files2.recreateDirectory(dir);
 		}
 		int release = this.generator.javaVersion();
-		if (!InProcessJavac.compile(this.className, source, release, compiled).success()) {
+		boolean ecj = this.harness.compiler() == HarnessConfig.Compiler.ECJ;
+		InProcessJavac.Result original = ecj
+			? this.ecj.compileTogether(List.of(Harness.write(sourceDir.resolve(this.className + ".java"), source).toString()), release, this.harness.ecjArgs(), compiled)
+			: InProcessJavac.compile(this.className, source, release, compiled);
+		if (original.crashed()) {
+			// ecj also generates code for a source with errors, and can crash on that; javac crashes itself on some valid code
+			if (ecj) {
+				InProcessJavac.Result other = InProcessJavac.compile(this.className, source, release, recompiled);
+				if (!other.success() && !other.crashed()) {
+					return Optional.empty();
+				}
+			}
+			// and javac may crash on a candidate with errors, so the other compiler mustn't report any; it crashes itself on some valid code
+			if (!ecj) {
+				InProcessJavac.Result other = this.ecj.compileTogether(List.of(Harness.write(sourceDir.resolve(this.className + ".java"), source).toString()), release, List.of(), recompiled);
+				if (!other.success() && !other.crashed()) {
+					return Optional.empty();
+				}
+			}
+			return this.matches(ecj ? Report.Category.ECJ_CRASH : Report.Category.JAVAC_CRASH, original.errors(), "");
+		}
+		if (!original.success()) {
 			return Optional.empty();
+		}
+		if (this.category == Report.Category.COMPILER_MISMATCH) {
+			return this.compilerMismatch(source, release, compiled, recompiled);
+		}
+		if (this.category == Report.Category.RUN_ERROR) {
+			return this.loadFailure(compiled);
 		}
 		try {
 			this.vineflower.decompile(compiled, decompiled);
@@ -93,6 +123,35 @@ final class FailureCheck implements Predicate<String> {
 		return switch (run.verdict()) {
 			case MISMATCH -> this.matches(Report.Category.MISMATCH, run.detail(), text);
 			case HANG -> this.matches(Report.Category.HANG, run.detail(), text);
+			default -> Optional.empty();
+		};
+	}
+
+	/**
+	 * Whether the compiled class fails to load, e.g. because it doesn't verify.
+	 */
+	private Optional<Outcome> loadFailure(Path compiled) {
+		Runner.Launch launch = Runner.launch(this.agentJar, Harness.CLASS_PREFIX, compiled, compiled,
+			this.harness.fuel(), this.harness.runSeconds(), this.work.resolve("results.tsv"), List.of(this.className), this.harness.timeoutSeconds());
+		Runner.Result run = launch.completed().get(this.className);
+		return run != null && run.verdict() == Runner.Verdict.ERROR ? this.matches(Report.Category.RUN_ERROR, run.detail(), "") : Optional.empty();
+	}
+
+	/**
+	 * Whether the classes ecj compiled behave differently from javac's build of the same source.
+	 */
+	private Optional<Outcome> compilerMismatch(String source, int release, Path byEcj, Path byJavac) {
+		if (!InProcessJavac.compile(this.className, source, release, byJavac).success()) {
+			return Optional.empty();
+		}
+		Runner.Launch launch = Runner.launch(this.agentJar, Harness.CLASS_PREFIX, byJavac, byEcj,
+			this.harness.fuel(), this.harness.runSeconds(), this.work.resolve("results.tsv"), List.of(this.className), this.harness.timeoutSeconds());
+		Runner.Result run = launch.completed().get(this.className);
+		if (run == null) {
+			return Optional.empty();
+		}
+		return switch (run.verdict()) {
+			case MISMATCH, HANG -> this.matches(Report.Category.COMPILER_MISMATCH, run.detail(), "");
 			default -> Optional.empty();
 		};
 	}

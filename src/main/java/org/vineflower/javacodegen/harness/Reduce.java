@@ -89,7 +89,7 @@ public final class Reduce {
 		System.out.println("Reducing " + className + " (" + category.name().toLowerCase() + "): " + signature);
 		// the same config the harness ran with, including the known issues it applied
 		var generator = config.harness().knownIssues()
-			.map(dir -> KnownIssue.disableAll(config.generator(), KnownIssue.loadAll(dir)))
+			.map(dir -> KnownIssue.disableAll(config.generator(), KnownIssue.loadAll(dir, config.harness().compiler())))
 			.orElse(config.generator());
 		FailureCheck check = new FailureCheck(className, category, signature, generator, config.harness(),
 			Path.of(System.getProperty(Harness.AGENT_JAR_PROPERTY)), work);
@@ -99,7 +99,7 @@ public final class Reduce {
 		}
 		String reduced = Reducer.reduce(className, original, generator.javaVersion(), GeneratedClass.METHOD_NAME, check, System.out::println);
 		// deleted statements leave their indentation behind; generated methods have no blank lines of their own
-		int body = reduced.indexOf("public class");
+		int body = Math.max(0, reduced.indexOf("public class"));
 		String withoutBlankLines = reduced.substring(0, body) + reduced.substring(body).replaceAll("\n[ \t]*(?=\n)", "");
 		if (check.test(withoutBlankLines)) {
 			reduced = withoutBlankLines;

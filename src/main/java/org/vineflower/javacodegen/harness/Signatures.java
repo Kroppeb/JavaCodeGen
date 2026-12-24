@@ -25,10 +25,13 @@ final class Signatures {
 			case GENERATOR_COMPILE_ERROR -> compileErrors("compile", detail);
 			case RECOMPILE_ERROR -> compileErrors("recompile", detail);
 			case JAVAC_CRASH -> List.of("javac crash: " + exception(detail));
-			case RUN_ERROR -> List.of("load failure: " + firstMatching(detail, "Reason:", "VerifyError", "Error"));
+			case ECJ_CRASH -> List.of("ecj crash: " + exception(detail));
+			// the verifier's "Reason:" is on a line of its own, so its message tells verify errors apart
+			case RUN_ERROR -> List.of("load failure: " + firstMatching(detail, "VerifyError", "Error"));
 			case GAVE_UP -> List.of("gave up: " + exception(detail));
 			case VALIDATOR -> detail.lines().map(line -> "validator: " + normalize(line)).distinct().toList();
-			case MISMATCH -> mismatch(detail);
+			case MISMATCH -> mismatch("mismatch", detail);
+			case COMPILER_MISMATCH -> mismatch("compiler mismatch", detail);
 			case HANG -> List.of("hang");
 			case NOT_DECOMPILED -> List.of("not decompiled");
 			case GENERATOR_NONDETERMINISTIC -> List.of("nondeterministic");
@@ -109,17 +112,18 @@ final class Signatures {
 		return "unknown";
 	}
 
-	private static List<String> mismatch(String detail) {
+	private static List<String> mismatch(String prefix, String detail) {
 		List<String> out = new ArrayList<>();
 		for (String line : detail.lines().toList()) {
 			if (line.startsWith("outcome: ")) {
-				out.add("mismatch: outcome " + line.substring("outcome: ".length()));
+				// a verify error names a bytecode offset, which changes with every edit while reducing
+				out.add(prefix + ": outcome " + line.substring("outcome: ".length()).replaceAll("\\b\\d+\\b", "N"));
 			} else if (line.startsWith("trace: ")) {
-				out.add("mismatch: trace");
+				out.add(prefix + ": trace");
 			} else if (line.startsWith("output differs")) {
-				out.add("mismatch: output");
+				out.add(prefix + ": output");
 			}
 		}
-		return out.isEmpty() ? List.of("mismatch: unknown") : out;
+		return out.isEmpty() ? List.of(prefix + ": unknown") : out;
 	}
 }

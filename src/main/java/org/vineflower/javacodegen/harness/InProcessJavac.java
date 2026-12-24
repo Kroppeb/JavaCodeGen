@@ -11,6 +11,8 @@ import javax.tools.JavaFileObject;
 import javax.tools.SimpleJavaFileObject;
 import javax.tools.ToolProvider;
 import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.file.Path;
@@ -27,7 +29,8 @@ final class InProcessJavac {
 	}
 
 	/**
-	 * @param errors javac's output in the same format as the command line, or empty when it compiled
+	 * @param errors javac's output in the same format as the command line, empty when it compiled, or
+	 *                the stack trace when it crashed
 	 * @param crashed javac threw instead of reporting errors
 	 */
 	record Result(String errors, boolean crashed) {
@@ -46,11 +49,21 @@ final class InProcessJavac {
 	static Result compile(Map<String, String> sources, int release, Path outputDir) {
 		DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
 		List<String> options = List.of("--release", Integer.toString(release), "-g", "-nowarn", "-proc:none", "-d", outputDir.toString());
+		StringWriter output = new StringWriter();
+		boolean success;
 		try {
-			COMPILER.getTask(null, null, diagnostics, options, null,
+			success = COMPILER.getTask(output, null, diagnostics, options, null,
 				sources.entrySet().stream().map(e -> source(e.getKey(), e.getValue())).toList()).call();
 		} catch (RuntimeException | AssertionError e) {
-			return new Result("", true);
+			// the stack trace, for the crash signature
+			StringWriter trace = new StringWriter();
+			e.printStackTrace(new PrintWriter(trace));
+			return new Result(trace.toString(), true);
+		}
+		boolean reportedErrors = diagnostics.getDiagnostics().stream().anyMatch(d -> d.getKind() == Diagnostic.Kind.ERROR);
+		if (!success && !reportedErrors) {
+			// javac catches its own crashes, and only prints the stack trace
+			return new Result(output.toString(), true);
 		}
 		StringBuilder errors = new StringBuilder();
 		for (Diagnostic<? extends JavaFileObject> diagnostic : diagnostics.getDiagnostics()) {

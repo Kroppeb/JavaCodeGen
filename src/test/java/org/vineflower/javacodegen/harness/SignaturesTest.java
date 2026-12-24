@@ -35,6 +35,12 @@ class SignaturesTest {
 	}
 
 	@Test
+	void bytecodeOffsetsDontMatter() {
+		assertEquals(List.of("compiler mismatch: outcome return -> load failure: java.lang.VerifyError: Inconsistent stackmap frames at branch target N"),
+			Signatures.of(Report.Category.COMPILER_MISMATCH, "outcome: return -> load failure: java.lang.VerifyError: Inconsistent stackmap frames at branch target 2057\n"));
+	}
+
+	@Test
 	void namesAndQualifiersDontMatter() {
 		assertEquals(Signatures.of(Report.Category.RECOMPILE_ERROR, "A.java:1: error: variable vvv1 is already defined in method test(Random)"),
 			Signatures.of(Report.Category.RECOMPILE_ERROR, "B.java:9: error: variable var17 is already defined in method test(java.util.Random)"));

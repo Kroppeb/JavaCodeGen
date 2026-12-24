@@ -120,6 +120,14 @@
 # JDK whose javac compiles the generated and the decompiled classes (9+); defaults to the one running
 # the harness. The classes always run on the JVM of the harness.
 # javaHome = "/usr/lib/jvm/java-21"
+# Compiler of the generated classes: javac, or ecj (the Eclipse compiler) for other bytecode shapes.
+# The decompiled classes are always compiled by javac.
+# compiler = "javac"
+# An ecj jar, or a directory of ecj's classes, to use instead of the bundled ecj, e.g. a snapshot from
+# https://repo.eclipse.org/content/repositories/eclipse-snapshots/org/eclipse/jdt/ecj/
+# ecjJar = "ecj.jar"
+# Extra ecj arguments, e.g. "-preserveAllLocals" to keep unused locals, which ecj leaves out by default.
+# ecjArgs = []
 # Without a Vineflower jar the run stops after compiling.
 # vineflowerJar = "../vineflower/build/libs/vineflower.jar"
 # vineflowerArgs = ["-jrt=1"]

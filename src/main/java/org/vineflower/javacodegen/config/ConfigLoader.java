@@ -123,7 +123,7 @@ public final class ConfigLoader {
 	}
 
 	private static HarnessConfig parseHarness(JsonNode harness, Path baseDir) {
-		checkKeys(harness, "harness", Set.of("count", "seed", "output", "javaHome", "vineflowerJar", "vineflowerArgs", "fuel", "runSeconds", "timeoutSeconds", "knownIssues", "validators"));
+		checkKeys(harness, "harness", Set.of("count", "seed", "output", "javaHome", "compiler", "ecjJar", "ecjArgs", "vineflowerJar", "vineflowerArgs", "fuel", "runSeconds", "timeoutSeconds", "knownIssues", "validators"));
 		List<String> vineflowerArgs = HarnessConfig.DEFAULT_VINEFLOWER_ARGS;
 		if (harness.has("vineflowerArgs")) {
 			vineflowerArgs = new ArrayList<>();
@@ -136,6 +136,9 @@ public final class ConfigLoader {
 			harness.has("seed") ? OptionalLong.of(harness.get("seed").asLong()) : OptionalLong.empty(),
 			harness.has("output") ? baseDir.resolve(harness.get("output").asText()) : HarnessConfig.DEFAULT_OUTPUT,
 			harness.has("javaHome") ? baseDir.resolve(harness.get("javaHome").asText()) : HarnessConfig.runningJavaHome(),
+			harness.has("compiler") ? compiler(harness.get("compiler").asText()) : HarnessConfig.DEFAULT_COMPILER,
+			harness.has("ecjJar") ? Optional.of(baseDir.resolve(harness.get("ecjJar").asText())) : Optional.empty(),
+			harness.has("ecjArgs") ? texts(harness.get("ecjArgs")) : List.of(),
 			harness.has("vineflowerJar") ? Optional.of(baseDir.resolve(harness.get("vineflowerJar").asText())) : Optional.empty(),
 			vineflowerArgs,
 			harness.path("fuel").asLong(HarnessConfig.DEFAULT_FUEL),
@@ -143,6 +146,14 @@ public final class ConfigLoader {
 			harness.path("timeoutSeconds").asLong(HarnessConfig.DEFAULT_TIMEOUT_SECONDS),
 			harness.has("knownIssues") ? Optional.of(baseDir.resolve(harness.get("knownIssues").asText())) : Optional.empty(),
 			harness.has("validators") ? texts(harness.get("validators")) : HarnessConfig.DEFAULT_VALIDATORS);
+	}
+
+	public static HarnessConfig.Compiler compiler(String name) {
+		return switch (name) {
+			case "javac" -> HarnessConfig.Compiler.JAVAC;
+			case "ecj" -> HarnessConfig.Compiler.ECJ;
+			default -> throw new IllegalArgumentException("Unknown harness.compiler " + name + ", expected javac or ecj");
+		};
 	}
 
 	private static List<String> texts(JsonNode array) {

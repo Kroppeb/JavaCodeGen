@@ -10,6 +10,9 @@ import java.util.OptionalLong;
  * @param seed           global seed; a random one is picked and printed when absent
  * @param output         directory that receives fuzzed/compiled/decompiled/recompiled
  * @param javaHome       JDK whose javac compiles the generated and the decompiled classes; needs {@code --release}, so 9+
+ * @param compiler       compiler of the generated classes; the decompiled ones are always compiled by javac
+ * @param ecjJar         ecj jar or classes directory to use instead of the bundled ecj, e.g. a nightly build with fixes
+ * @param ecjArgs        extra arguments for ecj, when it is the compiler
  * @param vineflowerJar  decompiler to test; without it the run stops after compiling
  * @param vineflowerArgs extra arguments passed to Vineflower before the input and output paths
  * @param fuel           back-edges and method entries the original class may use before it counts as non-terminating
@@ -23,6 +26,9 @@ public record HarnessConfig(
 	OptionalLong seed,
 	Path output,
 	Path javaHome,
+	Compiler compiler,
+	Optional<Path> ecjJar,
+	List<String> ecjArgs,
 	Optional<Path> vineflowerJar,
 	List<String> vineflowerArgs,
 	long fuel,
@@ -38,9 +44,17 @@ public record HarnessConfig(
 	public static final long DEFAULT_RUN_SECONDS = 5;
 	public static final long DEFAULT_TIMEOUT_SECONDS = 1800;
 
+	public static final Compiler DEFAULT_COMPILER = Compiler.JAVAC;
+
+	public enum Compiler {
+		JAVAC,
+		ECJ,
+	}
+
 	public static final List<String> DEFAULT_VALIDATORS = List.of("stackVar", "intTrue", "label");
 
 	public HarnessConfig {
+		ecjArgs = List.copyOf(ecjArgs);
 		vineflowerArgs = List.copyOf(vineflowerArgs);
 		validators = List.copyOf(validators);
 	}
@@ -51,7 +65,7 @@ public record HarnessConfig(
 
 	public static HarnessConfig defaults() {
 		return new HarnessConfig(
-			DEFAULT_COUNT, OptionalLong.empty(), DEFAULT_OUTPUT, runningJavaHome(), Optional.empty(),
+			DEFAULT_COUNT, OptionalLong.empty(), DEFAULT_OUTPUT, runningJavaHome(), DEFAULT_COMPILER, Optional.empty(), List.of(), Optional.empty(),
 			DEFAULT_VINEFLOWER_ARGS, DEFAULT_FUEL, DEFAULT_RUN_SECONDS, DEFAULT_TIMEOUT_SECONDS, Optional.empty(), DEFAULT_VALIDATORS);
 	}
 }

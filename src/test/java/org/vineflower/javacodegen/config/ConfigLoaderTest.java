@@ -61,6 +61,7 @@ class ConfigLoaderTest {
 
 			[harness]
 			vineflowerJar = "vf.jar"
+			ecjJar = "ecj.jar"
 			""", Path.of("/base"));
 
 		GeneratorConfig generator = config.generator();
@@ -75,6 +76,7 @@ class ConfigLoaderTest {
 		assertTrue(generator.swarm().enabled());
 		assertEquals(java.util.Set.of(Feature.RETURN), generator.swarm().keep());
 		assertEquals(Optional.of(Path.of("/base/vf.jar")), config.harness().vineflowerJar());
+		assertEquals(Optional.of(Path.of("/base/ecj.jar")), config.harness().ecjJar());
 	}
 
 	@Test

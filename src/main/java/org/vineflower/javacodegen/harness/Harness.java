@@ -18,6 +18,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Generates classes, compiles them, decompiles them with Vineflower, recompiles the result and
@@ -38,20 +40,27 @@ public final class Harness {
 	private final List<KnownIssue> knownIssues;
 	private final Path fuzzed;
 	private final Path compiled;
+	/**
+	 * The originals compiled by javac, to compare with ecj's when ecj is the compiler.
+	 */
+	private final Path compiledByJavac;
 	private final Path decompiled;
 	private final Path recompiled;
 	private final Path failures;
+	private final Ecj ecj;
 
 	public Harness(GeneratorConfig generator, HarnessConfig harness) {
-		this.knownIssues = harness.knownIssues().map(KnownIssue::loadAll).orElse(List.of());
+		this.knownIssues = harness.knownIssues().map(dir -> KnownIssue.loadAll(dir, harness.compiler())).orElse(List.of());
 		this.generator = KnownIssue.disableAll(generator, this.knownIssues);
 		this.harness = harness;
 		Path output = harness.output();
 		this.fuzzed = output.resolve("fuzzed");
 		this.compiled = output.resolve("compiled");
+		this.compiledByJavac = output.resolve("compiled-javac");
 		this.decompiled = output.resolve("decompiled");
 		this.recompiled = output.resolve("recompiled");
 		this.failures = output.resolve("failures");
+		this.ecj = new Ecj(harness.ecjJar());
 	}
 
 	public static void main(String[] args) {
@@ -92,18 +101,25 @@ public final class Harness {
 
 		// compile; failures are generator bugs
 		Javac javac = new Javac(this.harness.javaHome(), this.generator.javaVersion(), this.harness.output());
-		Map<Path, Javac.Failure> compileErrors = javac.compile(sources, this.compiled);
+		boolean ecj = this.harness.compiler() == HarnessConfig.Compiler.ECJ;
+		Map<Path, Javac.Failure> compileErrors = ecj
+			? this.ecj.compile(sources, this.generator.javaVersion(), this.harness.ecjArgs(), this.compiled)
+			: javac.compile(sources, this.compiled);
+		Report.Category crash = ecj ? Report.Category.ECJ_CRASH : Report.Category.JAVAC_CRASH;
 		compileErrors.forEach((path, failure) -> this.recordFailure(report,
-			failure.crashed() ? Report.Category.JAVAC_CRASH : Report.Category.GENERATOR_COMPILE_ERROR, className(path), failure.output()));
+			failure.crashed() ? crash : Report.Category.GENERATOR_COMPILE_ERROR, className(path), failure.output()));
 		List<String> names = new ArrayList<>(sources.stream().filter(p -> !compileErrors.containsKey(p.toAbsolutePath())).map(Harness::className).toList());
+		if (ecj) {
+			this.compareCompilers(report, javac, sources, names);
+		}
 
 		if (this.harness.vineflowerJar().isEmpty()) {
 			report.notes.add("No vineflowerJar configured, stopped after compiling.");
 			return report;
 		}
 
-		// decompile
-		List<String> command = new ArrayList<>(List.of(javaExecutable(), "-jar", this.harness.vineflowerJar().get().toString()));
+		// decompile; a frequent exception would otherwise lose its message and stack trace, and so its signature
+		List<String> command = new ArrayList<>(List.of(javaExecutable(), "-XX:-OmitStackTraceInFastThrow", "-jar", this.harness.vineflowerJar().get().toString()));
 		command.addAll(this.harness.vineflowerArgs());
 		command.add(this.compiled.toAbsolutePath().toString());
 		command.add(this.decompiled.toAbsolutePath().toString());
@@ -175,36 +191,45 @@ public final class Harness {
 		return String.join("\n", findings);
 	}
 
-	private void runAndCompare(Report report, List<String> names) {
-		String agentJar = System.getProperty(AGENT_JAR_PROPERTY);
-		if (agentJar == null) {
-			report.notes.add("System property " + AGENT_JAR_PROPERTY + " isn't set, so nothing was run. Use ./gradlew run.");
+	/**
+	 * Runs the originals compiled by javac against those compiled by ecj: they should behave the same.
+	 *
+	 * @param names the classes ecj compiled
+	 */
+	private void compareCompilers(Report report, Javac javac, List<Path> sources, List<String> names) {
+		Map<Path, Javac.Failure> javacErrors = javac.compile(sources, this.compiledByJavac);
+		// the generated code should compile, and javac decides what is valid
+		javacErrors.forEach((path, failure) -> this.recordFailure(report,
+			failure.crashed() ? Report.Category.JAVAC_CRASH : Report.Category.GENERATOR_COMPILE_ERROR, className(path), failure.output()));
+		Set<String> rejected = javacErrors.keySet().stream().map(Harness::className).collect(Collectors.toSet());
+		List<String> both = names.stream().filter(name -> !rejected.contains(name)).toList();
+
+		Map<String, Runner.Result> results = this.runAll(report, this.compiledByJavac, this.compiled, both, "runner-compilers.log");
+		if (results == null) {
 			return;
 		}
-		if (names.isEmpty()) {
-			return;
-		}
-		Map<String, Runner.Result> results = new HashMap<>();
-		List<String> remaining = names;
-		StringBuilder log = new StringBuilder();
-		while (!remaining.isEmpty()) {
-			Runner.Launch launch = Runner.launch(
-				Path.of(agentJar), CLASS_PREFIX, this.compiled, this.recompiled, this.harness.fuel(), this.harness.runSeconds(),
-				this.harness.output().resolve("run-results.tsv"), remaining, this.harness.timeoutSeconds());
-			ProcessOutput run = launch.process();
-			log.append(run.output());
-			results.putAll(launch.completed());
-			remaining = remaining.stream().filter(name -> !results.containsKey(name)).toList();
-			if (!remaining.isEmpty()) {
-				// results come in order, so the first one missing is the one the runner died on
-				String culprit = remaining.get(0);
-				this.recordFailure(report, Report.Category.RUNNER_DIED, culprit,
-					(run.timedOut() ? "timed out" : "runner exited with " + run.exitCode()) + "\n" + run.output());
-				remaining = remaining.subList(1, remaining.size());
+		report.compilersAgree = 0;
+		for (String name : both) {
+			Runner.Result result = results.get(name);
+			if (result == null) {
+				continue;
+			}
+			switch (result.verdict()) {
+				case MATCH -> report.compilersAgree++;
+				case SKIPPED -> {
+				}
+				case MISMATCH, HANG -> this.recordFailure(report, Report.Category.COMPILER_MISMATCH, name, result.detail());
+				case NONDETERMINISTIC -> this.recordFailure(report, Report.Category.GENERATOR_NONDETERMINISTIC, name, result.detail());
+				case ERROR -> this.recordFailure(report, Report.Category.RUN_ERROR, name, "compiled by javac\n" + result.detail());
 			}
 		}
-		write(this.harness.output().resolve("runner.log"), log.toString());
+	}
 
+	private void runAndCompare(Report report, List<String> names) {
+		Map<String, Runner.Result> results = this.runAll(report, this.compiled, this.recompiled, names, "runner.log");
+		if (results == null) {
+			return;
+		}
 		for (String name : names) {
 			Runner.Result result = results.get(name);
 			if (result == null) {
@@ -219,6 +244,40 @@ public final class Harness {
 				case ERROR -> this.recordFailure(report, Report.Category.RUN_ERROR, name, result.detail());
 			}
 		}
+	}
+
+	/**
+	 * Runs each class from {@code reference} and from {@code other}; a class the runner dies on is recorded and skipped.
+	 *
+	 * @return the result per class, or null when nothing could be run
+	 */
+	private Map<String, Runner.Result> runAll(Report report, Path reference, Path other, List<String> names, String logName) {
+		String agentJar = System.getProperty(AGENT_JAR_PROPERTY);
+		if (agentJar == null) {
+			report.notes.add("System property " + AGENT_JAR_PROPERTY + " isn't set, so nothing was run. Use ./gradlew run.");
+			return null;
+		}
+		Map<String, Runner.Result> results = new HashMap<>();
+		List<String> remaining = names;
+		StringBuilder log = new StringBuilder();
+		while (!remaining.isEmpty()) {
+			Runner.Launch launch = Runner.launch(
+				Path.of(agentJar), CLASS_PREFIX, reference, other, this.harness.fuel(), this.harness.runSeconds(),
+				this.harness.output().resolve("run-results.tsv"), remaining, this.harness.timeoutSeconds());
+			ProcessOutput run = launch.process();
+			log.append(run.output());
+			results.putAll(launch.completed());
+			remaining = remaining.stream().filter(name -> !results.containsKey(name)).toList();
+			if (!remaining.isEmpty()) {
+				// results come in order, so the first one missing is the one the runner died on
+				String culprit = remaining.get(0);
+				this.recordFailure(report, Report.Category.RUNNER_DIED, culprit,
+					(run.timedOut() ? "timed out" : "runner exited with " + run.exitCode()) + "\n" + run.output());
+				remaining = remaining.subList(1, remaining.size());
+			}
+		}
+		write(this.harness.output().resolve(logName), log.toString());
+		return results;
 	}
 
 	private void recordFailure(Report report, Report.Category category, String name, String detail) {

@@ -19,6 +19,8 @@ public final class Report {
 		GENERATOR_NONDETERMINISTIC("original behaves differently between runs (generator bug)"),
 		RUN_ERROR("original doesn't load or verify (javac or harness bug)"),
 		JAVAC_CRASH("javac crashed (javac bug)"),
+		ECJ_CRASH("ecj crashed on the original (ecj bug)"),
+		COMPILER_MISMATCH("the original behaves differently compiled by javac and by ecj (bug in either)"),
 		// decompiler findings
 		NOT_DECOMPILED("no decompiled source"),
 		GAVE_UP("Vineflower couldn't decompile a method"),
@@ -48,6 +50,10 @@ public final class Report {
 	int rejectedSeeds;
 	int matches;
 	int skipped;
+	/**
+	 * Classes whose javac and ecj builds behaved the same, or -1 when they weren't compared.
+	 */
+	int compilersAgree = -1;
 	final List<Finding> findings = new ArrayList<>();
 	final List<String> notes = new ArrayList<>();
 
@@ -75,6 +81,9 @@ public final class Report {
 		out.append("Generated ").append(this.generated).append(" classes (").append(this.rejectedSeeds).append(" seeds rejected by the config)\n");
 		out.append("Behaved the same after recompiling: ").append(this.matches).append('\n');
 		out.append("Not compared, the original doesn't terminate: ").append(this.skipped).append('\n');
+		if (this.compilersAgree >= 0) {
+			out.append("Behaved the same compiled by javac and by ecj: ").append(this.compilersAgree).append('\n');
+		}
 
 		Map<Category, List<Finding>> byCategory = this.findings.stream()
 			.collect(Collectors.groupingBy(Finding::category, () -> new EnumMap<>(Category.class), Collectors.toList()));

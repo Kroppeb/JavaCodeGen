@@ -19,7 +19,8 @@ global seed it prints, and a single class from the seed in its header.
 | Category | Meaning |
 |---|---|
 | `generator_compile_error`, `generator_nondeterministic` | bug in JavaCodeGen |
-| `javac_crash`, `run_error` | javac crashed, or produced a class that doesn't verify |
+| `javac_crash`, `ecj_crash`, `run_error` | the compiler crashed, or produced a class that doesn't verify |
+| `compiler_mismatch` | with `harness.compiler = "ecj"`: the original behaves differently compiled by javac |
 | `gave_up` | Vineflower couldn't decompile a method |
 | `validator` | decompiled source contains a label or stack variable where it shouldn't, or `int x = true` |
 | `recompile_error` | decompiled source doesn't compile |
@@ -60,6 +61,7 @@ original back.
 
 ```toml
 title = "A ternary with a constant condition is folded into a constant"
+compiler = "ecj"   # only for runs with this compiler; optional
 signatures = ["^recompile: unreachable statement$"]   # regexes for the signatures in the report
 
 [disable.weights]   # or disable.rules, disable.limits; what stops generating it

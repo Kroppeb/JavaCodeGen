@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.vineflower.javacodegen.config.ConfigLoader;
+import org.vineflower.javacodegen.config.HarnessConfig;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -49,7 +50,8 @@ public final class Playground {
 		this.vineflower = new VineflowerLibrary(jar, config.harness().vineflowerArgs());
 		this.defaultArgs = config.harness().vineflowerArgs();
 		this.defaultRelease = config.generator().javaVersion();
-		this.knownIssues = config.harness().knownIssues().map(KnownIssue::loadAll).orElse(List.of());
+		// the page compiles with javac
+		this.knownIssues = config.harness().knownIssues().map(dir -> KnownIssue.loadAll(dir, HarnessConfig.Compiler.JAVAC)).orElse(List.of());
 	}
 
 	public static void main(String[] args) throws IOException {

@@ -24,6 +24,7 @@ subprojects {
 dependencies {
     implementation 'org.jetbrains:annotations:20.1.0'
     implementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-toml:2.18.2'
+    implementation 'org.eclipse.jdt:ecj:3.46.100'
     implementation project(':agent')
     testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
@@ -37,7 +38,9 @@ java {
 
 application {
     mainClass = 'org.vineflower.javacodegen.harness.Harness'
-    applicationDefaultJvmArgs = ['-ea']
+    // without it, an exception the compilers throw often loses its message and stack trace after a while,
+    // which changes its signature
+    applicationDefaultJvmArgs = ['-ea', '-XX:-OmitStackTraceInFastThrow']
 }
 
 def agentJar = project(':agent').tasks.named('jar')
@@ -63,7 +66,7 @@ tasks.register('reduce', JavaExec) {
     dependsOn agentJar
     systemProperty 'jcg.agentJar', agentJar.get().archiveFile.get().asFile.absolutePath
     workingDir = rootDir
-    jvmArgs '-ea'
+    jvmArgs '-ea', '-XX:-OmitStackTraceInFastThrow'
 }
 
 tasks.register('playground', JavaExec) {
@@ -71,5 +74,5 @@ tasks.register('playground', JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'org.vineflower.javacodegen.harness.Playground'
     workingDir = rootDir
-    jvmArgs '-ea'
+    jvmArgs '-ea', '-XX:-OmitStackTraceInFastThrow'
 }
