@@ -2,25 +2,27 @@ package org.vineflower.javacodegen.harness;
 
 import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.BinaryTree;
-import com.sun.source.tree.ConditionalExpressionTree;
-import com.sun.source.tree.IdentifierTree;
-import com.sun.source.tree.ParenthesizedTree;
-import com.sun.source.tree.TypeCastTree;
 import com.sun.source.tree.BlockTree;
 import com.sun.source.tree.CaseTree;
 import com.sun.source.tree.CatchTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompoundAssignmentTree;
+import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.EnhancedForLoopTree;
 import com.sun.source.tree.ExpressionStatementTree;
+import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.ForLoopTree;
+import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.IfTree;
 import com.sun.source.tree.LabeledStatementTree;
 import com.sun.source.tree.MethodTree;
+import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.StatementTree;
+import com.sun.source.tree.SwitchExpressionTree;
 import com.sun.source.tree.SynchronizedTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.TryTree;
+import com.sun.source.tree.TypeCastTree;
 import com.sun.source.tree.UnaryTree;
 import com.sun.source.tree.UnionTypeTree;
 import com.sun.source.tree.VariableTree;
@@ -266,6 +268,13 @@ final class Reducer {
 					case BinaryTree binary -> {
 						this.replace(tree, this.text(binary.getLeftOperand()));
 						this.replace(tree, this.text(binary.getRightOperand()));
+					}
+					case SwitchExpressionTree switchTree -> {
+						for (CaseTree caseTree : switchTree.getCases()) {
+							if (caseTree.getBody() instanceof ExpressionTree arm) {
+								this.replace(tree, this.text(arm));
+							}
+						}
 					}
 					case UnaryTree unary when !isIncrement(unary) -> this.replace(tree, this.text(unary.getExpression()));
 					case ParenthesizedTree parenthesized -> this.replace(tree, this.text(parenthesized.getExpression()));
