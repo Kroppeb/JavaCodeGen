@@ -59,9 +59,8 @@
 # "try.finally" = 2
 # "catch.multi" = 0.3
 # "catch.extra" = 0.5
-# catch (Throwable t) as the last clause, rather than Exception or RuntimeException. Off by default, as
-# turning it on changes what every seed generates.
-# "catch.throwable" = 0
+# catch (Throwable t) as the last clause, rather than Exception or RuntimeException.
+# "catch.throwable" = 0.3
 # A switch statement without any case, when one comes up.
 # "switch.empty" = 1
 # In a pattern switch, case null after a case with a type pattern.
