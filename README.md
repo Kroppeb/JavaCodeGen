@@ -50,7 +50,8 @@ original back.
 - `[limits]` cap a count per construct: `"finally.jumpOut" = 1` allows at most one
   break/continue/return/throw per `finally` block.
 - `generator.java` sets the language level: newer features aren't generated, and javac compiles with
-  `--release`.
+  `--release`. Above 21, the harness has to run on a JVM at least that new:
+  `./gradlew run -PrunJavaHome=<java home> --args=...`.
 - `[swarm]` turns a random subset of features off for every class, which makes rare combinations
   more common.
 

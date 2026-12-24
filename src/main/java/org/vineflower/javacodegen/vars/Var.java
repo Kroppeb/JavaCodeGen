@@ -15,6 +15,11 @@ public final class Var {
 	private boolean modified;
 	private boolean captured;
 
+	/**
+	 * The name of an unnamed variable, which isn't added to the scope as it can't be read.
+	 */
+	public static final String UNNAMED = "_";
+
 	public Var(String name, Type type, FinalType finalType) {
 		this.name = name;
 		this.type = type;

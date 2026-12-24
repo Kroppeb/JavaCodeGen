@@ -84,6 +84,13 @@ public enum Feature {
 	// a value cast to Object as operand, rather than an Object variable
 	INSTANCEOF_CAST("instanceof.cast", Group.MAYBE, 1),
 	SWITCH_EXPRESSION_BLOCK("switchExpr.block", Group.MAYBE, 0.7, 14),
+	// a catch parameter, for-each variable, lambda parameter or pattern binding named _, which can't be read
+	UNNAMED("unnamed", Group.MAYBE, 0.3, 22),
+	// several patterns in one case label, case Integer _, Long _; they have to be unnamed
+	SWITCH_MULTI_PATTERN("switch.multiPattern", Group.MAYBE, 0.5, 22),
+	// a guard on a pattern case, case Integer x when x > 3; off by default, as it is Java 21 and would
+	// change what every existing seed generates
+	SWITCH_GUARD("switch.guard", Group.MAYBE, 0, 21),
 	;
 
 	public static final String JUMP_OUT = "jumpOut";

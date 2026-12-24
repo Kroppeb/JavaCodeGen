@@ -414,20 +414,24 @@ public class Creator {
 			Var var;
 			VarsEntry entry = new VarsEntry(vars);
 			boolean multi = catchCount > 1 && this.selector.maybe(Feature.CATCH_MULTI);
+			boolean unnamed = this.selector.maybe(Feature.UNNAMED);
+			String name = unnamed ? Var.UNNAMED : entry.nextName();
 			if (catchCount == 1) {
 				types = List.of(this.random.nextInt(3) == 0 ? BasicType.RUNTIME_EXCEPTION : BasicType.EXCEPTION);
-				var = new Var(entry.nextName(), types.get(0), FinalType.NOT_FINAL);
+				var = new Var(name, types.get(0), FinalType.NOT_FINAL);
 			} else if (multi) {
 				int alternatives = Math.min(unrelated.size(), 2 + this.random.nextInt(2));
 				types = new ArrayList<>(unrelated.subList(0, alternatives));
 				unrelated.subList(0, alternatives).clear();
 				// a multi-catch parameter is implicitly final
-				var = new Var(entry.nextName(), BasicType.RUNTIME_EXCEPTION, FinalType.IMPLICIT_FINAL);
+				var = new Var(name, BasicType.RUNTIME_EXCEPTION, FinalType.IMPLICIT_FINAL);
 			} else {
 				types = List.of(unrelated.remove(0));
-				var = new Var(entry.nextName(), types.get(0), FinalType.NOT_FINAL);
+				var = new Var(name, types.get(0), FinalType.NOT_FINAL);
 			}
-			entry.create(var, true);
+			if (!unnamed) {
+				entry.create(var, true);
+			}
 			entry.freeze();
 			long cache = context.partial(this.random, catchCount);
 			Scope catchScope;

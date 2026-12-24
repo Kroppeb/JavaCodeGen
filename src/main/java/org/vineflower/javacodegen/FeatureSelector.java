@@ -101,6 +101,10 @@ public final class FeatureSelector {
 		if (weight == 0) {
 			return 0;
 		}
+		// javac takes the arrow of a lambda in a guard for the end of the case label, even in parentheses
+		if (feature == Feature.LAMBDA && this.stack.stream().anyMatch(state -> state.frame() == Frame.GUARD)) {
+			return 0;
+		}
 		List<Set<String>> frames = this.frames();
 		for (Rule rule : this.config.rules()) {
 			if (rule.matches(feature, frames)) {

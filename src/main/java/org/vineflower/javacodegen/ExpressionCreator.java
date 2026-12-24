@@ -376,8 +376,11 @@ public class ExpressionCreator {
 
 		if (this.selector.maybe(Feature.INSTANCEOF_PATTERN)) {
 			VarsEntry inner = new VarsEntry(vars);
-			Var binding = new Var(inner.nextName(), checked, FinalType.NOT_FINAL);
-			inner.create(binding, true);
+			boolean unnamed = this.selector.maybe(Feature.UNNAMED);
+			Var binding = new Var(unnamed ? Var.UNNAMED : inner.nextName(), checked, FinalType.NOT_FINAL);
+			if (!unnamed) {
+				inner.create(binding, true);
+			}
 			inner.freeze();
 			return new BooleanBinaryOperatorExpression(
 				new InstanceofExpression(operand, checked, binding),
@@ -487,8 +490,11 @@ public class ExpressionCreator {
 		}
 		List<Var> parameters = new ArrayList<>();
 		for (PrimitiveTypes parameterType : type.parameters()) {
-			Var parameter = new Var(body.nextName(), parameterType, FinalType.NOT_FINAL);
-			body.create(parameter, true);
+			boolean unnamed = this.selector.maybe(Feature.UNNAMED);
+			Var parameter = new Var(unnamed ? Var.UNNAMED : body.nextName(), parameterType, FinalType.NOT_FINAL);
+			if (!unnamed) {
+				body.create(parameter, true);
+			}
 			parameters.add(parameter);
 		}
 		body.freeze();

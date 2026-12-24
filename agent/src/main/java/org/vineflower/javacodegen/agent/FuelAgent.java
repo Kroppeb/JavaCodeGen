@@ -35,7 +35,19 @@ public final class FuelAgent {
 		instrumentation.addTransformer(new ClassFileTransformer() {
 			@Override
 			public byte[] transform(ClassLoader loader, String className, Class<?> redefined, ProtectionDomain domain, byte[] bytes) {
-				return className != null && className.startsWith(internalPrefix) ? instrument(bytes) : null;
+				if (className == null || !className.startsWith(internalPrefix)) {
+					return null;
+				}
+				try {
+					return instrument(bytes);
+				} catch (RuntimeException e) {
+					// the JVM ignores a failing transformer, and an uninstrumented class can loop forever,
+					// e.g. when ASM doesn't know the class file version yet
+					System.err.println("Can't instrument " + className + ":");
+					e.printStackTrace();
+					Runtime.getRuntime().halt(70);
+					return null;
+				}
 			}
 		});
 	}

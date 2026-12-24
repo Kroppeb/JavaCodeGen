@@ -3,6 +3,7 @@ package org.vineflower.javacodegen.creating;
 import org.vineflower.javacodegen.ExpressionCreator;
 import org.vineflower.javacodegen.FeatureSelector;
 import org.vineflower.javacodegen.config.Feature;
+import org.vineflower.javacodegen.config.Frame;
 import org.vineflower.javacodegen.expression.Expression;
 import org.vineflower.javacodegen.expression.CaseLabels;
 import org.vineflower.javacodegen.expression.LiteralExpression;
@@ -36,6 +37,9 @@ public class PatternSwitchContext implements SwitchContext {
 
 	private final List<Type> usedTypes = new ArrayList<>();
 	private final FeatureSelector selector;
+	// every branch needs a type of its own, so only the types beyond those can go to extra patterns
+	private int branches;
+	private int extraPatterns;
 
 	public PatternSwitchContext(FeatureSelector selector) {
 		this.selector = selector;
@@ -60,7 +64,8 @@ public class PatternSwitchContext implements SwitchContext {
 
 	@Override
 	public int modifyBranchAmt(int rawIn) {
-		return Math.min(rawIn, POSSIBLE.size());
+		this.branches = Math.min(rawIn, POSSIBLE.size());
+		return this.branches;
 	}
 
 	@Override
@@ -90,10 +95,42 @@ public class PatternSwitchContext implements SwitchContext {
 			return new LiteralExpression(BasicType.OBJECT, null);
 		}
 
-		Var var = new Var(localInVars.nextName(), type, FinalType.NOT_FINAL);
-		localInVars.create(var, true);
+		int spare = POSSIBLE.size() - this.branches - this.extraPatterns;
+		List<Type> free = POSSIBLE.stream().filter(t -> t != Type.NULL && !this.usedTypes.contains(t)).toList();
+		if (spare > 0 && !free.isEmpty() && this.selector.canChoose(Feature.UNNAMED) && this.selector.maybe(Feature.SWITCH_MULTI_PATTERN)) {
+			List<CaseLabels.TypePattern> patterns = new ArrayList<>();
+			patterns.add(new CaseLabels.TypePattern(new Var(Var.UNNAMED, type, FinalType.NOT_FINAL), null));
+			int extra = Math.min(1 + expressionCreator.getRandom().nextInt(2), Math.min(spare, free.size()));
+			List<Type> pool = new ArrayList<>(free);
+			for (int i = 0; i < extra; i++) {
+				Type other = pool.remove(expressionCreator.getRandom().nextInt(pool.size()));
+				this.usedTypes.add(other);
+				patterns.add(new CaseLabels.TypePattern(new Var(Var.UNNAMED, other, FinalType.NOT_FINAL), null));
+			}
+			this.extraPatterns += extra;
+			return new CaseLabels.Patterns(patterns);
+		}
 
-		return new CaseLabels.TypePattern(var);
+		boolean unnamed = this.selector.maybe(Feature.UNNAMED);
+		boolean guarded = !unnamed && this.selector.maybe(Feature.SWITCH_GUARD);
+		// a guard can only read locals that are effectively final, its binding too
+		Var var = new Var(unnamed ? Var.UNNAMED : localInVars.nextName(), type, guarded ? FinalType.IMPLICIT_FINAL : FinalType.NOT_FINAL);
+		if (!unnamed) {
+			localInVars.create(var, true);
+		}
+
+		Expression guard = null;
+		if (guarded) {
+			// whether the other locals will stay effectively final isn't known yet, so the guard only reads its binding
+			VarsEntry onlyBinding = new VarsEntry();
+			onlyBinding.create(var, true);
+			onlyBinding.freeze();
+			// a guard that is the constant false doesn't compile
+			try (var ignored = this.selector.enter(Frame.GUARD)) {
+				guard = expressionCreator.buildLoopCondition(onlyBinding);
+			}
+		}
+		return new CaseLabels.TypePattern(var, guard);
 	}
 
 	@Override

@@ -27,6 +27,8 @@ public enum Frame {
 	SWITCH_EXPRESSION("switchExpr"),
 	// the initializer of a local variable
 	VAR_DEF("varDef"),
+	// the condition after when in a pattern switch case
+	GUARD("guard"),
 
 	;
 

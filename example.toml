@@ -79,6 +79,13 @@
 # A read of a block's own locals at its end, `Objects.hash(a, b)`, so javac gives each a
 # LocalVariableTable entry even when it's declared by the block's last statement.
 # "readLocals" = 0
+# A catch parameter, for-each variable, lambda parameter or pattern binding named _, which can't be read.
+# "unnamed" = 0.3  # Java 22+
+# A pattern switch case with several unnamed patterns, `case Integer _, Long _`.
+# "switch.multiPattern" = 0.5  # Java 22+
+# A guard on a pattern switch case, `case Integer x when x > 3`. Off by default, as turning it on
+# changes what every seed generates.
+# "switch.guard" = 0  # Java 21+
 
 # Multiply the weight of a feature in a context. ">" separates nested constructs, not necessarily
 # directly nested: "finally > switch > throw" is a throw anywhere in a switch anywhere in a finally.
@@ -87,10 +94,11 @@
 #
 # A construct is a frame: label, if, else, while, for, foreach, switch (the case bodies),
 # fallthrough (a case that falls into the next), tryBlock, catch, finally, sync, lambda, switchExpr,
-# varDef (a local's initializer, also of a for). Some chosen features are constructs too, with their options:
+# varDef (a local's initializer, also of a for), guard (the condition after when). Some chosen features
+# are constructs too, with their options:
 # - try, with try.finally, try.resource, catch.multi, catch.extra
 # - the switch kinds: switch.string, switch.int, switch.enum, switch.pattern, with switch.empty,
-#   switch.nullAfterPattern and switch.defaultOnly
+#   switch.nullAfterPattern, switch.defaultOnly, switch.multiPattern and switch.guard
 # - every expression feature (binary, concat, ternary, cast, instanceof, assign, compoundAssign,
 #   increment, print, lambda, switchExpr, ...) for its operands, with its options like
 #   cast.widening, cast.object, ternary.constant, instanceof.cast and instanceof.pattern; inlineIncrement is an

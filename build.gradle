@@ -45,6 +45,16 @@ application {
 
 def agentJar = project(':agent').tasks.named('jar')
 
+// The JVM of the harness, which also runs the generated classes, so it can't be older than
+// generator.java: -PrunJavaHome=<java home>. A path rather than a toolchain version, as this Gradle
+// doesn't know Java versions above 25.
+def runJavaHome = providers.gradleProperty('runJavaHome')
+tasks.withType(JavaExec).configureEach {
+    if (runJavaHome.isPresent()) {
+        executable = file(runJavaHome.get()).toPath().resolve('bin/java').toString()
+    }
+}
+
 tasks.named('run') {
     dependsOn agentJar
     systemProperty 'jcg.agentJar', agentJar.get().archiveFile.get().asFile.absolutePath

@@ -3,6 +3,7 @@ package org.vineflower.javacodegen.creating;
 import org.vineflower.javacodegen.config.Frame;
 import org.vineflower.javacodegen.Context;
 import org.vineflower.javacodegen.Creator;
+import org.vineflower.javacodegen.config.Feature;
 import org.vineflower.javacodegen.expression.ArrayCreationExpression;
 import org.vineflower.javacodegen.expression.Expression;
 import org.vineflower.javacodegen.expression.LiteralExpression;
@@ -47,8 +48,11 @@ public final class ForEachCreator {
 			base = ((ArrayType) var.type()).componentType();
 		}
 
-		final Var var = new Var(vars.nextName(), base, FinalType.NOT_FINAL);
-		vars.create(var, true);
+		boolean unnamed = context.selector.maybe(Feature.UNNAMED);
+		final Var var = new Var(unnamed ? Var.UNNAMED : vars.nextName(), base, FinalType.NOT_FINAL);
+		if (!unnamed) {
+			vars.create(var, true);
+		}
 		vars.freeze();
 
 		var body = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, vars, Frame.FOREACH);
