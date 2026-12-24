@@ -29,6 +29,8 @@ global seed it prints, and a single class from the seed in its header.
 | `mismatch` | the recompiled class prints, throws or calls something else than the original |
 | `hang` | the recompiled class doesn't terminate where the original did |
 
+To fuzz ecj, the Eclipse compiler, instead of Vineflower, see [docs/ecj.md](docs/ecj.md).
+
 ## Playground
 
 ```sh
