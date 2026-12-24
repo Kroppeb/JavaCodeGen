@@ -16,3 +16,14 @@ jar {
     exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA', 'module-info.class', 'META-INF/versions/**'
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
+
+// a jar has one Premain-Class
+tasks.register('hashAgentJar', Jar) {
+    archiveBaseName = 'hash-agent'
+    manifest {
+        attributes('Premain-Class': 'org.vineflower.javacodegen.agent.HashAgent')
+    }
+    from(sourceSets.main.output) {
+        include '**/HashAgent.class'
+    }
+}

@@ -43,7 +43,10 @@ application {
     applicationDefaultJvmArgs = ['-ea', '-XX:-OmitStackTraceInFastThrow']
 }
 
+// hashAgentJar is registered by its build script
+evaluationDependsOn(':agent')
 def agentJar = project(':agent').tasks.named('jar')
+def hashAgentJar = project(':agent').tasks.named('hashAgentJar')
 
 // The JVM of the harness, which also runs the generated classes, so it can't be older than
 // generator.java: -PrunJavaHome=<java home>. A path rather than a toolchain version, as this Gradle
@@ -56,8 +59,9 @@ tasks.withType(JavaExec).configureEach {
 }
 
 tasks.named('run') {
-    dependsOn agentJar
+    dependsOn agentJar, hashAgentJar
     systemProperty 'jcg.agentJar', agentJar.get().archiveFile.get().asFile.absolutePath
+    systemProperty 'jcg.hashAgentJar', hashAgentJar.get().archiveFile.get().asFile.absolutePath
     workingDir = rootDir
 }
 

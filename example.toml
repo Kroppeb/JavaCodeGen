@@ -147,7 +147,7 @@
 # decompileSeconds = 60
 # How often to decompile everything, to find classes whose output varies between runs. Two runs miss a
 # difference that shows up half the time in half the cases, 6 runs in 3%. Only the first output is
-# validated, recompiled and run.
+# validated, recompiled and run. The repeats have other identity hash codes than the first run.
 # decompileRuns = 1
 # Loop iterations and method entries the original class may use before it counts as not terminating.
 # fuel = 100000

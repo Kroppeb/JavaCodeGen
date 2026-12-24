@@ -34,6 +34,11 @@ public final class Harness {
 	 * Path of the fuel agent jar; the Gradle run task sets it.
 	 */
 	public static final String AGENT_JAR_PROPERTY = "jcg.agentJar";
+	/**
+	 * Path of the jar that changes identity hash codes; the Gradle run task sets it.
+	 */
+	private static final String HASH_AGENT_JAR_PROPERTY = "jcg.hashAgentJar";
+	private static final int MAX_SKIPPED_HASHES = 200_000;
 	static final String GAVE_UP_MARKER = "$VF: Couldn't be decompiled";
 
 	private final GeneratorConfig generator;
@@ -119,15 +124,12 @@ public final class Harness {
 			return report;
 		}
 
-		// decompile; a frequent exception would otherwise lose its message and stack trace, and so its signature
-		List<String> command = new ArrayList<>(List.of(javaExecutable(), "-XX:-OmitStackTraceInFastThrow", "-jar", this.harness.vineflowerJar().get().toString()));
-		command.addAll(this.harness.vineflowerArgs());
-		Decompiler decompiler = new Decompiler(command, this.harness.decompileSeconds(), this.harness.output().resolve("vineflower-input"));
-		Decompiler.Result vineflower = decompiler.decompile(this.compiled, names, this.decompiled);
+		// decompile
+		Decompiler.Result vineflower = this.decompiler(List.of()).decompile(this.compiled, names, this.decompiled);
 		StringBuilder log = new StringBuilder(vineflower.log());
 		Set<String> notes = new LinkedHashSet<>(vineflower.notes());
 		vineflower.hung().forEach((name, output) -> this.recordFailure(report, Report.Category.DECOMPILE_HANG, name, output));
-		this.decompileAgain(report, decompiler, names.stream().filter(name -> !vineflower.hung().containsKey(name)).toList(), log, notes);
+		this.decompileAgain(report, names.stream().filter(name -> !vineflower.hung().containsKey(name)).toList(), log, notes);
 		write(this.harness.output().resolve("vineflower.log"), log.toString());
 		report.notes.addAll(notes);
 
@@ -163,28 +165,47 @@ public final class Harness {
 		return report;
 	}
 
+	private Decompiler decompiler(List<String> jvmArgs) {
+		// a frequent exception would otherwise lose its message and stack trace, and so its signature
+		List<String> command = new ArrayList<>(List.of(javaExecutable(), "-XX:-OmitStackTraceInFastThrow"));
+		command.addAll(jvmArgs);
+		command.addAll(List.of("-jar", this.harness.vineflowerJar().orElseThrow().toString()));
+		command.addAll(this.harness.vineflowerArgs());
+		return new Decompiler(command, this.harness.decompileSeconds(), this.harness.output().resolve("vineflower-input"));
+	}
+
 	/**
 	 * Repeats the decompilation, and records each class the first time its output isn't that of the first run.
+	 * Each repeat has other identity hash codes, which the order of a hash set or map can depend on: by
+	 * default a thread gets the same ones in every run, so a small batch may not vary on few processors.
 	 */
-	private void decompileAgain(Report report, Decompiler decompiler, List<String> names, StringBuilder log, Set<String> notes) {
+	private void decompileAgain(Report report, List<String> names, StringBuilder log, Set<String> notes) {
 		Path again = this.harness.output().resolve("decompiled-again");
 		List<String> remaining = names;
+		Random skips = new Random(report.globalSeed);
+		String hashAgentJar = System.getProperty(HASH_AGENT_JAR_PROPERTY);
+		if (hashAgentJar == null && this.harness.decompileRuns() > 1) {
+			notes.add("System property " + HASH_AGENT_JAR_PROPERTY + " isn't set, so all decompile runs had the default identity hash codes. Use ./gradlew run.");
+		}
 		for (int run = 1; run < this.harness.decompileRuns(); run++) {
+			List<String> jvmArgs = hashAgentJar == null ? List.of() : List.of("-XX:+UnlockExperimentalVMOptions", "-XX:hashCode=0",
+				"-javaagent:" + hashAgentJar + "=" + skips.nextInt(MAX_SKIPPED_HASHES));
+			String description = "run " + (run + 1) + (jvmArgs.isEmpty() ? "" : " (" + String.join(" ", jvmArgs) + ")");
 			Files2.recreateDirectory(again);
-			Decompiler.Result result = decompiler.decompile(this.compiled, remaining, again);
+			Decompiler.Result result = this.decompiler(jvmArgs).decompile(this.compiled, remaining, again);
 			log.append(result.log());
 			notes.addAll(result.notes());
 			List<String> same = new ArrayList<>();
 			for (String name : remaining) {
 				if (result.hung().containsKey(name)) {
-					this.recordFailure(report, Report.Category.DECOMPILE_HANG, name, "in run " + (run + 1) + ", but not in the first\n" + result.hung().get(name));
+					this.recordFailure(report, Report.Category.DECOMPILE_HANG, name, "in " + description + ", but not in the first\n" + result.hung().get(name));
 					continue;
 				}
 				String difference = OutputDifference.describe(readIfExists(this.decompiled.resolve(name + ".java")), readIfExists(again.resolve(name + ".java")));
 				if (difference.isEmpty()) {
 					same.add(name);
 				} else {
-					this.recordFailure(report, Report.Category.DECOMPILE_NONDETERMINISTIC, name, difference);
+					this.recordFailure(report, Report.Category.DECOMPILE_NONDETERMINISTIC, name, difference + "\nfirst seen in " + description + "\n");
 				}
 			}
 			remaining = same;
