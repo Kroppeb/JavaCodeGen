@@ -5,7 +5,12 @@ import org.vineflower.javacodegen.vars.VarsEntry;
 
 import java.util.List;
 
+/**
+ * @param doWhile   whether the condition comes after the body
+ * @param condition null for {@code true}
+ */
 public record WhileStatement(
+	boolean doWhile,
 	Expression condition,
 	Statement block,
 	List<? extends SimpleSingleNoFallThroughStatement> breaks,
@@ -29,17 +34,33 @@ public record WhileStatement(
 		// check if we need a label
 		this.addLabel(builder, indentation);
 
-		builder.append(indentation).append("while (");
+		if (this.doWhile) {
+			builder.append(indentation).append("do\n");
+			this.blockJavaLike(builder, indentation);
+			builder.append(indentation);
+			this.conditionJavaLike(builder);
+			builder.append(";\n");
+		} else {
+			builder.append(indentation);
+			this.conditionJavaLike(builder);
+			builder.append(" \n");
+			this.blockJavaLike(builder, indentation);
+		}
+		this.addDebugVarInfo(builder, indentation);
+	}
 
+	private void conditionJavaLike(StringBuilder builder) {
+		builder.append("while (");
 		if (this.condition != null) {
 			this.condition.javaLike(builder);
 		} else {
 			builder.append("true");
 		}
+		builder.append(')');
+	}
 
-		builder.append(") \n");
+	private void blockJavaLike(StringBuilder builder, String indentation) {
 		this.block.javaLike(builder, indentation + (this.block instanceof Scope ? "" : "\t"));
-		this.addDebugVarInfo(builder, indentation);
 	}
 
 

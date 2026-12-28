@@ -8,6 +8,7 @@ import com.sun.source.tree.CatchTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompoundAssignmentTree;
 import com.sun.source.tree.ConditionalExpressionTree;
+import com.sun.source.tree.DoWhileLoopTree;
 import com.sun.source.tree.EnhancedForLoopTree;
 import com.sun.source.tree.ExpressionStatementTree;
 import com.sun.source.tree.ExpressionTree;
@@ -199,6 +200,7 @@ final class Reducer {
 						edits.add(new Edit(this.start(block), this.end(block), source.substring(this.start(block) + 1, this.end(block) - 1)));
 					}
 					case WhileLoopTree loop -> this.replace(loop, this.text(loop.getStatement()));
+					case DoWhileLoopTree loop -> this.replace(loop, this.text(loop.getStatement()));
 					case ForLoopTree loop -> this.replace(loop, this.text(loop.getStatement()));
 					case EnhancedForLoopTree loop -> this.replace(loop, this.text(loop.getStatement()));
 					case SynchronizedTree sync -> this.replace(sync, this.text(sync.getBlock()));

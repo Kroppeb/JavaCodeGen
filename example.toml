@@ -17,6 +17,7 @@
 # "label" = 2
 # "if" = 3
 # "while" = 2
+# "doWhile" = 1.5
 # "for" = 2
 # "scope" = 1
 # "sync" = 2
@@ -96,7 +97,7 @@
 # "&" combines what one construct has: "switch.enum & switch.empty" is an empty enum switch, and
 # "finally > try & try.resource" a try-with-resources inside a finally.
 #
-# A construct is a frame: label, if, else, while, for, foreach, switch (the case bodies),
+# A construct is a frame: label, if, else, while, doWhile, for, foreach, switch (the case bodies),
 # fallthrough (a case that falls into the next), tryBlock, catch, finally, sync, lambda, switchExpr,
 # varDef (a local's initializer, also of a for), guard (the condition after when). Some chosen features
 # are constructs too, with their options:

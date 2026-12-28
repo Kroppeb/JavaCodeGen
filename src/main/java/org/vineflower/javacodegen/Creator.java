@@ -129,6 +129,7 @@ public class Creator {
 			}
 			if (context.canHaveBreakShadowing()) {
 				options.put(Feature.WHILE, 1.0);
+				options.put(Feature.DO_WHILE, 1.0);
 				options.put(Feature.FOR, 1.0);
 				if (this.selector.canChoose(SWITCH_KINDS)) {
 					options.put(Feature.SWITCH, 1.0);
@@ -168,7 +169,7 @@ public class Creator {
 		return switch (kind) {
 			case LABEL -> LabeledCreator.createLabeledStatement(this, this.random, completesNormally, context, params, vars);
 			case IF -> IfCreator.createIfStatement(this, this.random, completesNormally, context, params, vars);
-			case WHILE -> WhileCreator.createWhileStatement(this, this.random, completesNormally, context, params, vars);
+			case WHILE, DO_WHILE -> WhileCreator.createWhileStatement(this, this.random, kind == Feature.DO_WHILE, completesNormally, context, params, vars);
 			case FOR -> ForCreator.createForStatement(this, this.random, completesNormally, context, params, vars);
 			case SCOPE -> this.createScope(completesNormally, false, context, params, vars);
 			case SYNC -> this.createMonitorStatement(completesNormally, context, params, vars);

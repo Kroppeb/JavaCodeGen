@@ -36,6 +36,7 @@ class FeaturePresenceTest {
 
 	static Stream<Arguments> features() {
 		return Stream.of(
+			Arguments.of(Feature.DO_WHILE, has(Tree.Kind.DO_WHILE_LOOP)),
 			Arguments.of(Feature.TERNARY, has(Tree.Kind.CONDITIONAL_EXPRESSION)),
 			Arguments.of(Feature.CAST, has(Tree.Kind.TYPE_CAST)),
 			Arguments.of(Feature.INSTANCEOF, has(Tree.Kind.INSTANCE_OF)),

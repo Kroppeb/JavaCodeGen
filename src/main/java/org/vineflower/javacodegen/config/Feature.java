@@ -16,6 +16,7 @@ public enum Feature {
 	LABEL("label", Group.STATEMENT, 2),
 	IF("if", Group.STATEMENT, 3),
 	WHILE("while", Group.STATEMENT, 2),
+	DO_WHILE("doWhile", Group.STATEMENT, 1.5),
 	FOR("for", Group.STATEMENT, 2),
 	SCOPE("scope", Group.STATEMENT, 1),
 	SYNC("sync", Group.STATEMENT, 2),

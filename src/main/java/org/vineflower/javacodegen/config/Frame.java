@@ -13,6 +13,7 @@ public enum Frame {
 	IF("if"),
 	ELSE("else"),
 	WHILE("while"),
+	DO_WHILE("doWhile"),
 	FOR("for"),
 	FOREACH("foreach"),
 	SWITCH("switch"),
