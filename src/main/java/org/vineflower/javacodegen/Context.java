@@ -3,6 +3,7 @@ package org.vineflower.javacodegen;
 import org.vineflower.javacodegen.config.Feature;
 import org.vineflower.javacodegen.statement.*;
 import org.vineflower.javacodegen.types.BasicType;
+import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.vars.VarsEntry;
 
 import java.util.ArrayList;
@@ -20,6 +21,7 @@ public class Context {
 	public final ExpressionCreator expressionCreator;
 	public final FeatureSelector selector;
 	private final boolean returnAllowed;
+	private final Type returnType;
 
 	int neededBreaks = 0;
 	private int neededContinues = 0; // should always be 0
@@ -27,12 +29,16 @@ public class Context {
 	int continueTargets = 0;
 	private final Creator.Params params; // original params for data about code creation
 
-	public Context(TypeCreator typeCreator, ExpressionCreator expressionCreator, FeatureSelector selector, Creator.Params params, boolean returnAllowed) {
+	/**
+	 * @param returnType the type of what a return statement returns, null for {@code return;}
+	 */
+	public Context(TypeCreator typeCreator, ExpressionCreator expressionCreator, FeatureSelector selector, Creator.Params params, boolean returnAllowed, Type returnType) {
 		this.typeCreator = typeCreator;
 		this.expressionCreator = expressionCreator;
 		this.selector = selector;
 		this.params = params;
 		this.returnAllowed = returnAllowed;
+		this.returnType = returnType;
 	}
 
 	public Context catchesUnlabeledBreaks() {
@@ -89,7 +95,7 @@ public class Context {
 				options.put(Feature.CONTINUE, (double) ct);
 			}
 			return switch (this.selector.choose(options)) {
-				case RETURN -> new Return(varsEntry);
+				case RETURN -> new Return(varsEntry, this.returnType == null ? null : this.expressionCreator.createExpression(this.returnType, varsEntry));
 				case THROW -> new Throw(this.randomException(randomGenerator), varsEntry);
 				case BREAK -> new Break(!this.params.createLabels() || randomGenerator.nextBoolean(), varsEntry);
 				case CONTINUE -> new Continue(!this.params.createLabels() || randomGenerator.nextBoolean(), varsEntry);

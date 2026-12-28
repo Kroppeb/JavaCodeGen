@@ -51,6 +51,8 @@
 # "concat" = 1
 # "ternary" = 0.3
 # "cast" = 0.3
+# A call of one of those methods.
+# "call" = 1
 # "switchExpr" = 0.2  # Java 14+
 # "lambda" = 0.2
 # "instanceof" = 0.3
@@ -59,6 +61,9 @@
 # -- optional parts, each against a fixed weight of 1 for "no"
 # Another field in the class, up to 6. Statements and expressions use fields like local variables.
 # "field" = 1.5
+# Another method in the class, up to 3, with parameters and mostly a return value.
+# "method" = 1.5
+# "method.varargs" = 0.3
 # "try.resource" = 0.5
 # A finally block, with or without catch clauses, rather than only catch clauses.
 # "try.finally" = 2
@@ -105,6 +110,7 @@
 # fallthrough (a case that falls into the next), tryBlock, catch, finally, sync, lambda, switchExpr,
 # varDef (a local's initializer, also of a for), guard (the condition after when). Some chosen features
 # are constructs too, with their options:
+# - method, a method other than the test method, with method.varargs
 # - try, with try.finally, try.resource, catch.multi, catch.extra, catch.throwable
 # - the switch kinds: switch.string, switch.int, switch.enum, switch.pattern, with switch.empty,
 #   switch.nullAfterPattern, switch.defaultOnly, switch.multiPattern and switch.guard

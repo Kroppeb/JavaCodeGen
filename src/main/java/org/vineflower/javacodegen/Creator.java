@@ -31,6 +31,9 @@ public class Creator {
 	// Most statements don't shrink the size of their bodies, so with unlucky weights nesting could go on forever.
 	private static final int MAX_STATEMENT_DEPTH = 30;
 	private static final int MAX_FIELDS = 6;
+	private static final int MAX_METHODS = 3;
+	// a call can be in a loop in another method, so big methods would often run out of fuel
+	private static final double METHOD_SIZE = 0.5;
 	private final Members members = new Members();
 	private int statementDepth = 0;
 	// whether the member being generated is static
@@ -761,11 +764,12 @@ public class Creator {
 	/**
 	 * A body that jumps can't leave: a lambda or a switch expression case.
 	 *
-	 * @param returnAllowed whether {@code return;} is valid, i.e. the body is a void lambda
+	 * @param returnAllowed whether a return is valid, i.e. the body is that of a lambda
+	 * @param returnType    null for {@code return;}
 	 */
-	public Scope createBody(boolean completesNormally, boolean returnAllowed, double size, VarsEntry vars) {
+	public Scope createBody(boolean completesNormally, boolean returnAllowed, Type returnType, double size, VarsEntry vars) {
 		Params params = this.params(size);
-		Context context = new Context(this.typeCreator, this.expressionCreator, this.selector, params, returnAllowed);
+		Context context = new Context(this.typeCreator, this.expressionCreator, this.selector, params, returnAllowed, returnType);
 		Scope scope = this.createScope(completesNormally, false, context, params, vars.isFrozen() ? vars : vars.copy().freeze());
 		assert !context.needsBreakOuts();
 		assert context.continueTargets == 0;
@@ -802,10 +806,14 @@ public class Creator {
 	public GeneratedMethod method() {
 		VarsEntry.resetId();
 		Params params = this.params(this.config.size());
-		Context context = new Context(this.typeCreator, this.expressionCreator, this.selector, params, true);
+		Context context = new Context(this.typeCreator, this.expressionCreator, this.selector, params, true, null);
 
 		while (this.members.fieldCount() < MAX_FIELDS && this.selector.maybe(Feature.FIELD)) {
 			this.members.add(this.createField());
+		}
+
+		while (this.members.methodCount() < MAX_METHODS && this.selector.maybe(Feature.METHOD)) {
+			this.members.add(this.createMethod());
 		}
 
 		this.inStatic = false;
@@ -832,6 +840,39 @@ public class Creator {
 			: this.expressionCreator.createFieldInitializer(type, this.members.visibleFields(isStatic).freeze());
 		Var var = new Var("field" + (this.members.fieldCount() + 1), type, FinalType.NOT_FINAL, isStatic ? Var.Kind.STATIC_FIELD : Var.Kind.FIELD);
 		return new Members.Field(var, initializer);
+	}
+
+	private Members.Method createMethod() {
+		try (var ignored = this.selector.enter(Feature.METHOD)) {
+			this.inStatic = this.random.nextInt(3) == 0;
+			VarsEntry root = this.members.visibleFields(this.inStatic);
+			List<Var> parameters = new ArrayList<>();
+			if (this.random.nextInt(4) != 0) {
+				parameters.add(new Var(RANDOM_PARAMETER, BasicType.RANDOM, FinalType.IMPLICIT_FINAL));
+			}
+			for (int i = this.random.nextInt(4); i > 0; i--) {
+				parameters.add(new Var(root.nextName(), this.typeCreator.createType(), FinalType.NOT_FINAL));
+			}
+			boolean varargs = this.selector.maybe(Feature.METHOD_VARARGS);
+			if (varargs) {
+				parameters.add(new Var(root.nextName(), ArrayType.ofDepth(this.typeCreator.createType(), 1), FinalType.NOT_FINAL));
+			}
+			parameters.forEach(parameter -> root.create(parameter, true));
+			root.freeze();
+
+			Type returnType = this.random.nextInt(4) == 0 ? null : this.typeCreator.createType();
+			Params params = this.params(this.config.size() * METHOD_SIZE);
+			Context context = new Context(this.typeCreator, this.expressionCreator, this.selector, params, true, returnType);
+			Scope body = this.createScope(returnType == null && this.random.nextBoolean(), false, context, params, root);
+			return new Members.Method("method" + (this.members.methodCount() + 1), this.inStatic, parameters, varargs, returnType, body);
+		}
+	}
+
+	/**
+	 * The methods that the code being generated can call.
+	 */
+	List<Members.Method> callableMethods() {
+		return this.members.callable(this.inStatic);
 	}
 
 	public static final String RANDOM_PARAMETER = "rnd";

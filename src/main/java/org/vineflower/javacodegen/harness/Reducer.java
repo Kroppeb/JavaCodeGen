@@ -44,8 +44,8 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
- * Shrinks a class while a check keeps failing. It edits whole syntax tree nodes of one method or of
- * the whole class, so it never leaves stray braces, and every candidate is compiled by the check.
+ * Shrinks a class while a check keeps failing. It edits whole syntax tree nodes, so it never leaves
+ * stray braces, and every candidate is compiled by the check.
  */
 final class Reducer {
 	private static final Set<Tree.Kind> REPLACEABLE = Set.of(
@@ -79,16 +79,15 @@ final class Reducer {
 	}
 
 	/**
-	 * @param method the method to reduce, or null for every member of the class, which can then also be deleted
 	 * @param stillFails whether a candidate still shows the failure; it has to compile the candidate itself
 	 */
-	static String reduce(String className, String source, int release, String method, Predicate<String> stillFails, Consumer<String> log) {
+	static String reduce(String className, String source, int release, Predicate<String> stillFails, Consumer<String> log) {
 		String current = source;
 		boolean progress = true;
 		while (progress) {
 			progress = false;
 			for (Pass pass : Pass.values()) {
-				List<Edit> edits = edits(pass, className, current, release, method);
+				List<Edit> edits = edits(pass, className, current, release);
 				int i = 0;
 				while (i < edits.size()) {
 					String candidate = edits.get(i).apply(current);
@@ -97,7 +96,7 @@ final class Reducer {
 						progress = true;
 						log.accept(pass + ": " + current.lines().count() + " lines");
 						// positions changed; the edits before i already failed, so continue around i
-						edits = edits(pass, className, current, release, method);
+						edits = edits(pass, className, current, release);
 					} else {
 						i++;
 					}
@@ -107,7 +106,7 @@ final class Reducer {
 		return current;
 	}
 
-	private static List<Edit> edits(Pass pass, String className, String source, int release, String method) {
+	private static List<Edit> edits(Pass pass, String className, String source, int release) {
 		InProcessJavac.Parsed parsed = InProcessJavac.analyze(className, source, release);
 		if (parsed == null) {
 			return List.of();
@@ -115,25 +114,9 @@ final class Reducer {
 		SourcePositions positions = parsed.trees().getSourcePositions();
 		List<Edit> edits = new ArrayList<>();
 		new TreePathScanner<Void, Void>() {
-			private boolean inScope = method == null;
-
-			@Override
-			public Void visitMethod(MethodTree tree, Void unused) {
-				if (method == null) {
-					return super.visitMethod(tree, unused);
-				}
-				boolean wasInScope = this.inScope;
-				this.inScope = tree.getName().contentEquals(method);
-				try {
-					return super.visitMethod(tree, unused);
-				} finally {
-					this.inScope = wasInScope;
-				}
-			}
-
 			@Override
 			public Void scan(Tree tree, Void unused) {
-				if (tree != null && this.inScope && this.getCurrentPath() != null) {
+				if (tree != null && this.getCurrentPath() != null) {
 					TreePath path = new TreePath(this.getCurrentPath(), tree);
 					switch (pass) {
 						case DELETE_STATEMENTS -> this.deletions(path);
@@ -150,7 +133,7 @@ final class Reducer {
 					this.replace(path.getLeaf(), "");
 				}
 				if (parent instanceof ClassTree && (path.getLeaf() instanceof MethodTree || path.getLeaf() instanceof VariableTree || path.getLeaf() instanceof ClassTree)) {
-					// a method, field or nested type; only scanned when reducing the whole class
+					// a method, field or nested type
 					this.replace(path.getLeaf(), "");
 				}
 				if (path.getLeaf() instanceof BlockTree block) {

@@ -1,6 +1,5 @@
 package org.vineflower.javacodegen.harness;
 
-import org.vineflower.javacodegen.GeneratedClass;
 import org.vineflower.javacodegen.config.ConfigLoader;
 
 import java.io.IOException;
@@ -101,7 +100,7 @@ public final class Reduce {
 		if (!check.test(original)) {
 			throw new IllegalStateException("The original doesn't show the finding anymore; is the config the same as for the run?");
 		}
-		String reduced = Reducer.reduce(className, original, generator.javaVersion(), GeneratedClass.METHOD_NAME, check, System.out::println);
+		String reduced = Reducer.reduce(className, original, generator.javaVersion(), check, System.out::println);
 		// deleted statements leave their indentation behind; generated methods have no blank lines of their own
 		int body = Math.max(0, reduced.indexOf("public class"));
 		String withoutBlankLines = reduced.substring(0, body) + reduced.substring(body).replaceAll("\n[ \t]*(?=\n)", "");

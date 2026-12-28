@@ -127,7 +127,7 @@ public final class Playground {
 			if (!stillFails.test(request.source())) {
 				result.put("error", "The source doesn't show " + request.signature() + " anymore");
 			} else {
-				String reduced = Reducer.reduce(className(request.source()), request.source(), request.release(), null, stillFails,
+				String reduced = Reducer.reduce(className(request.source()), request.source(), request.release(), stillFails,
 					step -> this.line(out, Map.of("step", step)));
 				// deleted statements leave their indentation behind
 				String withoutBlankLines = reduced.replaceAll("\n[ \t]*(?=\n)", "");

@@ -49,7 +49,7 @@ final class Signatures {
 			.replaceAll("\\b(?:[a-z]\\w*\\.)+([A-Z])", "$1")
 			.replace("<nulltype>", "<null>")
 			.replaceAll("\\b(?:vvv|var)\\d+(?:x+|_\\d+)?\\b", "V")
-			.replaceAll("\\b(field)\\d+\\b", "$1N")
+			.replaceAll("\\b(field|method)\\d+\\b", "$1N")
 			.replaceAll("\\b" + Harness.CLASS_PREFIX + "\\w+", "C")
 			.replaceAll("-?\\b\\d+(?:\\.\\d+)?(?:E-?\\d+)?[LlFfDd]?\\b", "N")
 			.trim();

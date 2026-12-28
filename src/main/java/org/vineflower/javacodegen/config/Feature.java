@@ -43,6 +43,11 @@ public enum Feature {
 	// another field, up to six; 1.5 against 1 gives 1.4 on average
 	FIELD("field", Group.MAYBE, 1.5),
 
+	// another method, up to three, that later ones and the test method can call
+	METHOD("method", Group.MAYBE, 1.5),
+	// a last parameter like int... values
+	METHOD_VARARGS("method.varargs", Group.MAYBE, 0.3),
+
 	TRY_RESOURCE("try.resource", Group.MAYBE, 0.5),
 	// a finally block, with or without catch clauses; otherwise only catch clauses
 	TRY_FINALLY("try.finally", Group.MAYBE, 2),
@@ -74,6 +79,8 @@ public enum Feature {
 	CONCAT("concat", Group.EXPRESSION, 1),
 	TERNARY("ternary", Group.EXPRESSION, 0.3),
 	CAST("cast", Group.EXPRESSION, 0.3),
+	// a call of a generated method, as an expression of its return type or as a statement
+	CALL("call", Group.EXPRESSION, 1),
 	SWITCH_EXPRESSION("switchExpr", Group.EXPRESSION, 0.2, 14),
 	LAMBDA("lambda", Group.EXPRESSION, 0.2),
 	// new int[]{1, 2}, against new int[2]

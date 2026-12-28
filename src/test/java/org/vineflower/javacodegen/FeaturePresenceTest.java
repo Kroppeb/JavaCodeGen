@@ -5,6 +5,7 @@ import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.InstanceOfTree;
 import com.sun.source.tree.LambdaExpressionTree;
+import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.NewArrayTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.TryTree;
@@ -43,6 +44,10 @@ class FeaturePresenceTest {
 			// used by the code, rather than only declared
 			Arguments.of(Feature.FIELD, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.IDENTIFIER).stream()
 				.anyMatch(p -> p.getLeaf().toString().startsWith("field"))),
+			Arguments.of(Feature.METHOD_VARARGS, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.METHOD).stream()
+				.anyMatch(p -> p.getLeaf().toString().contains("... vvv"))),
+			Arguments.of(Feature.CALL, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.METHOD_INVOCATION).stream()
+				.anyMatch(p -> ((MethodInvocationTree) p.getLeaf()).getMethodSelect().toString().startsWith("method"))),
 			Arguments.of(Feature.TERNARY, has(Tree.Kind.CONDITIONAL_EXPRESSION)),
 			Arguments.of(Feature.CAST, has(Tree.Kind.TYPE_CAST)),
 			Arguments.of(Feature.INSTANCEOF, has(Tree.Kind.INSTANCE_OF)),
@@ -73,6 +78,8 @@ class FeaturePresenceTest {
 			config = config.withWeight(Feature.INSTANCEOF, 3);
 		} else if (feature == Feature.SWITCH_EXPRESSION_BLOCK) {
 			config = config.withWeight(Feature.SWITCH_EXPRESSION, 2);
+		} else if (feature == Feature.METHOD_VARARGS) {
+			config = config.withWeight(Feature.METHOD, 5);
 		} else if (feature == Feature.CATCH_MULTI) {
 			config = config.withWeight(Feature.CATCH_EXTRA, 3);
 		}

@@ -237,6 +237,12 @@ public class ExpressionCreator {
 		}
 
 		if (depth > 0) {
+			List<Members.Method> methods = this.callable(vars, returned -> returned == type
+				|| type instanceof PrimitiveTypes && this.usableAs(returned) == type
+				|| type instanceof ArrayType && type.equals(returned));
+			if (!methods.isEmpty()) {
+				options.add(Feature.CALL, () -> this.createCall(this.pick(methods), vars, depth - 1));
+			}
 			options.add(Feature.TERNARY, () -> {
 				Expression condition = this.createExpression(PrimitiveTypes.BOOLEAN, vars, depth - 1);
 				if (mayBeDecidedByJavac(condition) && !this.selector.maybe(Feature.TERNARY_CONSTANT)) {
@@ -458,6 +464,34 @@ public class ExpressionCreator {
 		return new InstanceofExpression(operand, checked, null);
 	}
 
+	/**
+	 * @param returnType what the return type has to be, which is null for void
+	 */
+	private List<Members.Method> callable(VarsEntry vars, Predicate<Type> returnType) {
+		boolean hasRandom = !readable(vars, BasicType.RANDOM::equals).isEmpty();
+		return this.creator.callableMethods().stream()
+			.filter(method -> returnType.test(method.returnType()))
+			.filter(method -> hasRandom || method.parameters().stream().noneMatch(parameter -> parameter.type() == BasicType.RANDOM))
+			.toList();
+	}
+
+	private Expression createCall(Members.Method method, VarsEntry vars, int depth) {
+		List<Expression> arguments = new ArrayList<>();
+		for (Var parameter : method.parameters()) {
+			boolean variable = method.varargs() && parameter == method.parameters().get(method.parameters().size() - 1);
+			if (parameter.type() == BasicType.RANDOM) {
+				arguments.add(this.read(this.pick(readable(vars, BasicType.RANDOM::equals))));
+			} else if (variable && this.random.nextInt(4) != 0) {
+				for (int i = this.random.nextInt(4); i > 0; i--) {
+					arguments.add(this.createExpression(((ArrayType) parameter.type()).componentType(), vars, depth));
+				}
+			} else {
+				arguments.add(this.createExpression(parameter.type(), vars, depth));
+			}
+		}
+		return new MethodCallExpression(method.name(), arguments, method.returnType());
+	}
+
 	// ---- expressions with statement bodies
 
 	private boolean canSwitchOn(Type type) {
@@ -518,7 +552,7 @@ public class ExpressionCreator {
 			return new SwitchExpression.Case(labels, null, this.createExpression(type, vars, depth - 1));
 		}
 		boolean completes = !mayThrow || this.random.nextInt(4) != 0 || !this.selector.canChoose(Feature.THROW);
-		Scope block = this.creator.createBody(completes, false, BODY_SIZE, vars);
+		Scope block = this.creator.createBody(completes, false, null, BODY_SIZE, vars);
 		List<Statement> statements = new ArrayList<>(block.statements());
 		Expression value = null;
 		if (completes) {
@@ -570,13 +604,13 @@ public class ExpressionCreator {
 		this.lambdaOuterVars.add(outer);
 		try (var ignored = this.selector.enter(Frame.LAMBDA)) {
 			if (type.returnType() == null) {
-				Scope block = this.creator.createBody(this.random.nextInt(4) != 0, true, BODY_SIZE, body);
+				Scope block = this.creator.createBody(this.random.nextInt(4) != 0, true, null, BODY_SIZE, body);
 				return new LambdaExpression(type, parameters, null, block.statements(), null);
 			} else if (this.random.nextBoolean()) {
 				return new LambdaExpression(type, parameters, this.createExpression(type.returnType(), body, depth - 1), null, null);
 			} else {
 				boolean completes = this.random.nextInt(4) != 0 || !this.selector.canChoose(Feature.THROW);
-				Scope block = this.creator.createBody(completes, false, BODY_SIZE, body);
+				Scope block = this.creator.createBody(completes, true, type.returnType(), BODY_SIZE, body);
 				Expression result = completes ? this.createExpression(type.returnType(), block.varsEntry(), depth - 1) : null;
 				return new LambdaExpression(type, parameters, null, block.statements(), result);
 			}
@@ -644,6 +678,10 @@ public class ExpressionCreator {
 					UnaryOperatorExpression.Operator.PRE_INCREMENT, UnaryOperatorExpression.Operator.PRE_DECREMENT,
 					UnaryOperatorExpression.Operator.POST_INCREMENT, UnaryOperatorExpression.Operator.POST_DECREMENT)));
 			});
+		}
+		List<Members.Method> methods = this.callable(vars, returned -> true);
+		if (!methods.isEmpty()) {
+			options.add(Feature.CALL, () -> this.createCall(this.pick(methods), vars, DEFAULT_DEPTH - 1));
 		}
 		options.addBody(Feature.RUN_LAMBDA, () -> new InstanceMethodInvocationExpression(
 			new CastExpression(FunctionalType.RUNNABLE, this.createLambda(FunctionalType.RUNNABLE, vars, DEFAULT_DEPTH)),
