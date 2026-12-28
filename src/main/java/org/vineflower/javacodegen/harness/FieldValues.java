@@ -1,0 +1,73 @@
+package org.vineflower.javacodegen.harness;
+
+import java.lang.reflect.Array;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+
+/**
+ * Describes the fields of a class after a run, so that a lost or wrong write to one is noticed even when it is never printed.
+ */
+final class FieldValues {
+	private static final int MAX_DEPTH = 6;
+
+	private FieldValues() {
+	}
+
+	/**
+	 * @param instance null when the constructor didn't finish, which leaves only the static fields
+	 */
+	static List<String> of(Class<?> type, Object instance) throws ReflectiveOperationException {
+		List<String> out = new ArrayList<>();
+		for (Field field : sortedFields(type)) {
+			boolean isStatic = Modifier.isStatic(field.getModifiers());
+			if (isStatic || instance != null) {
+				out.add(field.getName() + " = " + describe(field.get(isStatic ? null : instance), MAX_DEPTH));
+			}
+		}
+		return out;
+	}
+
+	private static List<Field> sortedFields(Class<?> type) {
+		List<Field> fields = Arrays.stream(type.getDeclaredFields())
+			.filter(field -> !field.isSynthetic())
+			.sorted(Comparator.comparing(Field::getName))
+			.toList();
+		fields.forEach(field -> field.setAccessible(true));
+		return fields;
+	}
+
+	/**
+	 * Only the class name for objects whose text can contain an identity hash code.
+	 */
+	private static String describe(Object value, int depth) throws ReflectiveOperationException {
+		if (value == null) {
+			return "null";
+		}
+		Class<?> type = value.getClass();
+		if (value instanceof Number || value instanceof Boolean || value instanceof Character || value instanceof String || value instanceof Enum) {
+			// the type matters in an Object field: 1 and 1L
+			return type.getSimpleName() + " " + value;
+		}
+		if (type.isArray() && depth > 0) {
+			List<String> elements = new ArrayList<>();
+			for (int i = 0; i < Array.getLength(value); i++) {
+				elements.add(describe(Array.get(value, i), depth - 1));
+			}
+			return type.getSimpleName() + " " + elements;
+		}
+		if (type.isRecord() && depth > 0) {
+			List<String> components = new ArrayList<>();
+			for (Field field : sortedFields(type)) {
+				if (!Modifier.isStatic(field.getModifiers())) {
+					components.add(field.getName() + " = " + describe(field.get(value), depth - 1));
+				}
+			}
+			return type.getSimpleName() + " " + components;
+		}
+		return type.getName();
+	}
+}

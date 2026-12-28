@@ -49,6 +49,7 @@ final class Signatures {
 			.replaceAll("\\b(?:[a-z]\\w*\\.)+([A-Z])", "$1")
 			.replace("<nulltype>", "<null>")
 			.replaceAll("\\b(?:vvv|var)\\d+(?:x+|_\\d+)?\\b", "V")
+			.replaceAll("\\b(field)\\d+\\b", "$1N")
 			.replaceAll("\\b" + Harness.CLASS_PREFIX + "\\w+", "C")
 			.replaceAll("-?\\b\\d+(?:\\.\\d+)?(?:E-?\\d+)?[LlFfDd]?\\b", "N")
 			.trim();
@@ -123,6 +124,8 @@ final class Signatures {
 				out.add(prefix + ": outcome " + line.substring("outcome: ".length()).replaceAll("\\b\\d+\\b", "N"));
 			} else if (line.startsWith("trace: ")) {
 				out.add(prefix + ": trace");
+			} else if (line.startsWith("fields: ")) {
+				out.add(prefix + ": fields");
 			} else if (line.startsWith("output differs")) {
 				out.add(prefix + ": output");
 			}

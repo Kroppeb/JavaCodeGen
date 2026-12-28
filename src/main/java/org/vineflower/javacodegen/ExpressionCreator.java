@@ -83,7 +83,11 @@ public class ExpressionCreator {
 	}
 
 	public boolean canModify(Var var) {
-		return var.canModify() && this.lambdaOuterVars.stream().noneMatch(outer -> outer.contains(var));
+		if (var.isField() && this.selector.isInside(Frame.GUARD)) {
+			// a guard can only assign variables it declares itself
+			return false;
+		}
+		return var.canModify() && (var.isField() || this.lambdaOuterVars.stream().noneMatch(outer -> outer.contains(var)));
 	}
 
 	private Expression modify(Var var) {
@@ -116,6 +120,13 @@ public class ExpressionCreator {
 	}
 
 	// ---- value expressions
+
+	/**
+	 * A small value: an exception in an initializer ends the whole run.
+	 */
+	Expression createFieldInitializer(Type type, VarsEntry vars) {
+		return this.createExpression(type, vars, this.random.nextInt(2));
+	}
 
 	public Expression createExpression(Type type, VarsEntry vars) {
 		return this.createExpression(type, vars, DEFAULT_DEPTH);

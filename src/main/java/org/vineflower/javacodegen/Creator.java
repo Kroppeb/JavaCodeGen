@@ -30,7 +30,11 @@ public class Creator {
 	private final ExpressionCreator expressionCreator;
 	// Most statements don't shrink the size of their bodies, so with unlucky weights nesting could go on forever.
 	private static final int MAX_STATEMENT_DEPTH = 30;
+	private static final int MAX_FIELDS = 6;
+	private final Members members = new Members();
 	private int statementDepth = 0;
+	// whether the member being generated is static
+	private boolean inStatic = false;
 
 	public Creator(GeneratorConfig config, long seed) {
 		this.random = new Random(seed);
@@ -386,7 +390,7 @@ public class Creator {
 			st = this.createScope(completesNormally, false, context, params, vars);
 		}
 
-		return new MonitorStatement(st);
+		return new MonitorStatement(this.inStatic, st);
 	}
 
 	private List<TryCatchStatement.CatchClause> makeCatches(
@@ -787,11 +791,11 @@ public class Creator {
 	/**
 	 * @param swarm what swarm testing changed for this seed, null when it is off
 	 */
-	public record GeneratedMethod(Scope body, String swarm) {
+	public record GeneratedMethod(Members members, Scope body, String swarm) {
 	}
 
 	/**
-	 * Generates the body of {@code void test(Random rnd)}.
+	 * Generates the body of {@code void test(Random rnd)}, and the members it uses.
 	 *
 	 * @throws GenerationRejected if the configuration left no valid choice somewhere
 	 */
@@ -800,7 +804,12 @@ public class Creator {
 		Params params = this.params(this.config.size());
 		Context context = new Context(this.typeCreator, this.expressionCreator, this.selector, params, true);
 
-		VarsEntry root = new VarsEntry();
+		while (this.members.fieldCount() < MAX_FIELDS && this.selector.maybe(Feature.FIELD)) {
+			this.members.add(this.createField());
+		}
+
+		this.inStatic = false;
+		VarsEntry root = this.members.visibleFields(false);
 		root.create(new Var(RANDOM_PARAMETER, BasicType.RANDOM, FinalType.IMPLICIT_FINAL), true);
 		root.freeze();
 
@@ -812,7 +821,17 @@ public class Creator {
 			var base = WrappedBreakOutStatement.base(s);
 			return base instanceof Return || base instanceof Throw;
 		});
-		return new GeneratedMethod(scope, this.selector.swarmDescription());
+		return new GeneratedMethod(this.members, scope, this.selector.swarmDescription());
+	}
+
+	private Members.Field createField() {
+		boolean isStatic = this.random.nextInt(3) == 0;
+		this.inStatic = isStatic;
+		Type type = this.typeCreator.createType();
+		Expression initializer = this.random.nextInt(4) == 0 ? null
+			: this.expressionCreator.createFieldInitializer(type, this.members.visibleFields(isStatic).freeze());
+		Var var = new Var("field" + (this.members.fieldCount() + 1), type, FinalType.NOT_FINAL, isStatic ? Var.Kind.STATIC_FIELD : Var.Kind.FIELD);
+		return new Members.Field(var, initializer);
 	}
 
 	public static final String RANDOM_PARAMETER = "rnd";

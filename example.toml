@@ -57,6 +57,8 @@
 # An array with its elements, `new int[]{1, 2}`, rather than `new int[2]`.
 # "arrayInitializer" = 1.5
 # -- optional parts, each against a fixed weight of 1 for "no"
+# Another field in the class, up to 6. Statements and expressions use fields like local variables.
+# "field" = 1.5
 # "try.resource" = 0.5
 # A finally block, with or without catch clauses, rather than only catch clauses.
 # "try.finally" = 2

@@ -5,7 +5,7 @@ import org.vineflower.javacodegen.statement.LabelIds;
 import org.vineflower.javacodegen.statement.Statement;
 
 /**
- * A generated class with a single {@code public void test(Random rnd)} method.
+ * A generated class; {@code public void test(Random rnd)} is what the harness runs.
  *
  * @param seed     the seed that generated it; with the same config it generates the same source
  * @param attempts how many seeds were rejected before this one, see {@link GenerationRejected}
@@ -49,6 +49,7 @@ public record GeneratedClass(String name, long seed, int attempts, String source
 			builder.append("// ").append(method.swarm()).append('\n');
 		}
 		builder.append("public class ").append(name).append(" {\n");
+		method.members().javaLike(builder, "\t");
 		builder.append("\tpublic void ").append(METHOD_NAME).append("(Random ").append(Creator.RANDOM_PARAMETER).append(") {\n");
 		for (Statement statement : method.body().statements()) {
 			statement.javaLike(builder, "\t\t");

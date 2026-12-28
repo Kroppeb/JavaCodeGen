@@ -96,13 +96,17 @@ public final class FeatureSelector {
 		return this.stack.stream().map(FrameState::keys).toList();
 	}
 
+	public boolean isInside(Frame frame) {
+		return this.stack.stream().anyMatch(state -> state.frame() == frame);
+	}
+
 	public double weight(Feature feature) {
 		double weight = this.weights.get(feature);
 		if (weight == 0) {
 			return 0;
 		}
 		// javac takes the arrow of a lambda in a guard for the end of the case label, even in parentheses
-		if (feature == Feature.LAMBDA && this.stack.stream().anyMatch(state -> state.frame() == Frame.GUARD)) {
+		if (feature == Feature.LAMBDA && this.isInside(Frame.GUARD)) {
 			return 0;
 		}
 		List<Set<String>> frames = this.frames();

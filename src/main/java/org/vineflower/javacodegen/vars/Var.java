@@ -3,15 +3,17 @@ package org.vineflower.javacodegen.vars;
 import org.vineflower.javacodegen.types.Type;
 
 /**
- * A local variable. Identity matters: two variables are never equal, even with the same name.
+ * A local variable or a field. Identity matters: two variables are never equal, even with the same name.
  * <p>
  * Effective finality doesn't depend on source order, so a variable that is modified anywhere
  * can never be captured by a lambda, and a captured one can never be modified afterwards.
+ * That doesn't go for fields, which aren't captured.
  */
 public final class Var {
 	private final String name;
 	private final Type type;
 	private final FinalType finalType;
+	private final Kind kind;
 	private boolean modified;
 	private boolean captured;
 
@@ -20,10 +22,29 @@ public final class Var {
 	 */
 	public static final String UNNAMED = "_";
 
+	public enum Kind {
+		LOCAL,
+		FIELD,
+		STATIC_FIELD,
+	}
+
 	public Var(String name, Type type, FinalType finalType) {
+		this(name, type, finalType, Kind.LOCAL);
+	}
+
+	public Var(String name, Type type, FinalType finalType, Kind kind) {
 		this.name = name;
 		this.type = type;
 		this.finalType = finalType;
+		this.kind = kind;
+	}
+
+	public Kind kind() {
+		return this.kind;
+	}
+
+	public boolean isField() {
+		return this.kind != Kind.LOCAL;
 	}
 
 	public String name() {
@@ -46,7 +67,7 @@ public final class Var {
 		if (!this.canModify()) {
 			throw new IllegalStateException("Can't modify " + this.name);
 		}
-		this.modified = true;
+		this.modified = !this.isField();
 	}
 
 	public boolean canCapture() {
@@ -54,6 +75,9 @@ public final class Var {
 	}
 
 	public void markCaptured() {
+		if (this.isField()) {
+			return;
+		}
 		if (!this.canCapture()) {
 			throw new IllegalStateException("Can't capture modified " + this.name);
 		}

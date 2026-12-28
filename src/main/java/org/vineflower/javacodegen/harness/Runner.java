@@ -46,7 +46,7 @@ public final class Runner {
 	public enum Verdict {
 		MATCH,
 		/**
-		 * Output, outcome or trace differ.
+		 * Output, outcome, trace or final field values differ.
 		 */
 		MISMATCH,
 		/**
@@ -83,10 +83,12 @@ public final class Runner {
 	 * @param outcome  "return", the class of the thrown exception, out of fuel, too slow, or a load failure
 	 * @param output   the start of what was printed
 	 * @param digest   hash of everything that was printed
+	 * @param fields   the values of the fields afterwards
 	 */
-	record Run(String outcome, long fuelUsed, String output, String digest, List<String> trace) {
+	record Run(String outcome, long fuelUsed, String output, String digest, List<String> trace, List<String> fields) {
 		boolean sameBehavior(Run other) {
-			return this.outcome.equals(other.outcome) && this.digest.equals(other.digest) && this.trace.equals(other.trace);
+			return this.outcome.equals(other.outcome) && this.digest.equals(other.digest) && this.trace.equals(other.trace)
+				&& this.fields.equals(other.fields);
 		}
 	}
 
@@ -172,6 +174,7 @@ public final class Runner {
 	}
 
 	private static final String LOAD_FAILURE = "load failure: ";
+	private static final String STATIC_INITIALIZER = "in a static initializer: ";
 	private static final String FUEL = "out of fuel";
 	private static final String TOO_SLOW = "too slow";
 
@@ -179,23 +182,29 @@ public final class Runner {
 		CappedOutput captured = new CappedOutput();
 		PrintStream realOut = System.out;
 		String outcome;
+		List<String> fields = List.of();
 		try (URLClassLoader loader = new URLClassLoader(new URL[]{dir.toUri().toURL()}, Runner.class.getClassLoader());
 			 PrintStream capture = new PrintStream(captured, true, StandardCharsets.UTF_8)) {
 			Class<?> type = loader.loadClass(name);
 			Fuel.reset(budget, System.nanoTime() + runSeconds * 1_000_000_000L);
 			System.setOut(capture);
+			Object instance = null;
 			try {
-				Object instance = type.getDeclaredConstructor().newInstance();
+				instance = type.getDeclaredConstructor().newInstance();
 				type.getMethod(GeneratedClass.METHOD_NAME, Random.class).invoke(instance, new Random(INPUT_SEED));
 				outcome = "return";
 			} catch (InvocationTargetException e) {
 				outcome = e.getCause().getClass().getName();
+			} catch (ExceptionInInitializerError e) {
+				outcome = STATIC_INITIALIZER + e.getCause().getClass().getName();
 			} finally {
 				System.setOut(realOut);
 			}
 			if (Fuel.exhausted()) {
 				// a finally or catch (Throwable) block may have swallowed the error, but the run didn't finish on its own
 				outcome = Fuel.tooSlow() ? TOO_SLOW : FUEL;
+			} else if (!outcome.startsWith(STATIC_INITIALIZER)) {
+				fields = FieldValues.of(type, instance);
 			}
 		} catch (ReflectiveOperationException | LinkageError e) {
 			// verification errors end up here too, as linking happens on first use
@@ -203,7 +212,7 @@ public final class Runner {
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);
 		}
-		return new Run(outcome, Fuel.used(), captured.kept(), captured.digest(), Fuel.trace());
+		return new Run(outcome, Fuel.used(), captured.kept(), captured.digest(), Fuel.trace(), fields);
 	}
 
 	private static String describe(Run expected, Run actual) {
@@ -213,6 +222,9 @@ public final class Runner {
 		}
 		if (!expected.trace.equals(actual.trace)) {
 			out.append("trace: ").append(expected.trace).append(" -> ").append(actual.trace).append('\n');
+		}
+		if (!expected.fields.equals(actual.fields)) {
+			out.append("fields: ").append(expected.fields).append(" -> ").append(actual.fields).append('\n');
 		}
 		if (!expected.digest.equals(actual.digest)) {
 			List<String> a = expected.output.lines().toList();

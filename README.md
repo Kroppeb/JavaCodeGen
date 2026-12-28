@@ -28,7 +28,7 @@ gives other code after most changes to the generator or its config.
 | `gave_up` | Vineflower couldn't decompile a method |
 | `validator` | decompiled source contains a label or stack variable where it shouldn't, or `int x = true` |
 | `recompile_error` | decompiled source doesn't compile |
-| `mismatch` | the recompiled class prints, throws or calls something else than the original |
+| `mismatch` | the recompiled class prints, throws or calls something else than the original, or ends with other values in its fields |
 | `hang` | the recompiled class doesn't terminate where the original did |
 
 To fuzz ecj, the Eclipse compiler, instead of Vineflower, see [docs/ecj.md](docs/ecj.md).
@@ -83,7 +83,7 @@ run while it keeps its signature; the result is in `output/reduced/<class>/<sign
 
 ## How it works
 
-The generated method is `void test(Random rnd)`. All of its input comes from `rnd`, so a run is
+The harness runs the generated method `void test(Random rnd)`. All of its input comes from `rnd`, so a run is
 deterministic. The classes run with a Java agent (`agent/`) that counts loop iterations and method
 calls. A class that runs out of this fuel counts as not terminating, so a decompiler that turns a
 loop into an infinite one can't hang the run.

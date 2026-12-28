@@ -40,6 +40,9 @@ class FeaturePresenceTest {
 			Arguments.of(Feature.DO_WHILE, has(Tree.Kind.DO_WHILE_LOOP)),
 			Arguments.of(Feature.ARRAY_INITIALIZER, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.NEW_ARRAY).stream()
 				.anyMatch(p -> ((NewArrayTree) p.getLeaf()).getInitializers() != null)),
+			// used by the code, rather than only declared
+			Arguments.of(Feature.FIELD, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.IDENTIFIER).stream()
+				.anyMatch(p -> p.getLeaf().toString().startsWith("field"))),
 			Arguments.of(Feature.TERNARY, has(Tree.Kind.CONDITIONAL_EXPRESSION)),
 			Arguments.of(Feature.CAST, has(Tree.Kind.TYPE_CAST)),
 			Arguments.of(Feature.INSTANCEOF, has(Tree.Kind.INSTANCE_OF)),

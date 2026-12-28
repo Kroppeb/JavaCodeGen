@@ -40,6 +40,9 @@ public enum Feature {
 	SWITCH_ENUM("switch.enum", Group.SWITCH_KIND, 1),
 	SWITCH_PATTERN("switch.pattern", Group.SWITCH_KIND, 1, 21),
 
+	// another field, up to six; 1.5 against 1 gives 1.4 on average
+	FIELD("field", Group.MAYBE, 1.5),
+
 	TRY_RESOURCE("try.resource", Group.MAYBE, 0.5),
 	// a finally block, with or without catch clauses; otherwise only catch clauses
 	TRY_FINALLY("try.finally", Group.MAYBE, 2),

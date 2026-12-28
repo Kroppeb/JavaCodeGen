@@ -121,13 +121,14 @@ public class PatternSwitchContext implements SwitchContext {
 
 		Expression guard = null;
 		if (guarded) {
-			// whether the other locals will stay effectively final isn't known yet, so the guard only reads its binding
-			VarsEntry onlyBinding = new VarsEntry();
-			onlyBinding.create(var, true);
-			onlyBinding.freeze();
+			// whether the other locals will stay effectively final isn't known yet, so the guard only reads its binding and fields
+			VarsEntry guardVars = new VarsEntry();
+			localInVars.vars.keySet().stream().filter(Var::isField).forEach(field -> guardVars.create(field, true));
+			guardVars.create(var, true);
+			guardVars.freeze();
 			// a guard that is the constant false doesn't compile
 			try (var ignored = this.selector.enter(Frame.GUARD)) {
-				guard = expressionCreator.buildLoopCondition(onlyBinding);
+				guard = expressionCreator.buildLoopCondition(guardVars);
 			}
 		}
 		return new CaseLabels.TypePattern(var, guard);

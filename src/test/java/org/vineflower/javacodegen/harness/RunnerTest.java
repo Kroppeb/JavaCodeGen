@@ -44,6 +44,7 @@ class RunnerTest {
 		pair("OtherOutput", counting, counting.replace("i < 10", "i < 9"));
 		pair("OtherException", "System.out.println(1 / (rnd.nextInt(1) + 0));", "System.out.println(1);");
 		pair("ExtraLoop", counting, counting + "while (rnd != null) { }");
+		pair("LostFieldWrite", "field = rnd; numbers[0] = 1;", "field = rnd; numbers[1] = 1;");
 		pair("NeverEnds", "while (rnd != null) { System.out.println(1); }", "while (rnd != null) { System.out.println(1); }");
 		// the fuel error is swallowed by the finally, but the run still counts as not terminating
 		pair("SwallowedFuel", "try { while (rnd != null) { } } finally { return; }", "try { while (rnd != null) { } } finally { return; }");
@@ -68,6 +69,8 @@ class RunnerTest {
 		return new GeneratedClass(name, 0, 0, """
 			import java.util.*;
 			public class %s {
+				Object field;
+				static int[] numbers = new int[2];
 				public void test(Random rnd) {
 					%s
 				}
@@ -124,6 +127,13 @@ class RunnerTest {
 		Runner.Result result = result("OtherException");
 		assertEquals(Runner.Verdict.MISMATCH, result.verdict());
 		assertTrue(result.detail().contains("java.lang.ArithmeticException -> return"), result.detail());
+	}
+
+	@Test
+	void differentFieldValuesAreAMismatch() {
+		Runner.Result result = result("LostFieldWrite");
+		assertEquals(Runner.Verdict.MISMATCH, result.verdict());
+		assertTrue(result.detail().contains("numbers = int[] [Integer 1, Integer 0]] -> "), result.detail());
 	}
 
 	@Test
