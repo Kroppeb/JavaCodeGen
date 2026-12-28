@@ -83,6 +83,9 @@ public enum Feature {
 	CONCAT("concat", Group.EXPRESSION, 1),
 	TERNARY("ternary", Group.EXPRESSION, 0.3),
 	CAST("cast", Group.EXPRESSION, 0.3),
+	// a number of any type as the value of an Object or Number, and variables of type Number; it shows which
+	// type a ternary or switch with results of several numeric types gets
+	NUMBER("number", Group.EXPRESSION, 1),
 	// a call of a generated method, as an expression of its return type or as a statement
 	CALL("call", Group.EXPRESSION, 1),
 	SWITCH_EXPRESSION("switchExpr", Group.EXPRESSION, 0.2, 14),

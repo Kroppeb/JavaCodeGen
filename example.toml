@@ -51,6 +51,8 @@
 # "concat" = 1
 # "ternary" = 0.3
 # "cast" = 0.3
+# A number of any type given to an Object or Number, `Number n = b ? 1 : 2.0`, and variables of type Number.
+# "number" = 1
 # A call of one of those methods.
 # "call" = 1
 # "switchExpr" = 0.2  # Java 14+

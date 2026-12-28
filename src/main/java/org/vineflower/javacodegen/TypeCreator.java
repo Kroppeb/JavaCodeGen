@@ -32,7 +32,7 @@ public final class TypeCreator {
 		return switch (this.random.nextInt(23)) {
 			case 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 -> this.maybeBox(this.createPrimitiveType());
 			case 11, 12 -> this.createArrayType();
-			case 13, 14, 15 -> BasicType.OBJECT;
+			case 13, 14, 15 -> this.selector.canChoose(Feature.NUMBER) && this.random.nextBoolean() ? BasicType.NUMBER : BasicType.OBJECT;
 			case 16, 17, 18, 19 -> BasicType.STRING;
 			case 20, 21, 22 -> BasicType.ELEMENT_TYPE;
 			default -> throw new IllegalStateException();
@@ -51,6 +51,7 @@ public final class TypeCreator {
 			|| type instanceof RecordType
 			|| type == BasicType.STRING
 			|| type == BasicType.OBJECT
+			|| type == BasicType.NUMBER
 			|| type == BasicType.ELEMENT_TYPE
 			|| type instanceof BasicType basic && basic.isException();
 	}

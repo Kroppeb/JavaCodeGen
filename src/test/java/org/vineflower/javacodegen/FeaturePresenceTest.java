@@ -50,6 +50,9 @@ class FeaturePresenceTest {
 				.anyMatch(p -> ((MethodInvocationTree) p.getLeaf()).getMethodSelect().toString().startsWith("method"))),
 			Arguments.of(Feature.RECORD, has(Tree.Kind.RECORD)),
 			Arguments.of(Feature.RECORD_PATTERN, has(Tree.Kind.DECONSTRUCTION_PATTERN)),
+			Arguments.of(Feature.NUMBER, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.VARIABLE).stream()
+				.map(p -> (VariableTree) p.getLeaf())
+				.anyMatch(v -> v.getInitializer() != null && v.getType().toString().equals("Number"))),
 			Arguments.of(Feature.TERNARY, has(Tree.Kind.CONDITIONAL_EXPRESSION)),
 			Arguments.of(Feature.CAST, has(Tree.Kind.TYPE_CAST)),
 			Arguments.of(Feature.INSTANCEOF, has(Tree.Kind.INSTANCE_OF)),

@@ -232,6 +232,14 @@ public class ExpressionCreator {
 					return new CastExpression(type, this.createExpression(this.randomPrintablePrimitiveOrString(), vars, depth - 1));
 				});
 			}
+			options.add(Feature.NUMBER, () -> this.random.nextInt(3) == 0
+				? this.createExpression(PrimitiveTypes.CHAR, vars, depth - 1)
+				: this.createExpression(BasicType.NUMBER, vars, depth));
+		} else if (type == BasicType.NUMBER) {
+			// without a cast, so the types of all results of a ternary or switch decide what gets boxed
+			options.add(Feature.NUMBER, () -> this.createExpression(
+				this.pick(NUMERIC_TYPES.stream().filter(numeric -> numeric != PrimitiveTypes.CHAR).toList()), vars, depth - 1));
+			options.add(0.1, () -> new LiteralExpression(type, null));
 		} else if (type instanceof RecordType record) {
 			options.add(2, () -> new NewExpression(record, record.components().stream()
 				.map(component -> this.createExpression(component.type(), vars, depth - 1)).toList()));
@@ -280,6 +288,11 @@ public class ExpressionCreator {
 		List<Var> random = readable(vars, BasicType.RANDOM::equals);
 		if (!random.isEmpty()) {
 			options.add(type == PrimitiveTypes.BOOLEAN ? 1 : 0.5, () -> this.randomInput(type, this.pick(random)));
+		}
+
+		List<Var> numbers = readable(vars, BasicType.NUMBER::equals);
+		if (!numbers.isEmpty() && type.isNumeric() && type != PrimitiveTypes.CHAR) {
+			options.add(0.5, () -> new InstanceMethodInvocationExpression(this.read(this.pick(numbers)), type.toJava() + "Value", List.of(), type));
 		}
 
 		List<Var> arrays = readable(vars, t -> t instanceof ArrayType a && a.base() == type);
@@ -806,13 +819,18 @@ public class ExpressionCreator {
 	}
 
 	private Expression createPrint(VarsEntry vars) {
-		List<Var> printable = readable(vars, Type::isPrintable);
+		boolean numbers = this.selector.canChoose(Feature.NUMBER) && this.selector.canChoose(Feature.TERNARY);
+		List<Var> printable = readable(vars, type -> Type.isPrintable(type) || numbers && type == BasicType.OBJECT);
 		Expression value;
 		if (!printable.isEmpty() && this.random.nextInt(4) != 0) {
 			Var var = this.pick(printable);
 			value = this.read(var);
 			if (var.type() instanceof ArrayType array) {
 				value = new StaticMethodInvocationExpression(BasicType.ARRAYS, array.depth() > 1 ? "deepToString" : "toString", List.of(value), BasicType.STRING);
+			} else if (var.type() == BasicType.OBJECT) {
+				// the text of other objects can be an identity hash code
+				this.selector.record(Feature.TERNARY);
+				value = new TernaryExpression(new InstanceofExpression(value, BasicType.NUMBER, null), value, new LiteralExpression(BasicType.OBJECT, null), BasicType.OBJECT);
 			}
 		} else {
 			Type type = this.randomPrintablePrimitiveOrString();
