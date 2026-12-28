@@ -3,17 +3,20 @@ package org.vineflower.javacodegen;
 import org.vineflower.javacodegen.expression.Expression;
 import org.vineflower.javacodegen.statement.Scope;
 import org.vineflower.javacodegen.types.ArrayType;
+import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.vars.Var;
 import org.vineflower.javacodegen.vars.VarsEntry;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
  * What the class being generated has besides its test method, in the order of declaration.
  */
 public final class Members {
+	private final List<RecordType> records = new ArrayList<>();
 	private final List<Field> fields = new ArrayList<>();
 	private final List<Method> methods = new ArrayList<>();
 
@@ -55,6 +58,17 @@ public final class Members {
 		}
 	}
 
+	void add(RecordType type) {
+		this.records.add(type);
+	}
+
+	/**
+	 * The records declared so far.
+	 */
+	List<RecordType> records() {
+		return Collections.unmodifiableList(this.records);
+	}
+
 	int fieldCount() {
 		return this.fields.size();
 	}
@@ -94,6 +108,7 @@ public final class Members {
 	}
 
 	void javaLike(StringBuilder builder, String indentation) {
+		this.records.forEach(type -> type.declarationJavaLike(builder, indentation));
 		for (Field field : this.fields) {
 			builder.append(indentation);
 			if (field.var().kind() == Var.Kind.STATIC_FIELD) {

@@ -11,6 +11,7 @@ import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.types.FunctionalType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
+import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.vars.FinalType;
 import org.vineflower.javacodegen.vars.Var;
@@ -222,18 +223,30 @@ public class ExpressionCreator {
 		} else if (type == BasicType.OBJECT) {
 			options.add(0.5, () -> new LiteralExpression(type, null));
 			options.add(0.3, () -> new NewExpression(type, List.of()));
+			if (depth > 0 && !this.creator.records().isEmpty()) {
+				options.add(1, () -> this.createExpression(this.pick(this.creator.records()), vars, depth - 1));
+			}
 			if (depth > 0 && this.selector.canChoose(Feature.CAST_OBJECT)) {
 				options.add(Feature.CAST, () -> {
 					this.selector.force(Feature.CAST_OBJECT);
 					return new CastExpression(type, this.createExpression(this.randomPrintablePrimitiveOrString(), vars, depth - 1));
 				});
 			}
+		} else if (type instanceof RecordType record) {
+			options.add(2, () -> new NewExpression(record, record.components().stream()
+				.map(component -> this.createExpression(component.type(), vars, depth - 1)).toList()));
+			options.add(0.1, () -> new LiteralExpression(record, null));
 		} else if (type instanceof BasicType basic && basic.isException()) {
 			options.add(1, () -> new NewExpression(
 				BasicType.UNRELATED_EXCEPTIONS.contains(basic) ? basic : this.pick(BasicType.UNRELATED_EXCEPTIONS),
 				List.of()));
 		} else {
 			options.add(1, () -> new LiteralExpression(type, null));
+		}
+
+		List<Expression> components = this.componentsOf(readable(vars, RecordType.class::isInstance), type);
+		if (!components.isEmpty()) {
+			options.add(1, () -> this.pick(components));
 		}
 
 		if (depth > 0) {
@@ -331,6 +344,21 @@ public class ExpressionCreator {
 		if (!lambdaTypes.isEmpty()) {
 			options.addBody(Feature.LAMBDA, () -> this.createLambdaCall(this.pick(lambdaTypes), vars, depth));
 		}
+	}
+
+	/**
+	 * An accessor call for each component of this type.
+	 */
+	private List<Expression> componentsOf(List<Var> records, Type type) {
+		List<Expression> out = new ArrayList<>();
+		for (Var var : records) {
+			for (RecordType.Component component : ((RecordType) var.type()).components()) {
+				if (component.type().equals(type)) {
+					out.add(new InstanceMethodInvocationExpression(this.read(var), component.name(), List.of(), type));
+				}
+			}
+		}
+		return out;
 	}
 
 	private Expression readMaybeIncrementing(Var var) {
@@ -443,21 +471,33 @@ public class ExpressionCreator {
 		if (cast && objects.isEmpty()) {
 			this.selector.force(Feature.INSTANCEOF_CAST);
 		}
+		List<RecordType> records = this.creator.records();
+		RecordType record = !records.isEmpty() && this.random.nextBoolean() ? this.pick(records) : null;
 		Expression operand = cast
-			? new CastExpression(BasicType.OBJECT, this.createExpression(this.randomPrintablePrimitiveOrString(), vars, depth - 1))
+			? new CastExpression(BasicType.OBJECT, this.createExpression(
+				record != null && this.random.nextInt(4) != 0 ? record : this.randomPrintablePrimitiveOrString(), vars, depth - 1))
 			: this.read(this.pick(objects));
-		Type checked = this.random.nextInt(4) == 0 ? BasicType.STRING : this.typeCreator.createPrimitiveType().box();
+		Type checked = record != null ? record
+			: this.random.nextInt(4) == 0 ? BasicType.STRING : this.typeCreator.createPrimitiveType().box();
 
 		if (this.selector.maybe(Feature.INSTANCEOF_PATTERN)) {
 			VarsEntry inner = new VarsEntry(vars);
-			boolean unnamed = this.selector.maybe(Feature.UNNAMED);
-			Var binding = new Var(unnamed ? Var.UNNAMED : inner.nextName(), checked, FinalType.NOT_FINAL);
-			if (!unnamed) {
-				inner.create(binding, true);
+			Pattern pattern;
+			if (record != null && this.selector.maybe(Feature.RECORD_PATTERN)) {
+				List<Var> bindings = new ArrayList<>();
+				pattern = this.createRecordPattern(record, inner, FinalType.NOT_FINAL, bindings);
+				bindings.forEach(binding -> inner.create(binding, true));
+			} else {
+				boolean unnamed = this.selector.maybe(Feature.UNNAMED);
+				Var binding = new Var(unnamed ? Var.UNNAMED : inner.nextName(), checked, FinalType.NOT_FINAL);
+				if (!unnamed) {
+					inner.create(binding, true);
+				}
+				pattern = new Pattern.Binding(binding, false);
 			}
 			inner.freeze();
 			return new BooleanBinaryOperatorExpression(
-				new InstanceofExpression(operand, checked, binding),
+				new InstanceofExpression(operand, checked, pattern),
 				this.createExpression(PrimitiveTypes.BOOLEAN, inner, depth - 1),
 				BooleanBinaryOperatorExpression.Operator.ANDAND);
 		}
@@ -490,6 +530,30 @@ public class ExpressionCreator {
 			}
 		}
 		return new MethodCallExpression(method.name(), arguments, method.returnType());
+	}
+
+	/**
+	 * @param names    gives the bindings their names
+	 * @param bindings receives the variables the pattern declares
+	 */
+	public Pattern createRecordPattern(RecordType type, VarsEntry names, FinalType bindingsFinal, List<Var> bindings) {
+		List<Pattern> components = new ArrayList<>();
+		for (RecordType.Component component : type.components()) {
+			if (component.type() instanceof RecordType nested && this.selector.maybe(Feature.RECORD_PATTERN)) {
+				components.add(this.createRecordPattern(nested, names, bindingsFinal, bindings));
+			} else if (this.selector.maybe(Feature.UNNAMED)) {
+				components.add(new Pattern.Unnamed());
+			} else {
+				// a narrower type doesn't match every value
+				Type narrower = component.type() == BasicType.OBJECT && this.random.nextBoolean()
+					? this.random.nextInt(4) == 0 ? BasicType.STRING : this.typeCreator.createPrimitiveType().box()
+					: null;
+				Var var = new Var(names.nextName(), narrower == null ? component.type() : narrower, bindingsFinal);
+				bindings.add(var);
+				components.add(new Pattern.Binding(var, narrower == null && this.random.nextInt(3) == 0));
+			}
+		}
+		return new Pattern.Deconstruction(type, components);
 	}
 
 	// ---- expressions with statement bodies

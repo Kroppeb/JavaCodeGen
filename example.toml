@@ -59,6 +59,10 @@
 # An array with its elements, `new int[]{1, 2}`, rather than `new int[2]`.
 # "arrayInitializer" = 1.5
 # -- optional parts, each against a fixed weight of 1 for "no"
+# Another record in the class, up to 2, used as a type like the others and in patterns.
+# "record" = 0.7  # Java 16+
+# A record pattern, `Record1(int x, var y)`, rather than `Record1 r`.
+# "record.pattern" = 1.5  # Java 21+
 # Another field in the class, up to 6. Statements and expressions use fields like local variables.
 # "field" = 1.5
 # Another method in the class, up to 3, with parameters and mostly a return value.

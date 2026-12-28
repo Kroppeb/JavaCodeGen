@@ -8,8 +8,10 @@ import org.vineflower.javacodegen.expression.Expression;
 import org.vineflower.javacodegen.expression.CaseLabels;
 import org.vineflower.javacodegen.expression.LiteralExpression;
 import org.vineflower.javacodegen.expression.NewExpression;
+import org.vineflower.javacodegen.expression.Pattern;
 import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
+import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.vars.FinalType;
 import org.vineflower.javacodegen.vars.Var;
@@ -21,7 +23,7 @@ import java.util.Random;
 import java.util.function.Predicate;
 
 public class PatternSwitchContext implements SwitchContext {
-	private static List<Type> POSSIBLE = List.of(
+	private static final List<Type> BASIC = List.of(
 		PrimitiveTypes.BOOLEAN.box(),
 		PrimitiveTypes.BYTE.box(),
 		PrimitiveTypes.CHAR.box(),
@@ -35,14 +37,23 @@ public class PatternSwitchContext implements SwitchContext {
 	);
 
 
+	// after a record pattern, javac 21 takes the > in `when (a > b)` for the end of type arguments; 25 doesn't
+	private static final java.util.regex.Pattern UNPARSABLE_GUARD = java.util.regex.Pattern.compile("^\\(.*>(?!=)");
+
+	private final List<Type> possible;
 	private final List<Type> usedTypes = new ArrayList<>();
 	private final FeatureSelector selector;
 	// every branch needs a type of its own, so only the types beyond those can go to extra patterns
 	private int branches;
 	private int extraPatterns;
 
-	public PatternSwitchContext(FeatureSelector selector) {
+	/**
+	 * @param records the records of the class, which can be matched too
+	 */
+	public PatternSwitchContext(FeatureSelector selector, List<RecordType> records) {
 		this.selector = selector;
+		this.possible = new ArrayList<>(records);
+		this.possible.addAll(BASIC);
 	}
 
 	private VarsEntry localInVars;
@@ -64,7 +75,7 @@ public class PatternSwitchContext implements SwitchContext {
 
 	@Override
 	public int modifyBranchAmt(int rawIn) {
-		this.branches = Math.min(rawIn, POSSIBLE.size());
+		this.branches = Math.min(rawIn, this.possible.size());
 		return this.branches;
 	}
 
@@ -75,13 +86,13 @@ public class PatternSwitchContext implements SwitchContext {
 
 	@Override
 	public Expression makeCaseLiteral(ExpressionCreator expressionCreator) {
-		Type type = POSSIBLE.get(expressionCreator.getRandom().nextInt(POSSIBLE.size()));
+		Type type = this.possible.get(expressionCreator.getRandom().nextInt(this.possible.size()));
 		while (this.usedTypes.contains(type)) {
-			type = POSSIBLE.get(expressionCreator.getRandom().nextInt(POSSIBLE.size()));
+			type = this.possible.get(expressionCreator.getRandom().nextInt(this.possible.size()));
 		}
 		boolean afterPattern = this.usedTypes.stream().anyMatch(t -> t != Type.NULL);
 		if (type == Type.NULL && afterPattern && !this.selector.maybe(Feature.SWITCH_NULL_AFTER_PATTERN)) {
-			List<Type> others = POSSIBLE.stream().filter(t -> t != Type.NULL && !this.usedTypes.contains(t)).toList();
+			List<Type> others = this.possible.stream().filter(t -> t != Type.NULL && !this.usedTypes.contains(t)).toList();
 			if (others.isEmpty()) {
 				this.selector.force(Feature.SWITCH_NULL_AFTER_PATTERN);
 			} else {
@@ -95,43 +106,60 @@ public class PatternSwitchContext implements SwitchContext {
 			return new LiteralExpression(BasicType.OBJECT, null);
 		}
 
-		int spare = POSSIBLE.size() - this.branches - this.extraPatterns;
-		List<Type> free = POSSIBLE.stream().filter(t -> t != Type.NULL && !this.usedTypes.contains(t)).toList();
+		int spare = this.possible.size() - this.branches - this.extraPatterns;
+		List<Type> free = this.possible.stream().filter(t -> t != Type.NULL && !this.usedTypes.contains(t)).toList();
 		if (spare > 0 && !free.isEmpty() && this.selector.canChoose(Feature.UNNAMED) && this.selector.maybe(Feature.SWITCH_MULTI_PATTERN)) {
-			List<CaseLabels.TypePattern> patterns = new ArrayList<>();
-			patterns.add(new CaseLabels.TypePattern(new Var(Var.UNNAMED, type, FinalType.NOT_FINAL), null));
+			List<Pattern> patterns = new ArrayList<>();
+			patterns.add(unnamed(type));
 			int extra = Math.min(1 + expressionCreator.getRandom().nextInt(2), Math.min(spare, free.size()));
 			List<Type> pool = new ArrayList<>(free);
 			for (int i = 0; i < extra; i++) {
 				Type other = pool.remove(expressionCreator.getRandom().nextInt(pool.size()));
 				this.usedTypes.add(other);
-				patterns.add(new CaseLabels.TypePattern(new Var(Var.UNNAMED, other, FinalType.NOT_FINAL), null));
+				patterns.add(unnamed(other));
 			}
 			this.extraPatterns += extra;
 			return new CaseLabels.Patterns(patterns);
 		}
 
-		boolean unnamed = this.selector.maybe(Feature.UNNAMED);
+		boolean deconstructed = type instanceof RecordType && this.selector.maybe(Feature.RECORD_PATTERN);
+		boolean unnamed = !deconstructed && this.selector.maybe(Feature.UNNAMED);
 		boolean guarded = !unnamed && this.selector.maybe(Feature.SWITCH_GUARD);
-		// a guard can only read locals that are effectively final, its binding too
-		Var var = new Var(unnamed ? Var.UNNAMED : localInVars.nextName(), type, guarded ? FinalType.IMPLICIT_FINAL : FinalType.NOT_FINAL);
-		if (!unnamed) {
-			localInVars.create(var, true);
+		// a guard can only read locals that are effectively final, its bindings too
+		FinalType bindingsFinal = guarded ? FinalType.IMPLICIT_FINAL : FinalType.NOT_FINAL;
+		Pattern pattern;
+		List<Var> bindings = new ArrayList<>();
+		if (deconstructed) {
+			pattern = expressionCreator.createRecordPattern((RecordType) type, localInVars, bindingsFinal, bindings);
+		} else if (unnamed) {
+			pattern = unnamed(type);
+		} else {
+			Var var = new Var(localInVars.nextName(), type, bindingsFinal);
+			bindings.add(var);
+			pattern = new Pattern.Binding(var, false);
 		}
+		bindings.forEach(var -> localInVars.create(var, true));
 
 		Expression guard = null;
 		if (guarded) {
-			// whether the other locals will stay effectively final isn't known yet, so the guard only reads its binding and fields
+			// whether the other locals will stay effectively final isn't known yet, so the guard only reads its bindings and fields
 			VarsEntry guardVars = new VarsEntry();
 			localInVars.vars.keySet().stream().filter(Var::isField).forEach(field -> guardVars.create(field, true));
-			guardVars.create(var, true);
+			bindings.forEach(var -> guardVars.create(var, true));
 			guardVars.freeze();
 			// a guard that is the constant false doesn't compile
 			try (var ignored = this.selector.enter(Frame.GUARD)) {
 				guard = expressionCreator.buildLoopCondition(guardVars);
 			}
+			if (deconstructed && UNPARSABLE_GUARD.matcher(guard.toJava()).find()) {
+				guard = null;
+			}
 		}
-		return new CaseLabels.TypePattern(var, guard);
+		return new CaseLabels.GuardedPattern(pattern, guard);
+	}
+
+	private static Pattern unnamed(Type type) {
+		return new Pattern.Binding(new Var(Var.UNNAMED, type, FinalType.NOT_FINAL), false);
 	}
 
 	@Override

@@ -4,21 +4,31 @@ import org.vineflower.javacodegen.config.Feature;
 import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
+import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.Type;
 
+import java.util.List;
 import java.util.Random;
 
 public final class TypeCreator {
 	private final Random random;
 	private final FeatureSelector selector;
+	private final List<RecordType> records;
 
-	public TypeCreator(Random random, FeatureSelector selector) {
+	/**
+	 * @param records a live view of the records declared so far
+	 */
+	public TypeCreator(Random random, FeatureSelector selector, List<RecordType> records) {
 		this.random = random;
 		this.selector = selector;
+		this.records = records;
 	}
 
 
 	public Type createType() {
+		if (!this.records.isEmpty() && this.random.nextInt(6) == 0) {
+			return this.records.get(this.random.nextInt(this.records.size()));
+		}
 		return switch (this.random.nextInt(23)) {
 			case 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 -> this.maybeBox(this.createPrimitiveType());
 			case 11, 12 -> this.createArrayType();
@@ -38,6 +48,7 @@ public final class TypeCreator {
 		}
 		return type instanceof PrimitiveTypes
 			|| type instanceof PrimitiveTypes.Boxed
+			|| type instanceof RecordType
 			|| type == BasicType.STRING
 			|| type == BasicType.OBJECT
 			|| type == BasicType.ELEMENT_TYPE

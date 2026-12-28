@@ -40,6 +40,10 @@ public enum Feature {
 	SWITCH_ENUM("switch.enum", Group.SWITCH_KIND, 1),
 	SWITCH_PATTERN("switch.pattern", Group.SWITCH_KIND, 1, 21),
 
+	// another record declaration, up to two
+	RECORD("record", Group.MAYBE, 0.7, 16),
+	// Point(int x, var y) instead of Point p, also for a component that is a record
+	RECORD_PATTERN("record.pattern", Group.MAYBE, 1.5, 21),
 	// another field, up to six; 1.5 against 1 gives 1.4 on average
 	FIELD("field", Group.MAYBE, 1.5),
 

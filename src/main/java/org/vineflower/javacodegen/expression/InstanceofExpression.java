@@ -2,12 +2,11 @@ package org.vineflower.javacodegen.expression;
 
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.Type;
-import org.vineflower.javacodegen.vars.Var;
 
 /**
- * @param binding the pattern variable, or null for a plain type test
+ * @param pattern null for a plain type test
  */
-public record InstanceofExpression(Expression expression, Type checkedType, Var binding) implements Expression {
+public record InstanceofExpression(Expression expression, Type checkedType, Pattern pattern) implements Expression {
 	@Override
 	public Type type() {
 		return PrimitiveTypes.BOOLEAN;
@@ -17,9 +16,10 @@ public record InstanceofExpression(Expression expression, Type checkedType, Var 
 	public void javaLike(StringBuilder builder) {
 		Expression.nested(this.expression, builder);
 		builder.append(" instanceof ");
-		this.checkedType.javaLike(builder);
-		if (this.binding != null) {
-			builder.append(' ').append(this.binding.name());
+		if (this.pattern != null) {
+			this.pattern.javaLike(builder);
+		} else {
+			this.checkedType.javaLike(builder);
 		}
 	}
 }

@@ -13,6 +13,7 @@ import org.vineflower.javacodegen.statement.*;
 import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
+import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.vars.FinalType;
 import org.vineflower.javacodegen.vars.Var;
@@ -24,17 +25,18 @@ import java.util.stream.Stream;
 
 public class Creator {
 	private final Random random;
+	private final Members members = new Members();
 	private final GeneratorConfig config;
 	private final FeatureSelector selector;
 	private final TypeCreator typeCreator;
 	private final ExpressionCreator expressionCreator;
 	// Most statements don't shrink the size of their bodies, so with unlucky weights nesting could go on forever.
 	private static final int MAX_STATEMENT_DEPTH = 30;
+	private static final int MAX_RECORDS = 2;
 	private static final int MAX_FIELDS = 6;
 	private static final int MAX_METHODS = 3;
 	// a call can be in a loop in another method, so big methods would often run out of fuel
 	private static final double METHOD_SIZE = 0.5;
-	private final Members members = new Members();
 	private int statementDepth = 0;
 	// whether the member being generated is static
 	private boolean inStatic = false;
@@ -43,7 +45,7 @@ public class Creator {
 		this.random = new Random(seed);
 		this.config = config;
 		this.selector = new FeatureSelector(config, seed, new Random(this.random.nextLong()));
-		this.typeCreator = new TypeCreator(new Random(this.random.nextLong()), this.selector);
+		this.typeCreator = new TypeCreator(new Random(this.random.nextLong()), this.selector, this.members.records());
 		this.expressionCreator = new ExpressionCreator(new Random(this.random.nextLong()), this.selector, this.typeCreator);
 		this.expressionCreator.setCreator(this);
 	}
@@ -221,7 +223,7 @@ public class Creator {
 			case SWITCH_STRING -> new StringSwitchContext();
 			case SWITCH_INT -> new IntegralSwitchContext(this.selector.canChoose(Feature.BOXED));
 			case SWITCH_ENUM -> new EnumSwitchContext(this.expressionCreator.elementTypeConstants());
-			case SWITCH_PATTERN -> new PatternSwitchContext(this.selector);
+			case SWITCH_PATTERN -> new PatternSwitchContext(this.selector, this.members.records());
 			default -> throw new IllegalStateException();
 		};
 	}
@@ -808,6 +810,9 @@ public class Creator {
 		Params params = this.params(this.config.size());
 		Context context = new Context(this.typeCreator, this.expressionCreator, this.selector, params, true, null);
 
+		while (this.members.records().size() < MAX_RECORDS && this.selector.maybe(Feature.RECORD)) {
+			this.members.add(this.createRecord());
+		}
 		while (this.members.fieldCount() < MAX_FIELDS && this.selector.maybe(Feature.FIELD)) {
 			this.members.add(this.createField());
 		}
@@ -830,6 +835,18 @@ public class Creator {
 			return base instanceof Return || base instanceof Throw;
 		});
 		return new GeneratedMethod(this.members, scope, this.selector.swarmDescription());
+	}
+
+	private RecordType createRecord() {
+		List<RecordType.Component> components = new ArrayList<>();
+		for (int i = 1 + this.random.nextInt(3); i > 0; i--) {
+			components.add(new RecordType.Component("part" + (components.size() + 1), this.typeCreator.createType()));
+		}
+		return new RecordType("Record" + (this.members.records().size() + 1), components);
+	}
+
+	List<RecordType> records() {
+		return this.members.records();
 	}
 
 	private Members.Field createField() {

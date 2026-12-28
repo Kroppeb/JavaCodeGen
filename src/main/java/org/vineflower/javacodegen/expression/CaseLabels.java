@@ -1,7 +1,6 @@
 package org.vineflower.javacodegen.expression;
 
 import org.vineflower.javacodegen.types.Type;
-import org.vineflower.javacodegen.vars.Var;
 
 import java.util.List;
 
@@ -42,9 +41,9 @@ public final class CaseLabels {
 	}
 
 	/**
-	 * Several unnamed type patterns in one case label.
+	 * Several patterns in one case label, which can't have named bindings.
 	 */
-	public record Patterns(List<TypePattern> patterns) implements Expression {
+	public record Patterns(List<Pattern> patterns) implements Expression {
 		@Override
 		public Type type() {
 			return null;
@@ -64,16 +63,15 @@ public final class CaseLabels {
 	/**
 	 * @param guard the condition after {@code when}, or null
 	 */
-	public record TypePattern(Var binding, Expression guard) implements Expression {
+	public record GuardedPattern(Pattern pattern, Expression guard) implements Expression {
 		@Override
 		public Type type() {
-			return this.binding.type();
+			return null;
 		}
 
 		@Override
 		public void javaLike(StringBuilder builder) {
-			this.binding.type().javaLike(builder);
-			builder.append(' ').append(this.binding.name());
+			this.pattern.javaLike(builder);
 			if (this.guard != null) {
 				builder.append(" when ");
 				this.guard.javaLike(builder);

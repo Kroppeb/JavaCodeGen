@@ -26,8 +26,9 @@ class ReadLocalsTest {
 	private static final Pattern PC = Pattern.compile("^\\s+(\\d+): ");
 	private static final Pattern LINE = Pattern.compile("^\\s+line (\\d+): (\\d+)$");
 	private static final Pattern LVT_ROW = Pattern.compile("^\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+\\S+\\s+\\S+$");
-	// a local variable declaration statement with a value, as without one a store on its line is from something else; not a for, for-each, try-with-resources or pattern
-	private static final Pattern DECLARATION = Pattern.compile("^\\s*[A-Z]?[a-zA-Z]+(\\[])*\\s+vvv\\d+\\b.*=");
+	private static final Pattern NO_FALL_THROUGH = Pattern.compile(": (?:goto|goto_w|athrow|[ilfda]?return)\\b");
+	// a local variable declaration statement, not a for, for-each, try-with-resources or pattern
+	private static final Pattern DECLARATION = Pattern.compile("^\\s*[A-Z]?[a-zA-Z]+(\\[])*\\s+vvv\\d+\\b");
 
 	@Test
 	void declaredLocalsGetATableEntry(@TempDir Path out) throws IOException {
@@ -68,7 +69,8 @@ class ReadLocalsTest {
 					Matcher store = STORE.matcher(rows[i]);
 					Matcher line = LINE.matcher(rows[i]);
 					Matcher entry = LVT_ROW.matcher(rows[i]);
-					if (store.matches() && i + 1 < rows.length) {
+					// after an instruction that doesn't continue, it stores the exception at the start of a handler
+					if (store.matches() && i + 1 < rows.length && !NO_FALL_THROUGH.matcher(rows[i - 1]).find()) {
 						Matcher next = PC.matcher(rows[i + 1]);
 						if (next.find()) {
 							int slot = Integer.parseInt(store.group(2) != null ? store.group(2) : store.group(3));

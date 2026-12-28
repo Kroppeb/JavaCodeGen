@@ -21,6 +21,9 @@ public interface Type {
 			return basic == BasicType.STRING || basic == BasicType.ELEMENT_TYPE || basic.isException();
 		} else if (type instanceof ArrayType array) {
 			return isPrintable(array.base());
+		} else if (type instanceof RecordType record) {
+			// its text has the components, and that of an array is an identity hash code
+			return record.components().stream().allMatch(component -> !(component.type() instanceof ArrayType) && isPrintable(component.type()));
 		}
 		return false;
 	}

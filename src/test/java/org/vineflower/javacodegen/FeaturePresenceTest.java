@@ -48,6 +48,8 @@ class FeaturePresenceTest {
 				.anyMatch(p -> p.getLeaf().toString().contains("... vvv"))),
 			Arguments.of(Feature.CALL, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.METHOD_INVOCATION).stream()
 				.anyMatch(p -> ((MethodInvocationTree) p.getLeaf()).getMethodSelect().toString().startsWith("method"))),
+			Arguments.of(Feature.RECORD, has(Tree.Kind.RECORD)),
+			Arguments.of(Feature.RECORD_PATTERN, has(Tree.Kind.DECONSTRUCTION_PATTERN)),
 			Arguments.of(Feature.TERNARY, has(Tree.Kind.CONDITIONAL_EXPRESSION)),
 			Arguments.of(Feature.CAST, has(Tree.Kind.TYPE_CAST)),
 			Arguments.of(Feature.INSTANCEOF, has(Tree.Kind.INSTANCE_OF)),
@@ -78,6 +80,8 @@ class FeaturePresenceTest {
 			config = config.withWeight(Feature.INSTANCEOF, 3);
 		} else if (feature == Feature.SWITCH_EXPRESSION_BLOCK) {
 			config = config.withWeight(Feature.SWITCH_EXPRESSION, 2);
+		} else if (feature == Feature.RECORD_PATTERN) {
+			config = config.withWeight(Feature.RECORD, 5).withWeight(Feature.INSTANCEOF, 2);
 		} else if (feature == Feature.METHOD_VARARGS) {
 			config = config.withWeight(Feature.METHOD, 5);
 		} else if (feature == Feature.CATCH_MULTI) {
