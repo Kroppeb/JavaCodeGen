@@ -5,6 +5,7 @@ import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.InstanceOfTree;
 import com.sun.source.tree.LambdaExpressionTree;
+import com.sun.source.tree.NewArrayTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.TryTree;
 import com.sun.source.tree.VariableTree;
@@ -37,6 +38,8 @@ class FeaturePresenceTest {
 	static Stream<Arguments> features() {
 		return Stream.of(
 			Arguments.of(Feature.DO_WHILE, has(Tree.Kind.DO_WHILE_LOOP)),
+			Arguments.of(Feature.ARRAY_INITIALIZER, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.NEW_ARRAY).stream()
+				.anyMatch(p -> ((NewArrayTree) p.getLeaf()).getInitializers() != null)),
 			Arguments.of(Feature.TERNARY, has(Tree.Kind.CONDITIONAL_EXPRESSION)),
 			Arguments.of(Feature.CAST, has(Tree.Kind.TYPE_CAST)),
 			Arguments.of(Feature.INSTANCEOF, has(Tree.Kind.INSTANCE_OF)),

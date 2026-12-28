@@ -184,6 +184,15 @@ public class ExpressionCreator {
 			options.add(2, () -> new ArrayCreationExpression(
 				array, new LiteralExpression(PrimitiveTypes.INT, this.random.nextInt(4))));
 			options.add(0.1, () -> new LiteralExpression(array, null));
+			if (depth > 0) {
+				options.add(Feature.ARRAY_INITIALIZER, () -> {
+					List<Expression> elements = new ArrayList<>();
+					for (int i = this.random.nextInt(5); i > 0; i--) {
+						elements.add(this.createExpression(array.componentType(), vars, depth - 1));
+					}
+					return new ArrayInitializerExpression(array, elements);
+				});
+			}
 		} else if (type == BasicType.STRING) {
 			options.add(1, () -> this.createRandomString(3));
 			if (depth > 0) {

@@ -54,6 +54,8 @@
 # "switchExpr" = 0.2  # Java 14+
 # "lambda" = 0.2
 # "instanceof" = 0.3
+# An array with its elements, `new int[]{1, 2}`, rather than `new int[2]`.
+# "arrayInitializer" = 1.5
 # -- optional parts, each against a fixed weight of 1 for "no"
 # "try.resource" = 0.5
 # A finally block, with or without catch clauses, rather than only catch clauses.

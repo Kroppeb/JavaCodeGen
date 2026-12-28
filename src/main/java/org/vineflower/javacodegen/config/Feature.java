@@ -73,6 +73,8 @@ public enum Feature {
 	CAST("cast", Group.EXPRESSION, 0.3),
 	SWITCH_EXPRESSION("switchExpr", Group.EXPRESSION, 0.2, 14),
 	LAMBDA("lambda", Group.EXPRESSION, 0.2),
+	// new int[]{1, 2}, against new int[2]
+	ARRAY_INITIALIZER("arrayInitializer", Group.EXPRESSION, 1.5),
 	INSTANCEOF("instanceof", Group.EXPRESSION, 0.3),
 	INSTANCEOF_PATTERN("instanceof.pattern", Group.MAYBE, 1, 16),
 	// a numeric cast to a wider type, e.g. (float) of a byte, against one that isn't
