@@ -53,4 +53,11 @@ class SignaturesTest {
 		assertEquals(Signatures.of(Report.Category.RECOMPILE_ERROR, "A.java:1: error: variable vvv1 is already defined in method test(Random)"),
 			Signatures.of(Report.Category.RECOMPILE_ERROR, "A.java:1: error: variable var9_1 is already defined in method test(Random)"));
 	}
+
+	@Test
+	void theEnclosingClassOfARecordDoesntMatter() {
+		assertEquals(
+			Signatures.of(Report.Category.RECOMPILE_ERROR, "A.java:1: error: incompatible types: Record1 cannot be converted to float"),
+			Signatures.of(Report.Category.RECOMPILE_ERROR, "A.java:1: error: incompatible types: FuzzedClass_58.Record1 cannot be converted to float"));
+	}
 }

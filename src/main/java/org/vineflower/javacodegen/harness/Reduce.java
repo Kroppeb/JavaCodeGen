@@ -57,7 +57,7 @@ public final class Reduce {
 
 		// a class can be reduced for each of its signatures
 		String slug = signature.toLowerCase().replaceAll("[^a-z0-9]+", "-").replaceAll("^-|-$", "");
-		Path target = output.resolve("reduced").resolve(className).resolve(slug.substring(0, Math.min(slug.length(), 48)));
+		Path target = output.resolve("reduced").resolve(className).resolve(slug.substring(0, Math.min(slug.length(), 120)));
 		Files2.recreateDirectory(target);
 		String original = Harness.read(output.resolve("fuzzed").resolve(className + ".java"));
 		reduce(config, className, category, signature, original, target.resolve("work"),

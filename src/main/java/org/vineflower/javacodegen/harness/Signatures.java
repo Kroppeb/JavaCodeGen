@@ -47,6 +47,7 @@ final class Signatures {
 			.replaceAll("\"(?:[^\"\\\\]|\\\\.)*\"", "S")
 			// javac qualifies types in some messages, depending on how it's invoked
 			.replaceAll("\\b(?:[a-z]\\w*\\.)+([A-Z])", "$1")
+			.replaceAll("\\b" + Harness.CLASS_PREFIX + "\\w+\\.(?=[A-Z])", "")
 			.replace("<nulltype>", "<null>")
 			.replaceAll("\\b(?:vvv|var)\\d+(?:x+|_\\d+)?\\b", "V")
 			.replaceAll("\\b(field|method|Record|part)\\d+\\b", "$1N")
