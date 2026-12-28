@@ -9,7 +9,7 @@ public record UnaryOperatorExpression(Expression inner, Operator operator) imple
 		if (this.operator.changesValue()) {
 			return this.inner.type();
 		}
-		return this.operator == Operator.NOT ? PrimitiveTypes.BOOLEAN : ((PrimitiveTypes) this.inner.type()).promoted();
+		return this.operator == Operator.NOT ? PrimitiveTypes.BOOLEAN : PrimitiveTypes.unboxed(this.inner.type()).promoted();
 	}
 
 	@Override

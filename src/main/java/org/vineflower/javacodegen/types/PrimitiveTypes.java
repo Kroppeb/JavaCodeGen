@@ -1,5 +1,7 @@
 package org.vineflower.javacodegen.types;
 
+import org.jetbrains.annotations.Nullable;
+
 public enum PrimitiveTypes implements Type {
 	BOOLEAN("boolean", "Boolean"),
 	BYTE("byte", "Byte"),
@@ -21,6 +23,13 @@ public enum PrimitiveTypes implements Type {
 
 	public Boxed box() {
 		return this.boxed;
+	}
+
+	/**
+	 * @return the primitive type of a primitive or boxed type, null for any other
+	 */
+	public static @Nullable PrimitiveTypes unboxed(Type type) {
+		return type instanceof Boxed boxed ? boxed.type : type instanceof PrimitiveTypes primitive ? primitive : null;
 	}
 
 	public boolean isNumeric() {

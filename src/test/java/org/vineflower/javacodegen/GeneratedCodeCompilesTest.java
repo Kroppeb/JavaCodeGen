@@ -3,6 +3,7 @@ package org.vineflower.javacodegen;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.vineflower.javacodegen.config.Feature;
 import org.vineflower.javacodegen.config.GeneratorConfig;
 import org.vineflower.javacodegen.config.SwarmConfig;
 
@@ -25,6 +26,7 @@ class GeneratedCodeCompilesTest {
 			Arguments.of("default", defaults),
 			Arguments.of("java8", defaults.withJavaVersion(8)),
 			Arguments.of("java17", defaults.withJavaVersion(17)),
+			Arguments.of("boxed", defaults.withWeight(Feature.BOXED, 5)),
 			Arguments.of("labels", defaults.withLabels(true)),
 			Arguments.of("swarm", defaults.withSwarm(SwarmConfig.enabledWithDefaults())),
 			Arguments.of("swarm-labels-java11", defaults.withJavaVersion(11).withLabels(true).withSwarm(SwarmConfig.enabledWithDefaults()))

@@ -36,7 +36,7 @@ public class Creator {
 		this.random = new Random(seed);
 		this.config = config;
 		this.selector = new FeatureSelector(config, seed, new Random(this.random.nextLong()));
-		this.typeCreator = new TypeCreator(new Random(this.random.nextLong()));
+		this.typeCreator = new TypeCreator(new Random(this.random.nextLong()), this.selector);
 		this.expressionCreator = new ExpressionCreator(new Random(this.random.nextLong()), this.selector, this.typeCreator);
 		this.expressionCreator.setCreator(this);
 	}
@@ -211,7 +211,7 @@ public class Creator {
 	private SwitchContext switchContext(Feature kind) {
 		return switch (kind) {
 			case SWITCH_STRING -> new StringSwitchContext();
-			case SWITCH_INT -> new IntegralSwitchContext();
+			case SWITCH_INT -> new IntegralSwitchContext(this.selector.canChoose(Feature.BOXED));
 			case SWITCH_ENUM -> new EnumSwitchContext(this.expressionCreator.elementTypeConstants());
 			case SWITCH_PATTERN -> new PatternSwitchContext(this.selector);
 			default -> throw new IllegalStateException();

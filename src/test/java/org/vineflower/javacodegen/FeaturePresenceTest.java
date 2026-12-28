@@ -50,7 +50,10 @@ class FeaturePresenceTest {
 			Arguments.of(Feature.CATCH_EXTRA, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.TRY).stream()
 				.anyMatch(p -> ((TryTree) p.getLeaf()).getCatches().size() >= 3)),
 			Arguments.of(Feature.CATCH_THROWABLE, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.CATCH).stream()
-				.anyMatch(p -> ((CatchTree) p.getLeaf()).getParameter().getType().toString().equals("Throwable")))
+				.anyMatch(p -> ((CatchTree) p.getLeaf()).getParameter().getType().toString().equals("Throwable"))),
+			Arguments.of(Feature.BOXED, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.VARIABLE).stream()
+				.anyMatch(p -> p.getParentPath().getLeaf().getKind() == Tree.Kind.BLOCK
+					&& ((VariableTree) p.getLeaf()).getType().toString().equals("Integer")))
 		);
 	}
 

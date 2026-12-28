@@ -87,6 +87,9 @@
 # "switch.multiPattern" = 0.5  # Java 22+
 # A guard on a pattern switch case, `case Integer x when x > 3`.
 # "switch.guard" = 0.5  # Java 21+
+# A variable or array of a boxed type, `Integer` instead of `int`, with values that are boxed and unboxed
+# implicitly, and sometimes null. 0 also stops pattern bindings like `case Integer x` from being unboxed.
+# "boxed" = 0.2
 
 # Multiply the weight of a feature in a context. ">" separates nested constructs, not necessarily
 # directly nested: "finally > switch > throw" is a throw anywhere in a switch anywhere in a finally.
@@ -103,7 +106,8 @@
 # - every expression feature (binary, concat, ternary, cast, instanceof, assign, compoundAssign,
 #   increment, print, lambda, switchExpr, ...) for its operands, with its options like
 #   cast.widening, cast.object, ternary.constant, instanceof.cast and instanceof.pattern; inlineIncrement is an
-#   option of the expression it's read in, readLocals of the innermost construct around the block
+#   option of the expression it's read in, readLocals of the innermost construct around the block, boxed of
+#   the innermost construct around the declaration
 [rules]
 # "finally > switch > throw" = 0
 

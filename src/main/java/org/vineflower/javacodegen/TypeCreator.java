@@ -1,5 +1,6 @@
 package org.vineflower.javacodegen;
 
+import org.vineflower.javacodegen.config.Feature;
 import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
@@ -9,16 +10,17 @@ import java.util.Random;
 
 public final class TypeCreator {
 	private final Random random;
+	private final FeatureSelector selector;
 
-	public TypeCreator(Random random) {
+	public TypeCreator(Random random, FeatureSelector selector) {
 		this.random = random;
+		this.selector = selector;
 	}
 
 
 	public Type createType() {
 		return switch (this.random.nextInt(23)) {
-			case 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 -> this.createPrimitiveType();
-			case 10 -> this.createPrimitiveType(); //.Box();
+			case 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 -> this.maybeBox(this.createPrimitiveType());
 			case 11, 12 -> this.createArrayType();
 			case 13, 14, 15 -> BasicType.OBJECT;
 			case 16, 17, 18, 19 -> BasicType.STRING;
@@ -47,11 +49,12 @@ public final class TypeCreator {
 	}
 
 	public Type createNumericalType() {
-		return switch (this.random.nextInt(10)) {
-			case 0, 1, 2, 3, 4, 5, 6, 7, 9 -> this.createNumericalPrimitiveType();
-			case 8 -> this.createNumericalPrimitiveType();// .Box();
-			default -> throw new IllegalStateException();
-		};
+		this.random.nextInt(10); // keeps the programs of older seeds
+		return this.maybeBox(this.createNumericalPrimitiveType());
+	}
+
+	private Type maybeBox(PrimitiveTypes type) {
+		return this.selector.maybe(Feature.BOXED) ? type.box() : type;
 	}
 
 

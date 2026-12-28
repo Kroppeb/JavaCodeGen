@@ -51,13 +51,17 @@ class RulesAndLimitsTest {
 			for (TreePath path : SourceTrees.find(unit, Tree.Kind.THROW)) {
 				boolean inSwitch = false;
 				boolean inSwitchInFinally = false;
+				Tree child = null;
 				for (TreePath p = path; p != null; p = p.getParentPath()) {
-					if (p.getLeaf().getKind() == Tree.Kind.SWITCH) {
+					// the switch frame only covers the case bodies, not the selector or guards
+					if (p.getLeaf() instanceof CaseTree switchCase && p.getParentPath().getLeaf().getKind() == Tree.Kind.SWITCH
+						&& child != switchCase.getGuard()) {
 						inSwitch = true;
 					}
 					if (inSwitch && isFinallyBlock(p)) {
 						inSwitchInFinally = true;
 					}
+					child = p.getLeaf();
 				}
 				assertTrue(!inSwitchInFinally, generated.source());
 				if (inSwitch) {

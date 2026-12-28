@@ -11,7 +11,15 @@ import org.vineflower.javacodegen.vars.Var;
 import java.util.function.Predicate;
 
 public class IntegralSwitchContext implements SwitchContext {
+	private final boolean boxed;
 	private @Nullable Var var;
+
+	/**
+	 * @param boxed whether the selector can be a boxed variable
+	 */
+	public IntegralSwitchContext(boolean boxed) {
+		this.boxed = boxed;
+	}
 
 	@Override
 	public Type getType(boolean isDefault) {
@@ -40,7 +48,7 @@ public class IntegralSwitchContext implements SwitchContext {
 
 	// char case labels are 'a' to 'z', see ExpressionCreator.createPrimitiveConstantExpression
 	private int labelCount() {
-		return this.var != null && this.var.type() == PrimitiveTypes.CHAR ? 26 : Integer.MAX_VALUE;
+		return this.var != null && PrimitiveTypes.unboxed(this.var.type()) == PrimitiveTypes.CHAR ? 26 : Integer.MAX_VALUE;
 	}
 
 	@Override
@@ -50,11 +58,11 @@ public class IntegralSwitchContext implements SwitchContext {
 
 	@Override
 	public Expression makeCaseLiteral(ExpressionCreator expressionCreator) {
-		return expressionCreator.createPrimitiveConstantExpression((PrimitiveTypes) getType(var == null));
+		return expressionCreator.createPrimitiveConstantExpression(PrimitiveTypes.unboxed(getType(var == null)));
 	}
 
 	@Override
 	public Predicate<Type> buildFilter() {
-		return t -> t instanceof PrimitiveTypes pt && pt.promotesToInt();
+		return t -> (this.boxed ? PrimitiveTypes.unboxed(t) : t) instanceof PrimitiveTypes pt && pt.promotesToInt();
 	}
 }

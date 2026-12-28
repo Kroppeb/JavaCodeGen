@@ -1,5 +1,6 @@
 package org.vineflower.javacodegen;
 
+import org.jetbrains.annotations.Nullable;
 import org.vineflower.javacodegen.config.Feature;
 import org.vineflower.javacodegen.config.Frame;
 import org.vineflower.javacodegen.expression.*;
@@ -102,6 +103,14 @@ public class ExpressionCreator {
 		return out;
 	}
 
+	/**
+	 * The primitive type a variable of this type can be used as. Boxed types only count when they can be
+	 * generated, so pattern bindings aren't unboxed otherwise.
+	 */
+	private @Nullable PrimitiveTypes usableAs(Type type) {
+		return this.selector.canChoose(Feature.BOXED) ? PrimitiveTypes.unboxed(type) : type instanceof PrimitiveTypes p ? p : null;
+	}
+
 	private <T> T pick(List<T> list) {
 		return list.get(this.random.nextInt(list.size()));
 	}
@@ -167,6 +176,10 @@ public class ExpressionCreator {
 		} else if (type instanceof PrimitiveTypes.Boxed boxed) {
 			options.add(1, () -> new StaticMethodInvocationExpression(
 				boxed, "valueOf", List.of(this.createExpression(boxed.type(), vars, depth - 1)), boxed));
+			if (this.selector.canChoose(Feature.BOXED)) {
+				options.add(2, () -> this.createExpression(boxed.type(), vars, depth - 1));
+				options.add(0.1, () -> new LiteralExpression(boxed, null));
+			}
 		} else if (type instanceof ArrayType array) {
 			options.add(2, () -> new ArrayCreationExpression(
 				array, new LiteralExpression(PrimitiveTypes.INT, this.random.nextInt(4))));
@@ -178,8 +191,11 @@ public class ExpressionCreator {
 					this.createExpression(type, vars, depth - 1),
 					this.createExpression(this.randomPrintablePrimitiveOrString(), vars, depth - 1),
 					BinaryOperatorExpression.Operator.ADD, type));
-				options.add(0.3, () -> new StaticMethodInvocationExpression(
-					BasicType.STRING, "valueOf", List.of(this.createExpression(this.typeCreator.createPrimitiveType(), vars, depth - 1)), type));
+				options.add(0.3, () -> {
+					PrimitiveTypes from = this.typeCreator.createPrimitiveType();
+					Expression argument = Boxing.overloadedArgument(from, this.createExpression(from, vars, depth - 1));
+					return new StaticMethodInvocationExpression(BasicType.STRING, "valueOf", List.of(argument), type);
+				});
 			}
 		} else if (type == BasicType.ELEMENT_TYPE) {
 			options.add(1, () -> new StaticFieldAccessExpression(type, this.pick(this.elementTypeConstants()), type));
@@ -232,6 +248,21 @@ public class ExpressionCreator {
 			options.add(0.3, () -> this.elementOf(this.pick(arrays), vars));
 		}
 
+		if (this.selector.canChoose(Feature.BOXED)) {
+			List<Var> boxed = readable(vars, type.box()::equals);
+			if (!boxed.isEmpty()) {
+				options.add(1, () -> this.readMaybeIncrementing(this.pick(boxed)));
+			}
+			// rare, as elements that were never assigned are null
+			List<Var> boxedArrays = readable(vars, t -> t instanceof ArrayType a && a.base() == type.box());
+			if (!boxedArrays.isEmpty()) {
+				options.add(0.1, () -> this.elementOf(this.pick(boxedArrays), vars));
+			}
+			if (depth > 0) {
+				options.add(0.1, () -> new CastExpression(type.box(), this.createExpression(type, vars, depth - 1)));
+			}
+		}
+
 		if (depth <= 0) {
 			return;
 		}
@@ -260,7 +291,13 @@ public class ExpressionCreator {
 					// nothing widens to byte, and everything widens to double
 					from = NUMERIC_TYPES;
 				}
-				return new CastExpression(type, this.createExpression(this.pick(from), vars, depth - 1));
+				PrimitiveTypes operandType = this.pick(from);
+				Expression operand = this.createExpression(operandType, vars, depth - 1);
+				if (Boxing.isBoxed(operand) && operandType != type && !isWidening(operandType, type)) {
+					// a cast can unbox and widen, but not unbox and narrow
+					operand = new CastExpression(operandType, operand);
+				}
+				return new CastExpression(type, operand);
 			});
 		}
 
@@ -271,7 +308,7 @@ public class ExpressionCreator {
 	}
 
 	private Expression readMaybeIncrementing(Var var) {
-		if (var.type() instanceof PrimitiveTypes p && p.isNumeric() && this.canModify(var) && this.selector.maybe(Feature.INLINE_INCREMENT)) {
+		if (this.usableAs(var.type()) instanceof PrimitiveTypes p && p.isNumeric() && this.canModify(var) && this.selector.maybe(Feature.INLINE_INCREMENT)) {
 			return new UnaryOperatorExpression(this.modify(var), this.pick(List.of(
 				UnaryOperatorExpression.Operator.PRE_INCREMENT, UnaryOperatorExpression.Operator.PRE_DECREMENT,
 				UnaryOperatorExpression.Operator.POST_INCREMENT, UnaryOperatorExpression.Operator.POST_DECREMENT)));
@@ -320,11 +357,11 @@ public class ExpressionCreator {
 		}
 
 		PrimitiveTypes type = this.pick(NUMERIC_TYPES);
-		List<Var> numeric = readable(vars, t -> t instanceof PrimitiveTypes p && p.isNumeric());
+		List<Var> numeric = readable(vars, t -> this.usableAs(t) instanceof PrimitiveTypes p && p.isNumeric());
 		Expression left;
 		if (!numeric.isEmpty() && this.random.nextBoolean()) {
 			Var var = this.pick(numeric);
-			type = (PrimitiveTypes) var.type();
+			type = PrimitiveTypes.unboxed(var.type());
 			left = this.readMaybeIncrementing(var);
 		} else {
 			left = this.createExpression(type, vars, depth - 1);
@@ -332,6 +369,10 @@ public class ExpressionCreator {
 		Expression right = this.random.nextBoolean()
 			? this.createPrimitiveConstantExpression(type)
 			: this.createExpression(type, vars, depth - 1);
+		if (Boxing.isBoxed(left) && Boxing.isBoxed(right)) {
+			// otherwise == compares identity
+			left = new CastExpression(type, left);
+		}
 		return new CompareBinaryOperatorExpression(left, right, this.pick(List.of(CompareBinaryOperatorExpression.Operator.values())));
 	}
 
@@ -408,7 +449,7 @@ public class ExpressionCreator {
 		Type selectorType;
 		Expression selector;
 		List<Var> candidates = readable(vars, t -> t == BasicType.STRING || t == BasicType.ELEMENT_TYPE
-			|| t instanceof PrimitiveTypes p && p.promotesToInt());
+			|| this.usableAs(t) instanceof PrimitiveTypes p && p.promotesToInt());
 		if (!candidates.isEmpty() && this.random.nextInt(4) != 0) {
 			Var var = this.pick(candidates);
 			selectorType = var.type();
@@ -448,7 +489,7 @@ public class ExpressionCreator {
 		} else if (selectorType == BasicType.ELEMENT_TYPE) {
 			return new CaseLabels.EnumConstant(selectorType, this.pick(this.elementTypeConstants()));
 		} else {
-			return this.createPrimitiveConstantExpression((PrimitiveTypes) selectorType);
+			return this.createPrimitiveConstantExpression(PrimitiveTypes.unboxed(selectorType));
 		}
 	}
 
@@ -537,17 +578,21 @@ public class ExpressionCreator {
 		for (Map.Entry<Var, VarState> entry : vars.vars.entrySet()) {
 			Var var = entry.getKey();
 			boolean assigned = entry.getValue().isDefiniteAssigned();
-			if (assigned && var.type() instanceof ArrayType a && a.base() instanceof PrimitiveTypes p && p.isNumeric()) {
+			if (assigned && var.type() instanceof ArrayType a && this.usableAs(a.base()) instanceof PrimitiveTypes p && p.isNumeric()) {
 				// element assignments don't modify the variable itself
 				numeric.add(var);
-				compoundable.add(var);
+				if (isCompoundable(a.base())) {
+					compoundable.add(var);
+				}
 			}
 			if (!this.canModify(var) || !this.typeCreator.isCreatable(var.type())) {
 				continue;
 			}
 			modifiable.add(var);
-			if (assigned && var.type() instanceof PrimitiveTypes p) {
-				compoundable.add(var);
+			if (assigned && this.usableAs(var.type()) instanceof PrimitiveTypes p) {
+				if (isCompoundable(var.type())) {
+					compoundable.add(var);
+				}
 				if (p.isNumeric()) {
 					numeric.add(var);
 				}
@@ -586,12 +631,19 @@ public class ExpressionCreator {
 		return options.pick();
 	}
 
+	/**
+	 * The implicit cast of a compound assignment can't narrow and box, so {@code b += 1} isn't allowed for a Byte.
+	 */
+	private static boolean isCompoundable(Type type) {
+		return !(type instanceof PrimitiveTypes.Boxed boxed) || boxed.type().promoted() == boxed.type();
+	}
+
 	private Expression createCompoundAssign(Var var, VarsEntry vars) {
 		Expression target;
 		PrimitiveTypes type;
 		if (var.type() instanceof ArrayType array) {
 			target = this.elementOf(var, vars);
-			type = (PrimitiveTypes) array.base();
+			type = PrimitiveTypes.unboxed(array.base());
 		} else if (var.type() == BasicType.STRING) {
 			target = this.modify(var);
 			return new AssignExpression(target, BinaryOperatorExpression.Operator.ADD,
@@ -599,9 +651,10 @@ public class ExpressionCreator {
 		} else {
 			// modify first, so a lambda in the value can't capture the target
 			target = this.modify(var);
-			type = (PrimitiveTypes) var.type();
+			type = PrimitiveTypes.unboxed(var.type());
 		}
 
+		boolean boxed = target.type() instanceof PrimitiveTypes.Boxed;
 		BinaryOperatorExpression.Operator op;
 		PrimitiveTypes valueType;
 		if (type == PrimitiveTypes.BOOLEAN) {
@@ -611,18 +664,23 @@ public class ExpressionCreator {
 			op = this.pick(List.of(
 				BinaryOperatorExpression.Operator.AND, BinaryOperatorExpression.Operator.OR, BinaryOperatorExpression.Operator.XOR,
 				BinaryOperatorExpression.Operator.SHL, BinaryOperatorExpression.Operator.SHR, BinaryOperatorExpression.Operator.USHR));
-			valueType = this.pick(INTEGRAL_TYPES);
+			// a shift has the type of its left operand
+			valueType = this.pick(boxed && !op.isShift() ? withoutNarrowing(INTEGRAL_TYPES, type) : INTEGRAL_TYPES);
 		} else {
 			op = this.pick(List.of(
 				BinaryOperatorExpression.Operator.ADD, BinaryOperatorExpression.Operator.SUB, BinaryOperatorExpression.Operator.MUL,
 				BinaryOperatorExpression.Operator.DIV, BinaryOperatorExpression.Operator.MOD));
-			// compound assignment casts implicitly, so any numeric value works
-			valueType = this.random.nextInt(3) == 0 ? this.pick(NUMERIC_TYPES) : type;
+			// compound assignment casts implicitly, so any numeric value works, except to a boxed type
+			valueType = this.random.nextInt(3) == 0 ? this.pick(boxed ? withoutNarrowing(NUMERIC_TYPES, type) : NUMERIC_TYPES) : type;
 		}
 		Expression value = this.random.nextBoolean()
 			? this.createPrimitiveConstantExpression(valueType)
 			: this.createExpression(valueType, vars);
 		return new AssignExpression(target, op, value);
+	}
+
+	private static List<PrimitiveTypes> withoutNarrowing(List<PrimitiveTypes> types, PrimitiveTypes to) {
+		return types.stream().filter(from -> from == to || isWidening(from, to)).toList();
 	}
 
 	private Expression createPrint(VarsEntry vars) {
@@ -635,7 +693,11 @@ public class ExpressionCreator {
 				value = new StaticMethodInvocationExpression(BasicType.ARRAYS, array.depth() > 1 ? "deepToString" : "toString", List.of(value), BasicType.STRING);
 			}
 		} else {
-			value = this.createExpression(this.randomPrintablePrimitiveOrString(), vars);
+			Type type = this.randomPrintablePrimitiveOrString();
+			value = this.createExpression(type, vars);
+			if (type instanceof PrimitiveTypes primitive) {
+				value = Boxing.overloadedArgument(primitive, value);
+			}
 		}
 		return createPrintExpression(value);
 	}
@@ -652,7 +714,7 @@ public class ExpressionCreator {
 	// ---- loops
 
 	public Expression buildCondition(Var var) {
-		PrimitiveTypes type = (PrimitiveTypes) var.type();
+		PrimitiveTypes type = PrimitiveTypes.unboxed(var.type());
 		return new CompareBinaryOperatorExpression(
 			this.read(var), this.createPrimitiveConstantExpression(type),
 			this.pick(List.of(CompareBinaryOperatorExpression.Operator.values())));
@@ -662,9 +724,9 @@ public class ExpressionCreator {
 	 * The update of a counting for loop. Generate it before the body, as it modifies the variable.
 	 */
 	public Expression buildLoopUpdate(Var var) {
-		PrimitiveTypes type = (PrimitiveTypes) var.type();
+		PrimitiveTypes type = PrimitiveTypes.unboxed(var.type());
 		Expression target = this.modify(var);
-		return switch (this.random.nextInt(4)) {
+		return switch (this.random.nextInt(isCompoundable(var.type()) ? 4 : 2)) {
 			case 0 -> new UnaryOperatorExpression(target, UnaryOperatorExpression.Operator.POST_INCREMENT);
 			case 1 -> new UnaryOperatorExpression(target, UnaryOperatorExpression.Operator.PRE_DECREMENT);
 			default -> new AssignExpression(target, this.pick(List.of(

@@ -92,6 +92,8 @@ public enum Feature {
 	SWITCH_GUARD("switch.guard", Group.MAYBE, 0.5, 21),
 	// the last catch clause catches Throwable, instead of Exception or RuntimeException
 	CATCH_THROWABLE("catch.throwable", Group.MAYBE, 0.3),
+	// a variable or array of a boxed type, Integer instead of int
+	BOXED("boxed", Group.MAYBE, 0.2),
 	;
 
 	public static final String JUMP_OUT = "jumpOut";
