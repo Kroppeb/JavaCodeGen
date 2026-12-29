@@ -10,6 +10,7 @@ import java.util.OptionalLong;
  * @param seed             global seed; a random one is picked and printed when absent
  * @param output           directory that receives fuzzed/compiled/decompiled/recompiled
  * @param javaHome         JDK whose javac compiles the generated and the decompiled classes; needs {@code --release}, so 9+
+ * @param javacSeconds     wall-clock limit of one javac process, which compiles up to 250 classes
  * @param compiler         compiler of the generated classes; the decompiled ones are always compiled by javac
  * @param ecjJar           ecj jar or classes directory to use instead of the bundled ecj, e.g. a nightly build with fixes
  * @param ecjArgs          extra arguments for ecj, when it is the compiler
@@ -28,6 +29,7 @@ public record HarnessConfig(
 	OptionalLong seed,
 	Path output,
 	Path javaHome,
+	long javacSeconds,
 	Compiler compiler,
 	Optional<Path> ecjJar,
 	List<String> ecjArgs,
@@ -44,6 +46,7 @@ public record HarnessConfig(
 	public static final int DEFAULT_COUNT = 500;
 	public static final Path DEFAULT_OUTPUT = Path.of("output");
 	public static final List<String> DEFAULT_VINEFLOWER_ARGS = List.of("-jrt=1");
+	public static final long DEFAULT_JAVAC_SECONDS = 180;
 	public static final long DEFAULT_DECOMPILE_SECONDS = 60;
 	public static final int DEFAULT_DECOMPILE_RUNS = 1;
 	public static final long DEFAULT_FUEL = 100_000;
@@ -71,7 +74,7 @@ public record HarnessConfig(
 
 	public static HarnessConfig defaults() {
 		return new HarnessConfig(
-			DEFAULT_COUNT, OptionalLong.empty(), DEFAULT_OUTPUT, runningJavaHome(), DEFAULT_COMPILER, Optional.empty(), List.of(), Optional.empty(),
+			DEFAULT_COUNT, OptionalLong.empty(), DEFAULT_OUTPUT, runningJavaHome(), DEFAULT_JAVAC_SECONDS, DEFAULT_COMPILER, Optional.empty(), List.of(), Optional.empty(),
 			DEFAULT_VINEFLOWER_ARGS, DEFAULT_DECOMPILE_SECONDS, DEFAULT_DECOMPILE_RUNS, DEFAULT_FUEL, DEFAULT_RUN_SECONDS, DEFAULT_TIMEOUT_SECONDS, Optional.empty(), DEFAULT_VALIDATORS);
 	}
 }

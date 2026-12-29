@@ -24,7 +24,7 @@ final class Signatures {
 		return switch (category) {
 			case GENERATOR_COMPILE_ERROR -> compileErrors("compile", detail);
 			case RECOMPILE_ERROR -> compileErrors("recompile", detail);
-			case JAVAC_CRASH -> List.of("javac crash: " + exception(detail));
+			case JAVAC_CRASH -> List.of(detail.equals(Javac.TIMED_OUT) ? "javac hang" : "javac crash: " + exception(detail));
 			case ECJ_CRASH -> List.of("ecj crash: " + exception(detail));
 			// the verifier's "Reason:" is on a line of its own, so its message tells verify errors apart
 			case RUN_ERROR -> List.of("load failure: " + firstMatching(detail, "VerifyError", "Error"));

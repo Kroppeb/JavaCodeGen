@@ -109,7 +109,7 @@ public final class Harness {
 		report.generated = sources.size();
 
 		// compile; failures are generator bugs
-		Javac javac = new Javac(this.harness.javaHome(), this.generator.javaVersion(), this.harness.output());
+		Javac javac = new Javac(this.harness.javaHome(), this.generator.javaVersion(), this.harness.javacSeconds(), this.harness.output());
 		boolean ecj = this.harness.compiler() == HarnessConfig.Compiler.ECJ;
 		Map<Path, Javac.Failure> compileErrors = ecj
 			? this.ecj.compile(sources, this.generator.javaVersion(), this.harness.ecjArgs(), this.compiled)

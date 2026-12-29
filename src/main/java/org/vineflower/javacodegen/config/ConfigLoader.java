@@ -123,7 +123,7 @@ public final class ConfigLoader {
 	}
 
 	private static HarnessConfig parseHarness(JsonNode harness, Path baseDir) {
-		checkKeys(harness, "harness", Set.of("count", "seed", "output", "javaHome", "compiler", "ecjJar", "ecjArgs", "vineflowerJar", "vineflowerArgs", "decompileSeconds", "decompileRuns", "fuel", "runSeconds", "timeoutSeconds", "knownIssues", "validators"));
+		checkKeys(harness, "harness", Set.of("count", "seed", "output", "javaHome", "javacSeconds", "compiler", "ecjJar", "ecjArgs", "vineflowerJar", "vineflowerArgs", "decompileSeconds", "decompileRuns", "fuel", "runSeconds", "timeoutSeconds", "knownIssues", "validators"));
 		List<String> vineflowerArgs = HarnessConfig.DEFAULT_VINEFLOWER_ARGS;
 		if (harness.has("vineflowerArgs")) {
 			vineflowerArgs = new ArrayList<>();
@@ -136,6 +136,7 @@ public final class ConfigLoader {
 			harness.has("seed") ? OptionalLong.of(harness.get("seed").asLong()) : OptionalLong.empty(),
 			harness.has("output") ? baseDir.resolve(harness.get("output").asText()) : HarnessConfig.DEFAULT_OUTPUT,
 			harness.has("javaHome") ? baseDir.resolve(harness.get("javaHome").asText()) : HarnessConfig.runningJavaHome(),
+			harness.path("javacSeconds").asLong(HarnessConfig.DEFAULT_JAVAC_SECONDS),
 			harness.has("compiler") ? compiler(harness.get("compiler").asText()) : HarnessConfig.DEFAULT_COMPILER,
 			harness.has("ecjJar") ? Optional.of(baseDir.resolve(harness.get("ecjJar").asText())) : Optional.empty(),
 			harness.has("ecjArgs") ? texts(harness.get("ecjArgs")) : List.of(),

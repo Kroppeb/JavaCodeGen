@@ -15,7 +15,7 @@ import java.util.stream.Collectors;
 /**
  * Runs the configured JDK's javac on a batch of files. A file that doesn't compile is left out
  * and the rest is compiled again, so one bad file doesn't cost the whole batch. A file javac
- * crashes on is left out the same way.
+ * crashes on or doesn't finish is left out the same way.
  */
 final class Javac {
 	private static final Pattern ERROR_LINE = Pattern.compile("^(.+\\.java):\\d+: error: ");
@@ -23,19 +23,26 @@ final class Javac {
 	private static final Pattern CHECKING = Pattern.compile("^\\[checking (\\S+)]");
 	private static final String CRASH = "An exception has occurred in the compiler";
 	private static final int BATCH_SIZE = 250;
+	static final String TIMED_OUT = "javac timed out";
 
 	private final Path javaHome;
 	private final int release;
+	private final long timeoutSeconds;
 	private final Path workDir;
 
-	Javac(Path javaHome, int release, Path workDir) {
+	/**
+	 * @param timeoutSeconds limit of each process, which compiles at most {@value #BATCH_SIZE} classes; inferring
+	 *                       the types of deeply nested generic calls can take javac hours
+	 */
+	Javac(Path javaHome, int release, long timeoutSeconds, Path workDir) {
 		this.javaHome = javaHome;
 		this.release = release;
+		this.timeoutSeconds = timeoutSeconds;
 		this.workDir = workDir;
 	}
 
 	/**
-	 * @param crashed javac itself failed on this file, rather than reporting errors in it
+	 * @param crashed javac itself failed on this file or didn't finish, rather than reporting errors in it
 	 */
 	record Failure(boolean crashed, String output) {
 	}
@@ -64,9 +71,18 @@ final class Javac {
 			if (result.exitCode() == 0) {
 				return;
 			}
+			if (result.timedOut()) {
+				Path stuck = lastChecked(result.output(), remaining);
+				if (stuck == null) {
+					throw new IllegalStateException(TIMED_OUT + ", before checking any class:\n" + crashReport(result.output()));
+				}
+				failed.put(stuck, new Failure(true, TIMED_OUT));
+				remaining.remove(stuck);
+				continue;
+			}
 			Map<Path, StringBuilder> errors = parseErrors(result.output());
 			if (errors.isEmpty()) {
-				Path crashed = result.output().contains(CRASH) ? crashedOn(result.output(), remaining) : null;
+				Path crashed = result.output().contains(CRASH) ? lastChecked(result.output(), remaining) : null;
 				this.deleteCrashArguments();
 				if (crashed != null) {
 					failed.put(crashed, new Failure(true, crashReport(result.output())));
@@ -102,7 +118,7 @@ final class Javac {
 				"-verbose",
 				"-d", outputDir.toAbsolutePath().toString(),
 				"@" + argFile.toAbsolutePath()
-			), 0, this.workDir);
+			), this.timeoutSeconds, this.workDir);
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);
 		}
@@ -121,7 +137,7 @@ final class Javac {
 		}
 	}
 
-	private static Path crashedOn(String output, List<Path> sources) {
+	private static Path lastChecked(String output, List<Path> sources) {
 		String checked = null;
 		for (String line : output.lines().toList()) {
 			Matcher matcher = CHECKING.matcher(line);

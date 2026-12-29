@@ -20,7 +20,7 @@ gives other code after most changes to the generator or its config.
 | Category | Meaning |
 |---|---|
 | `generator_compile_error`, `generator_nondeterministic` | bug in JavaCodeGen |
-| `javac_crash`, `ecj_crash`, `run_error` | the compiler crashed, or produced a class that doesn't verify |
+| `javac_crash`, `ecj_crash`, `run_error` | the compiler crashed, didn't finish, or produced a class that doesn't verify |
 | `ecj_load_failure` | with `harness.compiler = "ecj"`: ecj's class doesn't load or verify, and javac crashed or its class doesn't either |
 | `compiler_mismatch` | with `harness.compiler = "ecj"`: the original behaves differently compiled by javac |
 | `decompile_hang` | Vineflower doesn't finish on the class within `harness.decompileSeconds` |

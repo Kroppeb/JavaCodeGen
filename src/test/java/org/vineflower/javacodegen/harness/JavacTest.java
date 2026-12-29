@@ -26,7 +26,7 @@ class JavacTest {
 		Path alsoGood = Files.writeString(sources.resolve("AlsoGood.java"), "class AlsoGood { }");
 
 		Path out = dir.resolve("out");
-		Map<Path, Javac.Failure> failed = new Javac(HarnessConfig.runningJavaHome(), 21, dir)
+		Map<Path, Javac.Failure> failed = new Javac(HarnessConfig.runningJavaHome(), 21, HarnessConfig.DEFAULT_JAVAC_SECONDS, dir)
 			.compile(List.of(good, broken, alsoBroken, alsoGood), out);
 
 		assertEquals(List.of(broken.toAbsolutePath(), alsoBroken.toAbsolutePath()), List.copyOf(failed.keySet()));
