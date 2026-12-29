@@ -16,8 +16,10 @@ import com.sun.source.tree.ForLoopTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.IfTree;
 import com.sun.source.tree.LabeledStatementTree;
+import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.ParenthesizedTree;
+import com.sun.source.tree.ReturnTree;
 import com.sun.source.tree.StatementTree;
 import com.sun.source.tree.SwitchExpressionTree;
 import com.sun.source.tree.SynchronizedTree;
@@ -28,6 +30,7 @@ import com.sun.source.tree.UnaryTree;
 import com.sun.source.tree.UnionTypeTree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.tree.WhileLoopTree;
+import com.sun.source.tree.YieldTree;
 import com.sun.source.util.SourcePositions;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
@@ -215,9 +218,34 @@ final class Reducer {
 							edits.add(new Edit(this.end(before), this.end(tryTree.getFinallyBlock()), ""));
 						}
 					}
-					case CaseTree caseTree -> this.replace(caseTree, "");
+					case CaseTree caseTree -> {
+						this.replace(caseTree, "");
+						if (caseTree.getBody() instanceof BlockTree block) {
+							this.hoist(block);
+						}
+					}
+					case LambdaExpressionTree lambda when lambda.getBody() instanceof BlockTree block -> this.hoist(block);
 					default -> {
 					}
+				}
+			}
+
+			/**
+			 * Replaces the statement around a lambda or switch expression by the statements of its body,
+			 * without the result at the end.
+			 */
+			private void hoist(BlockTree body) {
+				List<? extends StatementTree> statements = body.getStatements();
+				if (!statements.isEmpty() && (statements.get(statements.size() - 1) instanceof ReturnTree || statements.get(statements.size() - 1) instanceof YieldTree)) {
+					statements = statements.subList(0, statements.size() - 1);
+				}
+				TreePath path = this.getCurrentPath();
+				while (path != null && !(path.getLeaf() instanceof StatementTree
+					&& (path.getParentPath().getLeaf() instanceof BlockTree || path.getParentPath().getLeaf() instanceof CaseTree))) {
+					path = path.getParentPath();
+				}
+				if (path != null && !statements.isEmpty()) {
+					this.replace(path.getLeaf(), source.substring(this.start(statements.get(0)), this.end(statements.get(statements.size() - 1))));
 				}
 			}
 
