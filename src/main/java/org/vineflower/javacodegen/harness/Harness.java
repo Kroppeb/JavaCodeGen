@@ -67,7 +67,7 @@ public final class Harness {
 		this.decompiled = output.resolve("decompiled");
 		this.recompiled = output.resolve("recompiled");
 		this.failures = output.resolve("failures");
-		this.ecj = new Ecj(harness.ecjJar());
+		this.ecj = new Ecj(harness.ecjJar(), harness.ecjSeconds());
 	}
 
 	public static void main(String[] args) {

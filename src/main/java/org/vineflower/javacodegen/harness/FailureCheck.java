@@ -41,7 +41,7 @@ final class FailureCheck implements Predicate<String> {
 		this.harness = harness;
 		this.vineflower = harness.vineflowerJar().map(jar -> new VineflowerLibrary(jar, harness.vineflowerArgs()));
 		this.validators = Harness.validators(generator, harness);
-		this.ecj = new Ecj(harness.ecjJar());
+		this.ecj = new Ecj(harness.ecjJar(), harness.ecjSeconds());
 		this.agentJar = agentJar;
 		this.work = work;
 	}

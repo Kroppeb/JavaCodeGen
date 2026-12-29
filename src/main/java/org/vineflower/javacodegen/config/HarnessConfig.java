@@ -14,6 +14,7 @@ import java.util.OptionalLong;
  * @param compiler         compiler of the generated classes; the decompiled ones are always compiled by javac
  * @param ecjJar           ecj jar or classes directory to use instead of the bundled ecj, e.g. a nightly build with fixes
  * @param ecjArgs          extra arguments for ecj, when it is the compiler
+ * @param ecjSeconds       wall-clock limit of ecj on one class
  * @param vineflowerJar    decompiler to test; without it the run stops after compiling
  * @param vineflowerArgs   extra arguments passed to Vineflower before the input and output paths
  * @param decompileSeconds wall-clock limit of one Vineflower process, which decompiles up to 250 classes
@@ -33,6 +34,7 @@ public record HarnessConfig(
 	Compiler compiler,
 	Optional<Path> ecjJar,
 	List<String> ecjArgs,
+	long ecjSeconds,
 	Optional<Path> vineflowerJar,
 	List<String> vineflowerArgs,
 	long decompileSeconds,
@@ -47,6 +49,7 @@ public record HarnessConfig(
 	public static final Path DEFAULT_OUTPUT = Path.of("output");
 	public static final List<String> DEFAULT_VINEFLOWER_ARGS = List.of("-jrt=1");
 	public static final long DEFAULT_JAVAC_SECONDS = 180;
+	public static final long DEFAULT_ECJ_SECONDS = 30;
 	public static final long DEFAULT_DECOMPILE_SECONDS = 60;
 	public static final int DEFAULT_DECOMPILE_RUNS = 1;
 	public static final long DEFAULT_FUEL = 100_000;
@@ -74,7 +77,7 @@ public record HarnessConfig(
 
 	public static HarnessConfig defaults() {
 		return new HarnessConfig(
-			DEFAULT_COUNT, OptionalLong.empty(), DEFAULT_OUTPUT, runningJavaHome(), DEFAULT_JAVAC_SECONDS, DEFAULT_COMPILER, Optional.empty(), List.of(), Optional.empty(),
+			DEFAULT_COUNT, OptionalLong.empty(), DEFAULT_OUTPUT, runningJavaHome(), DEFAULT_JAVAC_SECONDS, DEFAULT_COMPILER, Optional.empty(), List.of(), DEFAULT_ECJ_SECONDS, Optional.empty(),
 			DEFAULT_VINEFLOWER_ARGS, DEFAULT_DECOMPILE_SECONDS, DEFAULT_DECOMPILE_RUNS, DEFAULT_FUEL, DEFAULT_RUN_SECONDS, DEFAULT_TIMEOUT_SECONDS, Optional.empty(), DEFAULT_VALIDATORS);
 	}
 }

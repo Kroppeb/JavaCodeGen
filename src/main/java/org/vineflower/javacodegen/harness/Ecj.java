@@ -16,6 +16,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -24,6 +28,7 @@ import java.util.regex.Pattern;
  * has other shapes for Vineflower to decompile. Either the bundled ecj or one from a jar or classes directory.
  */
 final class Ecj {
+	static final String TIMED_OUT = "ecj timed out";
 	private static final Pattern INTERNAL_ERROR = Pattern.compile("Internal compiler error: (\\S+?(?:: .*?)?)(?: at (\\S+\\(.*?\\)))?$", Pattern.MULTILINE);
 
 	static {
@@ -32,11 +37,14 @@ final class Ecj {
 	}
 
 	private final Method compile;
+	private final long timeoutSeconds;
 
 	/**
 	 * @param jar ecj to load instead of the bundled one: a jar, or a directory of its classes
+	 * @param timeoutSeconds limit of each {@link #compileTogether}
 	 */
-	Ecj(Optional<Path> jar) {
+	Ecj(Optional<Path> jar, long timeoutSeconds) {
+		this.timeoutSeconds = timeoutSeconds;
 		try {
 			Class<?> batchCompiler = jar.isEmpty() ? BatchCompiler.class : load(jar.get(), BatchCompiler.class.getName());
 			this.compile = batchCompiler.getMethod("compile", String[].class, PrintWriter.class, PrintWriter.class,
@@ -80,6 +88,22 @@ final class Ecj {
 	 * @param files the source files to compile together
 	 */
 	InProcessJavac.Result compileTogether(List<String> files, int release, List<String> extraArgs, Path outputDir) {
+		FutureTask<InProcessJavac.Result> task = new FutureTask<>(() -> this.run(files, release, extraArgs, outputDir));
+		// a thread can't be stopped, so one that hangs keeps running until JavaCodeGen itself is done
+		Thread.ofPlatform().daemon().name("ecj").start(task);
+		try {
+			return task.get(this.timeoutSeconds, TimeUnit.SECONDS);
+		} catch (TimeoutException e) {
+			return new InProcessJavac.Result(TIMED_OUT, true);
+		} catch (ExecutionException e) {
+			throw new IllegalStateException(e.getCause());
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			throw new IllegalStateException(e);
+		}
+	}
+
+	private InProcessJavac.Result run(List<String> files, int release, List<String> extraArgs, Path outputDir) {
 		List<String> args = new ArrayList<>(List.of(
 			"--release", Integer.toString(release), "-g", "-nowarn",
 			// errors as file:line: error: message, like javac, which Signatures understands

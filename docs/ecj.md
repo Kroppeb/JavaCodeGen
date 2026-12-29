@@ -36,7 +36,7 @@ The report is in `output/report.txt`, and each finding in `output/failures/<cate
 
 | Category | Meaning |
 |---|---|
-| `ecj_crash` | ecj threw an exception |
+| `ecj_crash` | ecj threw an exception, or didn't finish within `harness.ecjSeconds` |
 | `compiler_mismatch` | the class behaves differently compiled by ecj, or doesn't verify; compare with the language specification, as javac can be the one that's wrong |
 | `ecj_load_failure` | ecj's class doesn't load or verify; only for classes that can't be compared, because javac crashed or its class doesn't load either |
 | `javac_crash`, `run_error` | javac crashed, or its class doesn't verify |
