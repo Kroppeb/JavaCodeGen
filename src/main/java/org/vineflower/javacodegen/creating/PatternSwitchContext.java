@@ -13,6 +13,7 @@ import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.Type;
+import org.vineflower.javacodegen.types.TypeVariable;
 import org.vineflower.javacodegen.vars.FinalType;
 import org.vineflower.javacodegen.vars.Var;
 import org.vineflower.javacodegen.vars.VarsEntry;
@@ -48,7 +49,7 @@ public class PatternSwitchContext implements SwitchContext {
 	private int extraPatterns;
 
 	/**
-	 * @param records the records of the class, which can be matched too
+	 * @param records the records of the class that can be matched too; an Object can't be tested for being a Record1<Integer>
 	 */
 	public PatternSwitchContext(FeatureSelector selector, List<RecordType> records) {
 		this.selector = selector;
@@ -185,6 +186,6 @@ public class PatternSwitchContext implements SwitchContext {
 
 	@Override
 	public Predicate<Type> buildFilter() {
-		return t -> t == BasicType.OBJECT;
+		return t -> t == BasicType.OBJECT || t instanceof TypeVariable;
 	}
 }

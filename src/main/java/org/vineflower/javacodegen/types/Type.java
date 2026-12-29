@@ -29,9 +29,10 @@ public interface Type {
 	}
 
 	/**
-	 * Whether this is a parameterized type, which an array can't have as its elements.
+	 * Whether this is a parameterized type or a type variable, which an array can't have as its elements.
 	 */
 	static boolean isParameterized(Type type) {
-		return type instanceof ListType || type instanceof FunctionalType functional && !functional.typeArguments().isEmpty();
+		return type instanceof ListType || type instanceof TypeVariable || type instanceof RecordType record && record.isGeneric()
+			|| type instanceof FunctionalType functional && !functional.typeArguments().isEmpty();
 	}
 }

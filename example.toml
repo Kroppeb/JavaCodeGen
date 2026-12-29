@@ -128,6 +128,13 @@
 # "generic" = 0.15
 # A for-each over a List rather than an array; only with "generic".
 # "foreach.list" = 1
+# Type parameters for a method or record of the class, `<T> T method1(T a, List<T> b)` and
+# `record Record1<T>(T part1)`; only with "generic".
+# "method.generic" = 0.3
+# "record.generic" = 0.3  # Java 16+
+# A call of a generic method without its type arguments, `method1(3)` rather than `this.<Integer>method1(3)`,
+# where javac is sure to infer the same ones.
+# "call.inferred" = 2
 
 # Multiply the weight of a feature in a context. ">" separates nested constructs, not necessarily
 # directly nested: "finally > switch > throw" is a throw anywhere in a switch anywhere in a finally.

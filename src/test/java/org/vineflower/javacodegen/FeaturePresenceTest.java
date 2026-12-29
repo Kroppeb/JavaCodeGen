@@ -1,12 +1,14 @@
 package org.vineflower.javacodegen;
 
 import com.sun.source.tree.CatchTree;
+import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.EnhancedForLoopTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.InstanceOfTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MethodInvocationTree;
+import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewArrayTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.TryTree;
@@ -26,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -71,6 +74,11 @@ class FeaturePresenceTest {
 				.anyMatch(p -> p.getParentPath().getLeaf().getKind() == Tree.Kind.VARIABLE)),
 			Arguments.of(Feature.METHOD_REFERENCE, has(Tree.Kind.MEMBER_REFERENCE)),
 			Arguments.of(Feature.GENERIC, has(Tree.Kind.PARAMETERIZED_TYPE)),
+			Arguments.of(Feature.METHOD_GENERIC, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.METHOD).stream()
+				.anyMatch(p -> !((MethodTree) p.getLeaf()).getTypeParameters().isEmpty())),
+			Arguments.of(Feature.RECORD_GENERIC, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.RECORD).stream()
+				.anyMatch(p -> !((ClassTree) p.getLeaf()).getTypeParameters().isEmpty())),
+			Arguments.of(Feature.CALL_INFERRED, (Predicate<CompilationUnitTree>) FeaturePresenceTest::hasInferredCall),
 			Arguments.of(Feature.LIST_CALL, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.METHOD_INVOCATION).stream()
 				.anyMatch(p -> ((MethodInvocationTree) p.getLeaf()).getMethodSelect().toString().matches("(vvv|field)\\d+\\.(add|set|remove|forEach|removeIf)"))),
 			Arguments.of(Feature.FOREACH_LIST, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.ENHANCED_FOR_LOOP).stream()
@@ -103,6 +111,12 @@ class FeaturePresenceTest {
 			config = config.withWeight(Feature.METHOD, 5);
 		} else if (feature == Feature.LAMBDA_VALUE || feature == Feature.METHOD_REFERENCE) {
 			config = config.withWeight(Feature.FUNCTIONAL, 1);
+		} else if (feature == Feature.METHOD_GENERIC) {
+			config = config.withWeight(Feature.METHOD, 5);
+		} else if (feature == Feature.RECORD_GENERIC) {
+			config = config.withWeight(Feature.RECORD, 5);
+		} else if (feature == Feature.CALL_INFERRED) {
+			config = config.withWeight(Feature.METHOD, 5).withWeight(Feature.METHOD_GENERIC, 20).withWeight(Feature.CALL, 10);
 		} else if (feature == Feature.LIST_CALL) {
 			config = config.withWeight(Feature.GENERIC, 1);
 		} else if (feature == Feature.FOREACH_LIST) {
@@ -147,6 +161,17 @@ class FeaturePresenceTest {
 
 	private static Predicate<CompilationUnitTree> has(Tree.Kind kind) {
 		return unit -> !SourceTrees.find(unit, kind).isEmpty();
+	}
+
+	private static boolean hasInferredCall(CompilationUnitTree unit) {
+		Set<String> generic = SourceTrees.find(unit, Tree.Kind.METHOD).stream()
+			.map(p -> (MethodTree) p.getLeaf())
+			.filter(method -> !method.getTypeParameters().isEmpty())
+			.map(method -> method.getName().toString())
+			.collect(Collectors.toSet());
+		return SourceTrees.find(unit, Tree.Kind.METHOD_INVOCATION).stream()
+			.map(p -> (MethodInvocationTree) p.getLeaf())
+			.anyMatch(call -> call.getTypeArguments().isEmpty() && generic.contains(call.getMethodSelect().toString()));
 	}
 
 	/**

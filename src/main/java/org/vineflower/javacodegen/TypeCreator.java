@@ -8,15 +8,23 @@ import org.vineflower.javacodegen.types.ListType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.Type;
+import org.vineflower.javacodegen.types.TypeVariable;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Random;
 import java.util.function.Supplier;
 
 public final class TypeCreator {
+	// each level can double the size of a value, and javac's time to infer the types in it grows faster than that
+	private static final int MAX_RECORD_NESTING = 1;
+
 	private final Random random;
 	private final FeatureSelector selector;
 	private final List<RecordType> records;
+	// the type parameters of the method being generated
+	private List<TypeVariable> typeVariables = List.of();
 
 	/**
 	 * @param records a live view of the records declared so far
@@ -28,8 +36,19 @@ public final class TypeCreator {
 	}
 
 
+	void setTypeVariables(List<TypeVariable> typeVariables) {
+		this.typeVariables = typeVariables;
+	}
+
 	public Type createType() {
+		if (!this.typeVariables.isEmpty() && this.random.nextInt(4) == 0) {
+			return this.pick(this.typeVariables);
+		}
 		if (this.selector.maybe(Feature.GENERIC)) {
+			List<RecordType> generic = this.records.stream().filter(RecordType::isGeneric).toList();
+			if (!generic.isEmpty() && this.random.nextInt(3) == 0) {
+				return this.withTypeArguments(this.pick(generic));
+			}
 			boolean functions = this.selector.canChoose(Feature.LAMBDA_VALUE, Feature.METHOD_REFERENCE) && this.selector.canChoose(Feature.FUNCTIONAL);
 			return functions && this.random.nextInt(3) == 0 ? this.createGenericFunctionalType() : this.createListType();
 		}
@@ -56,19 +75,65 @@ public final class TypeCreator {
 	 * Without functions, as a function in a list could end up calling itself.
 	 */
 	private Type createTypeArgument() {
-		int kind = this.random.nextInt(12);
+		return this.random.nextInt(12) == 0 ? this.createListType() : this.createValueTypeArgument();
+	}
+
+	/**
+	 * Also without lists: a type argument of a record or method can end up in an Object, see {@link #createComponentType}.
+	 */
+	Type createValueTypeArgument() {
+		return this.createValueTypeArgument(MAX_RECORD_NESTING);
+	}
+
+	/**
+	 * @param nesting how many generic records can still be nested in each other
+	 */
+	private Type createValueTypeArgument(int nesting) {
+		if (!this.typeVariables.isEmpty() && this.random.nextInt(3) == 0) {
+			return this.pick(this.typeVariables);
+		}
+		int kind = this.random.nextInt(11);
 		if (kind < 6 && this.selector.canChoose(Feature.BOXED)) {
 			return this.createPrimitiveType().box();
 		} else if (kind < 8) {
 			return BasicType.STRING;
 		} else if (kind == 8) {
 			return this.selector.canChoose(Feature.NUMBER) && this.random.nextBoolean() ? BasicType.NUMBER : BasicType.OBJECT;
-		} else if (kind == 9) {
-			return this.createListType();
 		} else if (!this.records.isEmpty()) {
-			return this.records.get(this.random.nextInt(this.records.size()));
+			List<RecordType> candidates = nesting > 0 ? this.records : this.plainRecords();
+			if (!candidates.isEmpty()) {
+				return this.withTypeArguments(this.pick(candidates), nesting - 1);
+			}
 		}
 		return BasicType.ELEMENT_TYPE;
+	}
+
+	static boolean isValueTypeArgument(Type type) {
+		return !(type instanceof PrimitiveTypes || type instanceof ArrayType || type instanceof ListType || type instanceof FunctionalType);
+	}
+
+	/**
+	 * A generic record with random type arguments, any other as it is.
+	 */
+	RecordType withTypeArguments(RecordType declaration) {
+		return this.withTypeArguments(declaration, MAX_RECORD_NESTING);
+	}
+
+	private RecordType withTypeArguments(RecordType declaration, int nesting) {
+		return declaration.isGeneric()
+			? declaration.withTypeArguments(declaration.typeArguments().stream().map(parameter -> this.createValueTypeArgument(nesting)).toList())
+			: declaration;
+	}
+
+	/**
+	 * The records that aren't generic, so an array can have them as its elements and an Object can be tested for them.
+	 */
+	List<RecordType> plainRecords() {
+		return this.records.stream().filter(record -> !record.isGeneric()).toList();
+	}
+
+	private <T> T pick(List<T> list) {
+		return list.get(this.random.nextInt(list.size()));
 	}
 
 	/**
@@ -89,9 +154,28 @@ public final class TypeCreator {
 		return this.createType(this::createComponentType);
 	}
 
+	/**
+	 * The components of a generic record, at least one of them with one of its type parameters.
+	 */
+	List<Type> createGenericComponentTypes(List<TypeVariable> parameters, int count) {
+		List<Type> out = new ArrayList<>(parameters);
+		List<RecordType> generic = this.records.stream().filter(RecordType::isGeneric).toList();
+		while (out.size() < count) {
+			if (!generic.isEmpty() && this.random.nextInt(4) == 0) {
+				RecordType nested = this.pick(generic);
+				out.add(nested.withTypeArguments(nested.typeArguments().stream().map(parameter -> (Type) this.pick(parameters)).toList()));
+			} else {
+				out.add(this.random.nextInt(3) == 0 ? this.pick(parameters) : this.createComponentType());
+			}
+		}
+		Collections.shuffle(out, this.random);
+		return out;
+	}
+
 	private Type createType(Supplier<Type> element) {
-		if (!this.records.isEmpty() && this.random.nextInt(6) == 0) {
-			return this.records.get(this.random.nextInt(this.records.size()));
+		List<RecordType> plainRecords = this.plainRecords();
+		if (!plainRecords.isEmpty() && this.random.nextInt(6) == 0) {
+			return this.pick(plainRecords);
 		}
 		return switch (this.random.nextInt(23)) {
 			case 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 -> this.maybeBox(this.createPrimitiveType());
@@ -115,6 +199,7 @@ public final class TypeCreator {
 			|| type instanceof RecordType
 			|| type instanceof FunctionalType
 			|| type instanceof ListType
+			|| type instanceof TypeVariable
 			|| type == BasicType.STRING
 			|| type == BasicType.OBJECT
 			|| type == BasicType.NUMBER

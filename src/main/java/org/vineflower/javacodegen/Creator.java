@@ -16,6 +16,7 @@ import org.vineflower.javacodegen.types.FunctionalType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.Type;
+import org.vineflower.javacodegen.types.TypeVariable;
 import org.vineflower.javacodegen.vars.FinalType;
 import org.vineflower.javacodegen.vars.Var;
 import org.vineflower.javacodegen.vars.VarsEntry;
@@ -95,7 +96,7 @@ public class Creator {
 
 	public Expression createInitializer(Type type, VarsEntry vars) {
 		try (var ignored = this.selector.enter(Frame.VAR_DEF)) {
-			return this.expressionCreator.createExpression(type, vars);
+			return this.expressionCreator.createAssigned(type, vars);
 		}
 	}
 
@@ -226,7 +227,7 @@ public class Creator {
 			case SWITCH_STRING -> new StringSwitchContext();
 			case SWITCH_INT -> new IntegralSwitchContext(this.selector.canChoose(Feature.BOXED));
 			case SWITCH_ENUM -> new EnumSwitchContext(this.expressionCreator.elementTypeConstants());
-			case SWITCH_PATTERN -> new PatternSwitchContext(this.selector, this.members.records());
+			case SWITCH_PATTERN -> new PatternSwitchContext(this.selector, this.typeCreator.plainRecords());
 			default -> throw new IllegalStateException();
 		};
 	}
@@ -841,11 +842,24 @@ public class Creator {
 	}
 
 	private RecordType createRecord() {
+		List<TypeVariable> typeParameters = this.createTypeParameters(Feature.RECORD_GENERIC);
+		int count = 1 + this.random.nextInt(3);
+		List<Type> types = typeParameters.isEmpty()
+			? Stream.generate(this.typeCreator::createComponentType).limit(count).toList()
+			: this.typeCreator.createGenericComponentTypes(typeParameters, count);
 		List<RecordType.Component> components = new ArrayList<>();
-		for (int i = 1 + this.random.nextInt(3); i > 0; i--) {
-			components.add(new RecordType.Component("part" + (components.size() + 1), this.typeCreator.createComponentType()));
+		for (Type type : types) {
+			components.add(new RecordType.Component("part" + (components.size() + 1), type));
 		}
-		return new RecordType("Record" + (this.members.records().size() + 1), components);
+		return new RecordType("Record" + (this.members.records().size() + 1), List.copyOf(typeParameters), components);
+	}
+
+	private List<TypeVariable> createTypeParameters(Feature feature) {
+		if (!this.selector.canChoose(Feature.GENERIC) || !this.selector.maybe(feature)) {
+			return List.of();
+		}
+		TypeVariable first = new TypeVariable("T");
+		return this.random.nextInt(3) == 0 ? List.of(first, new TypeVariable("U")) : List.of(first);
 	}
 
 	List<RecordType> records() {
@@ -868,9 +882,14 @@ public class Creator {
 		try (var ignored = this.selector.enter(Feature.METHOD)) {
 			this.inStatic = this.random.nextInt(3) == 0;
 			VarsEntry root = this.members.visibleFields(this.inStatic);
+			List<TypeVariable> typeParameters = this.createTypeParameters(Feature.METHOD_GENERIC);
+			this.typeCreator.setTypeVariables(typeParameters);
 			List<Var> parameters = new ArrayList<>();
 			if (this.random.nextInt(4) != 0) {
 				parameters.add(new Var(RANDOM_PARAMETER, BasicType.RANDOM, FinalType.IMPLICIT_FINAL));
+			}
+			for (TypeVariable typeParameter : typeParameters) {
+				parameters.add(new Var(root.nextName(), typeParameter, FinalType.NOT_FINAL));
 			}
 			for (int i = this.random.nextInt(4); i > 0; i--) {
 				parameters.add(new Var(root.nextName(), this.typeCreator.createType(), FinalType.NOT_FINAL));
@@ -882,11 +901,15 @@ public class Creator {
 			parameters.forEach(parameter -> root.create(parameter, true));
 			root.freeze();
 
-			Type returnType = this.random.nextInt(4) == 0 ? null : this.typeCreator.createType();
+			Type returnType = this.random.nextInt(4) == 0 ? null
+				: !typeParameters.isEmpty() && this.random.nextInt(3) == 0 ? typeParameters.get(this.random.nextInt(typeParameters.size()))
+				: this.typeCreator.createType();
 			Params params = this.params(this.config.size() * METHOD_SIZE);
 			Context context = new Context(this.typeCreator, this.expressionCreator, this.selector, params, true, returnType);
 			Scope body = this.createScope(returnType == null && this.random.nextBoolean(), false, context, params, root);
-			return new Members.Method("method" + (this.members.methodCount() + 1), this.inStatic, parameters, varargs, returnType, body);
+			return new Members.Method("method" + (this.members.methodCount() + 1), this.inStatic, typeParameters, parameters, varargs, returnType, body);
+		} finally {
+			this.typeCreator.setTypeVariables(List.of());
 		}
 	}
 

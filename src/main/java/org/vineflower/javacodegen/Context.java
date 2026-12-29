@@ -95,7 +95,7 @@ public class Context {
 				options.put(Feature.CONTINUE, (double) ct);
 			}
 			return switch (this.selector.choose(options)) {
-				case RETURN -> new Return(varsEntry, this.returnType == null ? null : this.expressionCreator.createExpression(this.returnType, varsEntry));
+				case RETURN -> new Return(varsEntry, this.returnType == null ? null : this.expressionCreator.createAssigned(this.returnType, varsEntry));
 				case THROW -> new Throw(this.randomException(randomGenerator), varsEntry);
 				case BREAK -> new Break(!this.params.createLabels() || randomGenerator.nextBoolean(), varsEntry);
 				case CONTINUE -> new Continue(!this.params.createLabels() || randomGenerator.nextBoolean(), varsEntry);

@@ -56,6 +56,7 @@ final class MethodReferences {
 		if (owner == BasicType.STRING) {
 			out.add(new Target("String", "valueOf", List.of(BasicType.OBJECT), BasicType.STRING));
 		} else if (owner instanceof RecordType record) {
+			// javac infers the type arguments of a generic one
 			out.add(new Target(record.name(), "new", record.components().stream().map(RecordType.Component::type).toList(), record));
 		} else if (owner instanceof ListType) {
 			out.add(new Target("ArrayList", "new", List.of(), owner));

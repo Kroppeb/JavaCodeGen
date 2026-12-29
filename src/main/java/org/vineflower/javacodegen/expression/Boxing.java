@@ -3,6 +3,7 @@ package org.vineflower.javacodegen.expression;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 
 import java.util.Objects;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /**
@@ -18,7 +19,7 @@ public final class Boxing {
 	 */
 	public static boolean isBoxed(Expression expression) {
 		return isChoice(expression)
-			? results(expression).allMatch(Boxing::isBoxed)
+			? hasGenericResult(expression) || results(expression).allMatch(Boxing::isBoxed)
 			: expression.type() instanceof PrimitiveTypes.Boxed;
 	}
 
@@ -27,13 +28,27 @@ public final class Boxing {
 	 * switch depends on each of its results, so it's ambiguous when only some are boxed.
 	 */
 	public static Expression overloadedArgument(PrimitiveTypes type, Expression argument) {
-		return argument instanceof SwitchExpression && hasBoxedResult(argument) ? new CastExpression(type, argument) : argument;
+		boolean ambiguous = argument instanceof SwitchExpression && hasBoxedResult(argument) || isChoice(argument) && hasGenericResult(argument);
+		return ambiguous ? new CastExpression(type, argument) : argument;
+	}
+
+	/**
+	 * Whether a result is a call of a method that returns a type variable. javac goes by that declared type when it
+	 * decides whether a ternary or switch is a primitive (JLS 15.25), so {@code b ? 1 : this.<Integer>method1()} isn't.
+	 */
+	private static boolean hasGenericResult(Expression expression) {
+		return anyResult(expression, result -> result instanceof MethodCallExpression call && call.returnsTypeVariable());
+	}
+
+	/**
+	 * Whether this holds for the expression, or for a ternary or switch, for any of its results.
+	 */
+	public static boolean anyResult(Expression expression, Predicate<Expression> test) {
+		return isChoice(expression) ? results(expression).anyMatch(result -> anyResult(result, test)) : test.test(expression);
 	}
 
 	private static boolean hasBoxedResult(Expression expression) {
-		return isChoice(expression)
-			? results(expression).anyMatch(Boxing::hasBoxedResult)
-			: expression.type() instanceof PrimitiveTypes.Boxed;
+		return anyResult(expression, result -> result.type() instanceof PrimitiveTypes.Boxed);
 	}
 
 	private static boolean isChoice(Expression expression) {

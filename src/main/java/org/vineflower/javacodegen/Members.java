@@ -5,12 +5,14 @@ import org.vineflower.javacodegen.statement.Scope;
 import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.Type;
+import org.vineflower.javacodegen.types.TypeVariable;
 import org.vineflower.javacodegen.vars.Var;
 import org.vineflower.javacodegen.vars.VarsEntry;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * What the class being generated has besides its test method, in the order of declaration.
@@ -27,12 +29,16 @@ public final class Members {
 	}
 
 	/**
+	 * @param typeParameters empty for a method that isn't generic
 	 * @param varargs    whether the last parameter, an array, is declared as {@code T...}
 	 * @param returnType null for void
 	 */
-	public record Method(String name, boolean isStatic, List<Var> parameters, boolean varargs, Type returnType, Scope body) {
+	public record Method(String name, boolean isStatic, List<TypeVariable> typeParameters, List<Var> parameters, boolean varargs, Type returnType, Scope body) {
 		private void javaLike(StringBuilder builder, String indentation) {
 			builder.append(indentation).append(this.isStatic ? "static " : "");
+			if (!this.typeParameters.isEmpty()) {
+				builder.append('<').append(this.typeParameters.stream().map(TypeVariable::name).collect(Collectors.joining(", "))).append("> ");
+			}
 			if (this.returnType == null) {
 				builder.append("void");
 			} else {
@@ -63,7 +69,7 @@ public final class Members {
 	}
 
 	/**
-	 * The records declared so far.
+	 * The records declared so far, generic ones with their type parameters as type arguments.
 	 */
 	List<RecordType> records() {
 		return Collections.unmodifiableList(this.records);

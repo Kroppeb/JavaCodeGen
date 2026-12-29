@@ -135,6 +135,13 @@ public enum Feature {
 	FUNCTIONAL("functional", Group.MAYBE, 0.1),
 	// a variable, field, parameter or return value of a generic type, List<Integer> or Supplier<String>
 	GENERIC("generic", Group.MAYBE, 0.15),
+	// type parameters for a generated method, <T> T method1(T a); only with generic
+	METHOD_GENERIC("method.generic", Group.MAYBE, 0.3),
+	// type parameters for a generated record, record Record1<T>(T part1); only with generic
+	RECORD_GENERIC("record.generic", Group.MAYBE, 0.3, 16),
+	// leave the type arguments of a call for javac to infer where that is sure to give the same ones,
+	// method1(3) instead of this.<Integer>method1(3)
+	CALL_INFERRED("call.inferred", Group.MAYBE, 2),
 	;
 
 	public static final String JUMP_OUT = "jumpOut";

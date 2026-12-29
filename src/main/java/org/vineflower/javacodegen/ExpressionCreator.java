@@ -14,12 +14,14 @@ import org.vineflower.javacodegen.types.ListType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.Type;
+import org.vineflower.javacodegen.types.TypeVariable;
 import org.vineflower.javacodegen.vars.FinalType;
 import org.vineflower.javacodegen.vars.Var;
 import org.vineflower.javacodegen.vars.VarState;
 import org.vineflower.javacodegen.vars.VarsEntry;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -137,11 +139,18 @@ public class ExpressionCreator {
 	 * A small value: an exception in an initializer ends the whole run.
 	 */
 	Expression createFieldInitializer(Type type, VarsEntry vars) {
-		return this.createExpression(type, vars, this.random.nextInt(2));
+		return this.createExpression(type, vars, this.random.nextInt(2), true);
 	}
 
 	public Expression createExpression(Type type, VarsEntry vars) {
 		return this.createExpression(type, vars, DEFAULT_DEPTH);
+	}
+
+	/**
+	 * The value of a declaration, assignment or return, where javac infers type arguments from the type it goes to.
+	 */
+	public Expression createAssigned(Type type, VarsEntry vars) {
+		return this.createExpression(type, vars, DEFAULT_DEPTH, true);
 	}
 
 	/**
@@ -195,6 +204,10 @@ public class ExpressionCreator {
 	}
 
 	Expression createExpression(Type type, VarsEntry vars, int depth) {
+		return this.createExpression(type, vars, depth, false);
+	}
+
+	private Expression createExpression(Type type, VarsEntry vars, int depth, boolean assigned) {
 		Options options = new Options();
 		List<Var> sameType = readable(vars, type::equals);
 		if (!sameType.isEmpty()) {
@@ -242,7 +255,15 @@ public class ExpressionCreator {
 			options.add(0.5, () -> new LiteralExpression(type, null));
 			options.add(0.3, () -> new NewExpression(type, List.of()));
 			if (depth > 0 && !this.creator.records().isEmpty()) {
-				options.add(1, () -> this.createExpression(this.pick(this.creator.records()), vars, depth - 1));
+				options.add(1, () -> {
+					RecordType record = this.typeCreator.withTypeArguments(this.pick(this.creator.records()));
+					// an Object doesn't tell javac the type arguments
+					return record.isGeneric() ? this.createRecord(record, vars, depth - 1, false) : this.createExpression(record, vars, depth - 1);
+				});
+			}
+			List<Var> generic = readable(vars, TypeVariable.class::isInstance);
+			if (!generic.isEmpty()) {
+				options.add(0.5, () -> this.read(this.pick(generic)));
 			}
 			if (depth > 0 && this.selector.canChoose(Feature.CAST_OBJECT)) {
 				options.add(Feature.CAST, () -> {
@@ -259,8 +280,7 @@ public class ExpressionCreator {
 				this.pick(NUMERIC_TYPES.stream().filter(numeric -> numeric != PrimitiveTypes.CHAR).toList()), vars, depth - 1));
 			options.add(0.1, () -> new LiteralExpression(type, null));
 		} else if (type instanceof RecordType record) {
-			options.add(2, () -> new NewExpression(record, record.components().stream()
-				.map(component -> this.createExpression(component.type(), vars, depth - 1)).toList()));
+			options.add(2, () -> this.createRecord(record, vars, depth, true));
 			options.add(0.1, () -> new LiteralExpression(record, null));
 		} else if (type instanceof FunctionalType functional) {
 			options.addBody(Feature.LAMBDA_VALUE, () -> this.createLambda(functional, vars, depth));
@@ -295,9 +315,12 @@ public class ExpressionCreator {
 			if (!functions.isEmpty()) {
 				options.add(1, () -> this.callFunction(this.pick(functions), vars, depth));
 			}
-			List<Members.Method> methods = this.callable(vars, returned -> this.isUsableAs(returned, type));
+			List<MethodInstance> methods = this.callableFor(type, vars);
 			if (!methods.isEmpty()) {
-				options.add(Feature.CALL, () -> this.createCall(this.pick(methods), vars, depth - 1));
+				options.add(Feature.CALL, () -> {
+					MethodInstance method = this.pick(methods);
+					return this.createCall(method, vars, depth - 1, assigned && method.isInferredFrom(type) && this.selector.maybe(Feature.CALL_INFERRED));
+				});
 			}
 			options.add(Feature.TERNARY, () -> {
 				Expression condition = this.createExpression(PrimitiveTypes.BOOLEAN, vars, depth - 1);
@@ -316,6 +339,15 @@ public class ExpressionCreator {
 			}
 		}
 		return options.pick();
+	}
+
+	/**
+	 * @param typed whether the record goes somewhere that has this type, so javac can infer the type arguments
+	 */
+	private Expression createRecord(RecordType record, VarsEntry vars, int depth, boolean typed) {
+		boolean diamond = record.isGeneric() && typed && this.random.nextInt(3) != 0;
+		return new NewRecordExpression(record, diamond, record.components().stream()
+			.map(component -> this.createExpression(component.type(), vars, depth - 1)).toList());
 	}
 
 	/**
@@ -406,7 +438,7 @@ public class ExpressionCreator {
 					this.pick(List.of(BooleanBinaryOperatorExpression.Operator.values())));
 			});
 			// without an Object variable the operand has to be a cast
-			if (!readable(vars, BasicType.OBJECT::equals).isEmpty() || this.selector.canChoose(Feature.INSTANCEOF_CAST)) {
+			if (!readable(vars, ExpressionCreator::canBeAnything).isEmpty() || this.selector.canChoose(Feature.INSTANCEOF_CAST)) {
 				options.add(Feature.INSTANCEOF, () -> this.createInstanceof(vars, depth));
 			}
 		} else {
@@ -555,12 +587,19 @@ public class ExpressionCreator {
 	}
 
 	private Expression createInstanceof(VarsEntry vars, int depth) {
-		List<Var> objects = readable(vars, BasicType.OBJECT::equals);
+		List<Var> genericRecords = readable(vars, t -> t instanceof RecordType record && record.isGeneric());
+		if (!genericRecords.isEmpty() && this.javaVersion() >= 21 && this.random.nextInt(3) == 0
+			&& this.selector.maybe(Feature.INSTANCEOF_PATTERN) && this.selector.maybe(Feature.RECORD_PATTERN)) {
+			Var var = this.pick(genericRecords);
+			return this.createDeconstruction(this.read(var), (RecordType) var.type(), vars, depth);
+		}
+
+		List<Var> objects = readable(vars, ExpressionCreator::canBeAnything);
 		boolean cast = objects.isEmpty() ? this.selector.canChoose(Feature.INSTANCEOF_CAST) : this.selector.maybe(Feature.INSTANCEOF_CAST);
 		if (cast && objects.isEmpty()) {
 			this.selector.force(Feature.INSTANCEOF_CAST);
 		}
-		List<RecordType> records = this.creator.records();
+		List<RecordType> records = this.typeCreator.plainRecords();
 		RecordType record = !records.isEmpty() && this.random.nextBoolean() ? this.pick(records) : null;
 		Expression operand = cast
 			? new CastExpression(BasicType.OBJECT, this.createExpression(
@@ -570,55 +609,103 @@ public class ExpressionCreator {
 			: this.random.nextInt(4) == 0 ? BasicType.STRING : this.typeCreator.createPrimitiveType().box();
 
 		if (this.selector.maybe(Feature.INSTANCEOF_PATTERN)) {
-			VarsEntry inner = new VarsEntry(vars);
-			Pattern pattern;
 			if (record != null && this.selector.maybe(Feature.RECORD_PATTERN)) {
-				List<Var> bindings = new ArrayList<>();
-				pattern = this.createRecordPattern(record, inner, FinalType.NOT_FINAL, bindings);
-				bindings.forEach(binding -> inner.create(binding, true));
-			} else {
-				boolean unnamed = this.selector.maybe(Feature.UNNAMED);
-				Var binding = new Var(unnamed ? Var.UNNAMED : inner.nextName(), checked, FinalType.NOT_FINAL);
-				if (!unnamed) {
-					inner.create(binding, true);
-				}
-				pattern = new Pattern.Binding(binding, false);
+				return this.createDeconstruction(operand, record, vars, depth);
 			}
-			inner.freeze();
-			return new BooleanBinaryOperatorExpression(
-				new InstanceofExpression(operand, checked, pattern),
-				this.createExpression(PrimitiveTypes.BOOLEAN, inner, depth - 1),
-				BooleanBinaryOperatorExpression.Operator.ANDAND);
+			VarsEntry inner = new VarsEntry(vars);
+			boolean unnamed = this.selector.maybe(Feature.UNNAMED);
+			Var binding = new Var(unnamed ? Var.UNNAMED : inner.nextName(), checked, FinalType.NOT_FINAL);
+			if (!unnamed) {
+				inner.create(binding, true);
+			}
+			return this.createPatternTest(operand, checked, new Pattern.Binding(binding, false), inner, depth);
 		}
 		return new InstanceofExpression(operand, checked, null);
 	}
 
 	/**
-	 * @param returnType what the return type has to be, which is null for void
+	 * Whether a value of this type can be tested for being any other reference type.
 	 */
-	private List<Members.Method> callable(VarsEntry vars, Predicate<Type> returnType) {
+	private static boolean canBeAnything(Type type) {
+		return type == BasicType.OBJECT || type instanceof TypeVariable;
+	}
+
+	private Expression createDeconstruction(Expression operand, RecordType record, VarsEntry vars, int depth) {
+		VarsEntry inner = new VarsEntry(vars);
+		List<Var> bindings = new ArrayList<>();
+		Pattern pattern = this.createRecordPattern(record, inner, FinalType.NOT_FINAL, bindings);
+		bindings.forEach(binding -> inner.create(binding, true));
+		return this.createPatternTest(operand, record, pattern, inner, depth);
+	}
+
+	private Expression createPatternTest(Expression operand, Type checked, Pattern pattern, VarsEntry inner, int depth) {
+		inner.freeze();
+		return new BooleanBinaryOperatorExpression(
+			new InstanceofExpression(operand, checked, pattern),
+			this.createExpression(PrimitiveTypes.BOOLEAN, inner, depth - 1),
+			BooleanBinaryOperatorExpression.Operator.ANDAND);
+	}
+
+	/**
+	 * Calls that give a value usable as this type, with type arguments for which a generic method returns it.
+	 */
+	private List<MethodInstance> callableFor(Type type, VarsEntry vars) {
+		List<MethodInstance> out = new ArrayList<>();
+		for (Members.Method method : this.callable(vars)) {
+			Map<TypeVariable, Type> values = new HashMap<>();
+			// the type variables of the method being generated can have the same names, so those can't be compared directly
+			if (method.returnType() == null || method.typeParameters().stream().noneMatch(variable -> TypeVariable.isIn(method.returnType(), variable))) {
+				if (this.isUsableAs(method.returnType(), type)) {
+					out.add(MethodInstance.of(method, values, this.typeCreator::createValueTypeArgument));
+				}
+			} else {
+				Type returned = type instanceof PrimitiveTypes primitive && this.usableAs(primitive.box()) != null ? primitive.box() : type;
+				if (TypeVariable.match(method.returnType(), returned, TypeCreator::isValueTypeArgument, values)) {
+					out.add(MethodInstance.of(method, values, this.typeCreator::createValueTypeArgument));
+				}
+			}
+		}
+		return out;
+	}
+
+	private List<Members.Method> callable(VarsEntry vars) {
 		boolean hasRandom = !readable(vars, BasicType.RANDOM::equals).isEmpty();
 		return this.creator.callableMethods().stream()
-			.filter(method -> returnType.test(method.returnType()))
 			.filter(method -> hasRandom || method.parameters().stream().noneMatch(parameter -> parameter.type() == BasicType.RANDOM))
 			.toList();
 	}
 
-	private Expression createCall(Members.Method method, VarsEntry vars, int depth) {
+	/**
+	 * @param inferred whether to leave the type arguments of a generic method for javac to infer
+	 */
+	private Expression createCall(MethodInstance instance, VarsEntry vars, int depth, boolean inferred) {
+		Members.Method method = instance.method();
 		List<Expression> arguments = new ArrayList<>();
-		for (Var parameter : method.parameters()) {
-			boolean variable = method.varargs() && parameter == method.parameters().get(method.parameters().size() - 1);
-			if (parameter.type() == BasicType.RANDOM) {
+		for (int parameter = 0; parameter < instance.parameters().size(); parameter++) {
+			Type type = instance.parameters().get(parameter);
+			boolean variable = method.varargs() && parameter == instance.parameters().size() - 1;
+			if (type == BasicType.RANDOM) {
 				arguments.add(this.read(this.pick(readable(vars, BasicType.RANDOM::equals))));
 			} else if (variable && !this.selector.maybe(Feature.METHOD_VARARGS_ARRAY)) {
 				for (int i = this.random.nextInt(4); i > 0; i--) {
-					arguments.add(this.createExpression(((ArrayType) parameter.type()).componentType(), vars, depth));
+					arguments.add(this.createExpression(((ArrayType) type).componentType(), vars, depth));
 				}
 			} else {
-				arguments.add(this.createExpression(parameter.type(), vars, depth));
+				arguments.add(this.createExpression(type, vars, depth));
 			}
 		}
-		return new MethodCallExpression(method.name(), arguments, method.returnType());
+		for (int i = 0; i < arguments.size() && i < instance.parameters().size(); i++) {
+			// javac infers from the parameters of the method referred to, which can be wider: Integer for list::get with a Character
+			boolean reference = method.parameters().get(i).type() instanceof FunctionalType
+				&& Boxing.anyResult(arguments.get(i), MethodReferenceExpression.class::isInstance);
+			inferred &= !reference;
+		}
+		return new MethodCallExpression(this.owner(method), inferred ? List.of() : instance.typeArguments(), method.name(), arguments,
+			instance.returnType(), method.returnType() instanceof TypeVariable);
+	}
+
+	private String owner(Members.Method method) {
+		return method.isStatic() ? this.creator.className() : "this";
 	}
 
 	/**
@@ -750,8 +837,8 @@ public class ExpressionCreator {
 	private List<Supplier<Expression>> methodReferences(FunctionalType type, VarsEntry vars, int depth) {
 		List<Supplier<Expression>> out = new ArrayList<>();
 		for (Members.Method method : this.creator.callableMethods()) {
-			if (MethodReferences.fits(type, method)) {
-				out.add(() -> new MethodReferenceExpression(type, null, method.isStatic() ? this.creator.className() : "this", method.name()));
+			if (method.typeParameters().isEmpty() && MethodReferences.fits(type, method)) {
+				out.add(() -> new MethodReferenceExpression(type, null, this.owner(method), method.name()));
 			}
 		}
 		for (MethodReferences.Target target : MethodReferences.LIBRARY_METHODS) {
@@ -882,7 +969,7 @@ public class ExpressionCreator {
 				Var target = this.pick(modifiable);
 				// modify first, so a lambda in the value can't capture the target
 				Expression targetExpression = this.modify(target);
-				Expression value = this.createExpression(target.type(), vars);
+				Expression value = this.createAssigned(target.type(), vars);
 				vars.assign(target);
 				return new AssignExpression(targetExpression, null, value);
 			});
@@ -899,9 +986,10 @@ public class ExpressionCreator {
 					UnaryOperatorExpression.Operator.POST_INCREMENT, UnaryOperatorExpression.Operator.POST_DECREMENT)));
 			});
 		}
-		List<Members.Method> methods = this.callable(vars, returned -> true);
+		List<Members.Method> methods = this.callable(vars);
 		if (!methods.isEmpty()) {
-			options.add(Feature.CALL, () -> this.createCall(this.pick(methods), vars, DEFAULT_DEPTH - 1));
+			options.add(Feature.CALL, () -> this.createCall(
+				MethodInstance.of(this.pick(methods), Map.of(), this.typeCreator::createValueTypeArgument), vars, DEFAULT_DEPTH - 1, false));
 		}
 		List<Var> lists = readable(vars, ListType.class::isInstance);
 		if (!lists.isEmpty()) {
