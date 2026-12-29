@@ -3,6 +3,7 @@ package org.vineflower.javacodegen;
 import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.types.FunctionalType;
+import org.vineflower.javacodegen.types.ListType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.Type;
@@ -41,6 +42,28 @@ final class MethodReferences {
 	);
 
 	/**
+	 * References by class name whose first parameter is the receiver, and constructors.
+	 */
+	static List<Target> classMethods(Type owner) {
+		List<Target> out = new ArrayList<>();
+		if (owner == BasicType.STRING || owner instanceof RecordType) {
+			for (Target target : instanceMethods(owner)) {
+				List<Type> parameters = new ArrayList<>(List.of(owner));
+				parameters.addAll(target.parameters());
+				out.add(new Target(owner.toJava(), target.name(), parameters, target.returnType()));
+			}
+		}
+		if (owner == BasicType.STRING) {
+			out.add(new Target("String", "valueOf", List.of(BasicType.OBJECT), BasicType.STRING));
+		} else if (owner instanceof RecordType record) {
+			out.add(new Target(record.name(), "new", record.components().stream().map(RecordType.Component::type).toList(), record));
+		} else if (owner instanceof ListType) {
+			out.add(new Target("ArrayList", "new", List.of(), owner));
+		}
+		return out;
+	}
+
+	/**
 	 * Methods to refer to on a value of this type, without an owner.
 	 */
 	static List<Target> instanceMethods(Type receiver) {
@@ -63,8 +86,15 @@ final class MethodReferences {
 			return List.of(bound(boxed.type().toJava() + "Value", boxed.type()));
 		} else if (receiver instanceof RecordType record) {
 			return record.components().stream().map(component -> bound(component.name(), component.type())).toList();
+		} else if (receiver instanceof ListType list) {
+			return List.of(
+				bound("size", INT),
+				bound("isEmpty", BOOLEAN),
+				new Target(null, "get", List.of(INT), list.element()),
+				new Target(null, "contains", List.of(BasicType.OBJECT), BOOLEAN),
+				new Target(null, "add", List.of(list.element()), BOOLEAN));
 		} else if (receiver instanceof FunctionalType functional) {
-			return List.of(new Target(null, functional.method(), List.copyOf(functional.parameters()), functional.returnType()));
+			return List.of(new Target(null, functional.method(), functional.parameters(), functional.returnType()));
 		}
 		return List.of();
 	}
@@ -77,17 +107,24 @@ final class MethodReferences {
 		return fits(type, target.parameters(), false, target.returnType());
 	}
 
+	/**
+	 * Some library methods are overloaded for several primitive types, so the arguments have to match exactly.
+	 */
+	static boolean fitsExactly(FunctionalType type, Target target) {
+		return fits(type, target) && target.parameters().equals(type.parameters().stream().map(PrimitiveTypes::unboxed).toList());
+	}
+
 	static boolean fits(FunctionalType type, Members.Method method) {
 		return fits(type, method.parameters().stream().map(parameter -> parameter.type()).toList(), method.varargs(), method.returnType());
 	}
 
 	private static boolean fits(FunctionalType type, List<Type> parameters, boolean varargs, Type returnType) {
 		// any result can be discarded
-		return (type.returnType() == null || returnType != null && converts(PrimitiveTypes.unboxed(returnType), type.returnType()))
+		return (type.returnType() == null || returnType != null && converts(returnType, type.returnType()))
 			&& acceptsArguments(type.parameters(), parameters, varargs);
 	}
 
-	private static boolean acceptsArguments(List<PrimitiveTypes> arguments, List<Type> parameters, boolean varargs) {
+	private static boolean acceptsArguments(List<Type> arguments, List<Type> parameters, boolean varargs) {
 		List<Type> expanded = new ArrayList<>(parameters);
 		if (varargs) {
 			ArrayType array = (ArrayType) expanded.remove(expanded.size() - 1);
@@ -107,16 +144,18 @@ final class MethodReferences {
 	}
 
 	/**
-	 * Whether a primitive value can be assigned to this type, by widening or boxing.
+	 * Whether a value can be assigned to this type, by widening, boxing or unboxing.
 	 */
-	private static boolean converts(PrimitiveTypes from, Type to) {
-		if (from == null) {
+	private static boolean converts(Type from, Type to) {
+		if (from.equals(to) || to == BasicType.OBJECT) {
+			return true;
+		}
+		PrimitiveTypes primitive = PrimitiveTypes.unboxed(from);
+		if (primitive == null) {
 			return false;
 		}
-		return from == to
-			|| to instanceof PrimitiveTypes primitive && ExpressionCreator.isWidening(from, primitive)
-			|| to == from.box()
-			|| to == BasicType.OBJECT
-			|| to == BasicType.NUMBER && from.isNumeric() && from != PrimitiveTypes.CHAR;
+		return to instanceof PrimitiveTypes target && (primitive == target || ExpressionCreator.isWidening(primitive, target))
+			|| from == primitive && to == primitive.box()
+			|| to == BasicType.NUMBER && primitive.isNumeric() && primitive != PrimitiveTypes.CHAR;
 	}
 }

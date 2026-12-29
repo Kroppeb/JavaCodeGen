@@ -64,6 +64,13 @@ final class FieldValues {
 			}
 			return type.getSimpleName() + " " + elements;
 		}
+		if (value instanceof List<?> list && depth > 0) {
+			List<String> elements = new ArrayList<>();
+			for (Object element : list) {
+				elements.add(describe(element, depth - 1));
+			}
+			return type.getSimpleName() + " " + elements;
+		}
 		if (type.isRecord() && depth > 0) {
 			List<String> components = new ArrayList<>();
 			for (Field field : sortedFields(type)) {

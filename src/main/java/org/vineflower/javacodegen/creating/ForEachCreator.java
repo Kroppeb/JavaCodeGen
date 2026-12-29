@@ -3,10 +3,12 @@ package org.vineflower.javacodegen.creating;
 import org.vineflower.javacodegen.config.Frame;
 import org.vineflower.javacodegen.Context;
 import org.vineflower.javacodegen.Creator;
+import org.vineflower.javacodegen.ExpressionCreator;
 import org.vineflower.javacodegen.config.Feature;
 import org.vineflower.javacodegen.expression.ArrayCreationExpression;
 import org.vineflower.javacodegen.expression.Expression;
 import org.vineflower.javacodegen.expression.LiteralExpression;
+import org.vineflower.javacodegen.types.ListType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.statement.*;
 import org.vineflower.javacodegen.types.ArrayType;
@@ -38,7 +40,20 @@ public final class ForEachCreator {
 		Expression collection;
 		Type base;
 
-		if (arrayTypes.isEmpty() || rng.nextInt(10) == 0) {
+		List<Var> lists = ExpressionCreator.readable(inVars, ListType.class::isInstance);
+		if (context.selector.canChoose(Feature.GENERIC) && context.selector.maybe(Feature.FOREACH_LIST)) {
+			ListType list;
+			if (lists.isEmpty() || rng.nextInt(4) == 0) {
+				list = context.typeCreator.createListType();
+				collection = context.expressionCreator.createListToIterate(list, vars);
+			} else {
+				Var var = lists.get(rng.nextInt(lists.size()));
+				list = (ListType) var.type();
+				collection = context.expressionCreator.read(var);
+			}
+			PrimitiveTypes primitive = PrimitiveTypes.unboxed(list.element());
+			base = primitive != null && rng.nextBoolean() ? primitive : list.element();
+		} else if (arrayTypes.isEmpty() || rng.nextInt(10) == 0) {
 			final ArrayType arrayType = context.typeCreator.createArrayType();
 			collection = new ArrayCreationExpression(arrayType, new LiteralExpression(PrimitiveTypes.INT, rng.nextInt(4)));
 			base = arrayType.componentType();

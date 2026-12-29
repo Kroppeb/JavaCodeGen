@@ -2,6 +2,7 @@ package org.vineflower.javacodegen;
 
 import com.sun.source.tree.CatchTree;
 import com.sun.source.tree.CompilationUnitTree;
+import com.sun.source.tree.EnhancedForLoopTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.InstanceOfTree;
 import com.sun.source.tree.LambdaExpressionTree;
@@ -69,6 +70,11 @@ class FeaturePresenceTest {
 			Arguments.of(Feature.LAMBDA_VALUE, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.LAMBDA_EXPRESSION).stream()
 				.anyMatch(p -> p.getParentPath().getLeaf().getKind() == Tree.Kind.VARIABLE)),
 			Arguments.of(Feature.METHOD_REFERENCE, has(Tree.Kind.MEMBER_REFERENCE)),
+			Arguments.of(Feature.GENERIC, has(Tree.Kind.PARAMETERIZED_TYPE)),
+			Arguments.of(Feature.LIST_CALL, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.METHOD_INVOCATION).stream()
+				.anyMatch(p -> ((MethodInvocationTree) p.getLeaf()).getMethodSelect().toString().matches("(vvv|field)\\d+\\.(add|set|remove|forEach|removeIf)"))),
+			Arguments.of(Feature.FOREACH_LIST, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.ENHANCED_FOR_LOOP).stream()
+				.anyMatch(p -> ((EnhancedForLoopTree) p.getLeaf()).getExpression().toString().startsWith("new ArrayList<"))),
 			Arguments.of(Feature.RUN_LAMBDA, has(Tree.Kind.LAMBDA_EXPRESSION)),
 			Arguments.of(Feature.CATCH_MULTI, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.CATCH).stream()
 				.anyMatch(p -> ((CatchTree) p.getLeaf()).getParameter().getType().getKind() == Tree.Kind.UNION_TYPE)),
@@ -97,6 +103,10 @@ class FeaturePresenceTest {
 			config = config.withWeight(Feature.METHOD, 5);
 		} else if (feature == Feature.LAMBDA_VALUE || feature == Feature.METHOD_REFERENCE) {
 			config = config.withWeight(Feature.FUNCTIONAL, 1);
+		} else if (feature == Feature.LIST_CALL) {
+			config = config.withWeight(Feature.GENERIC, 1);
+		} else if (feature == Feature.FOREACH_LIST) {
+			config = config.withWeight(Feature.FOREACH, 10);
 		} else if (feature == Feature.CATCH_MULTI) {
 			config = config.withWeight(Feature.CATCH_EXTRA, 3);
 		}

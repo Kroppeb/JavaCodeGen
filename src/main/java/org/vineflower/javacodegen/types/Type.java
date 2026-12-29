@@ -25,6 +25,13 @@ public interface Type {
 			// its text has the components, and that of an array is an identity hash code
 			return record.components().stream().allMatch(component -> !(component.type() instanceof ArrayType) && isPrintable(component.type()));
 		}
-		return false;
+		return type instanceof ListType list && isPrintable(list.element());
+	}
+
+	/**
+	 * Whether this is a parameterized type, which an array can't have as its elements.
+	 */
+	static boolean isParameterized(Type type) {
+		return type instanceof ListType || type instanceof FunctionalType functional && !functional.typeArguments().isEmpty();
 	}
 }

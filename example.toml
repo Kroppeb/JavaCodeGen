@@ -43,6 +43,8 @@
 # "compoundAssign" = 3
 # "increment" = 1.5
 # "print" = 2
+# A call on a List as a statement: add, set, remove, forEach or removeIf.
+# "list.call" = 1.5
 # "lambda.run" = 0.5
 # -- expressions, on top of literals and variables
 # A ++ or -- on a variable read inside an expression.
@@ -121,6 +123,11 @@
 # "boxed.increment" = 1
 # A variable, field, parameter, array or return value of a functional interface, like `IntSupplier`.
 # "functional" = 0.1
+# A variable, field, parameter or return value of a generic type: `List<Integer>`, `Supplier<String>`. The
+# functional ones also need "functional", and boxed type arguments "boxed".
+# "generic" = 0.15
+# A for-each over a List rather than an array; only with "generic".
+# "foreach.list" = 1
 
 # Multiply the weight of a feature in a context. ">" separates nested constructs, not necessarily
 # directly nested: "finally > switch > throw" is a throw anywhere in a switch anywhere in a finally.

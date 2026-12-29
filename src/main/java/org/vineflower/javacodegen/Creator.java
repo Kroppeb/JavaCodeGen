@@ -78,7 +78,7 @@ public class Creator {
 			List<VarDefStatement.VarDeclaration> varDeclarations = new ArrayList<>(varCount);
 
 			for (int i = 0; i < varCount; i++) {
-				int depth = this.random.nextInt(5) == 0 ? this.poisson(3) : 0;
+				int depth = !Type.isParameterized(outerType) && this.random.nextInt(5) == 0 ? this.poisson(3) : 0;
 				Type innerType = ArrayType.ofDepth(outerType, depth);
 				Expression value = this.random.nextInt(3) == 0 ? null : this.createInitializer(innerType, inVars);
 				final Var var = new Var(vars.nextName(), innerType, FinalType.NOT_FINAL);
@@ -877,7 +877,7 @@ public class Creator {
 			}
 			boolean varargs = this.selector.maybe(Feature.METHOD_VARARGS);
 			if (varargs) {
-				parameters.add(new Var(root.nextName(), ArrayType.ofDepth(this.typeCreator.createType(), 1), FinalType.NOT_FINAL));
+				parameters.add(new Var(root.nextName(), ArrayType.ofDepth(this.typeCreator.createElementType(), 1), FinalType.NOT_FINAL));
 			}
 			parameters.forEach(parameter -> root.create(parameter, true));
 			root.freeze();

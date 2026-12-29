@@ -10,6 +10,7 @@ import org.vineflower.javacodegen.statement.VarDefStatement;
 import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.types.FunctionalType;
+import org.vineflower.javacodegen.types.ListType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.Type;
@@ -47,6 +48,7 @@ public class ExpressionCreator {
 	private final Random random;
 	private final FeatureSelector selector;
 	private final TypeCreator typeCreator;
+	private final ListExpressions lists;
 	private Creator creator;
 	private int bodyNesting = 0;
 	// For every lambda being generated, the variables it can see from outside.
@@ -56,6 +58,7 @@ public class ExpressionCreator {
 		this.random = random;
 		this.selector = selector;
 		this.typeCreator = typeCreator;
+		this.lists = new ListExpressions(random, selector, this);
 	}
 
 	void setCreator(Creator creator) {
@@ -117,6 +120,13 @@ public class ExpressionCreator {
 		return this.selector.canChoose(Feature.BOXED) ? PrimitiveTypes.unboxed(type) : type instanceof PrimitiveTypes p ? p : null;
 	}
 
+	/**
+	 * @param from null for void
+	 */
+	private boolean isUsableAs(@Nullable Type from, Type to) {
+		return to.equals(from) || to instanceof PrimitiveTypes && from != null && this.usableAs(from) == to;
+	}
+
 	private <T> T pick(List<T> list) {
 		return list.get(this.random.nextInt(list.size()));
 	}
@@ -132,6 +142,13 @@ public class ExpressionCreator {
 
 	public Expression createExpression(Type type, VarsEntry vars) {
 		return this.createExpression(type, vars, DEFAULT_DEPTH);
+	}
+
+	/**
+	 * A list for a for-each, which doesn't tell javac the type.
+	 */
+	public Expression createListToIterate(ListType type, VarsEntry vars) {
+		return this.lists.create(type, vars, DEFAULT_DEPTH - 1, false);
 	}
 
 	public Expression buildCondition(VarsEntry vars) {
@@ -177,7 +194,7 @@ public class ExpressionCreator {
 		return false;
 	}
 
-	private Expression createExpression(Type type, VarsEntry vars, int depth) {
+	Expression createExpression(Type type, VarsEntry vars, int depth) {
 		Options options = new Options();
 		List<Var> sameType = readable(vars, type::equals);
 		if (!sameType.isEmpty()) {
@@ -252,6 +269,9 @@ public class ExpressionCreator {
 				options.add(Feature.METHOD_REFERENCE, () -> this.pick(references).get());
 			}
 			options.add(0.1, () -> new LiteralExpression(functional, null));
+		} else if (type instanceof ListType list) {
+			options.add(2, () -> this.lists.create(list, vars, depth, true));
+			options.add(0.1, () -> new LiteralExpression(list, null));
 		} else if (type instanceof BasicType basic && basic.isException()) {
 			options.add(1, () -> new NewExpression(
 				BasicType.UNRELATED_EXCEPTIONS.contains(basic) ? basic : this.pick(BasicType.UNRELATED_EXCEPTIONS),
@@ -265,10 +285,17 @@ public class ExpressionCreator {
 			options.add(1, () -> this.pick(components));
 		}
 
+		List<Var> lists = readable(vars, t -> t instanceof ListType list && this.isUsableAs(list.element(), type));
+		if (!lists.isEmpty()) {
+			options.add(0.5, () -> this.lists.get(this.pick(lists), vars));
+		}
+
 		if (depth > 0) {
-			List<Members.Method> methods = this.callable(vars, returned -> returned == type
-				|| type instanceof PrimitiveTypes && this.usableAs(returned) == type
-				|| type instanceof ArrayType && type.equals(returned));
+			List<Var> functions = readable(vars, t -> t instanceof FunctionalType f && this.isUsableAs(f.returnType(), type));
+			if (!functions.isEmpty()) {
+				options.add(1, () -> this.callFunction(this.pick(functions), vars, depth));
+			}
+			List<Members.Method> methods = this.callable(vars, returned -> this.isUsableAs(returned, type));
 			if (!methods.isEmpty()) {
 				options.add(Feature.CALL, () -> this.createCall(this.pick(methods), vars, depth - 1));
 			}
@@ -336,6 +363,13 @@ public class ExpressionCreator {
 			options.add(0.5, () -> new InstanceMethodInvocationExpression(this.read(this.pick(numbers)), type.toJava() + "Value", List.of(), type));
 		}
 
+		List<Var> lists = readable(vars, ListType.class::isInstance);
+		if (!lists.isEmpty() && type == PrimitiveTypes.INT) {
+			options.add(0.3, () -> this.lists.size(this.pick(lists)));
+		} else if (!lists.isEmpty() && type == PrimitiveTypes.BOOLEAN) {
+			options.add(0.3, () -> this.lists.test(this.pick(lists), vars, depth));
+		}
+
 		List<Var> arrays = readable(vars, t -> t instanceof ArrayType a && a.base() == type);
 		if (!arrays.isEmpty()) {
 			options.add(0.3, () -> this.elementOf(this.pick(arrays), vars));
@@ -358,11 +392,6 @@ public class ExpressionCreator {
 
 		if (depth <= 0) {
 			return;
-		}
-
-		List<Var> functions = readable(vars, t -> t instanceof FunctionalType f && f.returnType() == type);
-		if (!functions.isEmpty()) {
-			options.add(1, () -> this.callFunction(this.pick(functions), vars, depth));
 		}
 
 		if (type == PrimitiveTypes.BOOLEAN) {
@@ -455,7 +484,7 @@ public class ExpressionCreator {
 		return out;
 	}
 
-	private Expression createIndex(VarsEntry vars) {
+	Expression createIndex(VarsEntry vars) {
 		if (this.random.nextInt(3) == 0) {
 			return this.createExpression(PrimitiveTypes.INT, vars, 1);
 		}
@@ -709,7 +738,7 @@ public class ExpressionCreator {
 	 * reference elsewhere in it: in an assignment, or in the block of a switch case.
 	 */
 	private boolean isFunctionInCall(Type type) {
-		return type instanceof FunctionalType && this.selector.isInside(Feature.CALL);
+		return type instanceof FunctionalType && (this.selector.isInside(Feature.CALL) || this.selector.isInside(Feature.LIST_CALL));
 	}
 
 	private Expression callFunction(Var function, VarsEntry vars, int depth) {
@@ -726,8 +755,19 @@ public class ExpressionCreator {
 			}
 		}
 		for (MethodReferences.Target target : MethodReferences.LIBRARY_METHODS) {
-			if (MethodReferences.fits(type, target)) {
+			if (MethodReferences.fitsExactly(type, target)) {
 				out.add(() -> new MethodReferenceExpression(type, null, target.owner(), target.name()));
+			}
+		}
+		Set<Type> owners = new LinkedHashSet<>(type.parameters());
+		if (type.returnType() != null) {
+			owners.add(type.returnType());
+		}
+		for (Type owner : owners) {
+			for (MethodReferences.Target target : MethodReferences.classMethods(owner)) {
+				if (MethodReferences.fits(type, target)) {
+					out.add(() -> new MethodReferenceExpression(type, null, target.owner(), target.name()));
+				}
 			}
 		}
 		Set<Type> receivers = new LinkedHashSet<>(List.of(BasicType.STRING));
@@ -771,7 +811,7 @@ public class ExpressionCreator {
 			}
 		}
 		List<Var> parameters = new ArrayList<>();
-		for (PrimitiveTypes parameterType : type.parameters()) {
+		for (Type parameterType : type.parameters()) {
 			boolean unnamed = this.selector.maybe(Feature.UNNAMED);
 			Var parameter = new Var(unnamed ? Var.UNNAMED : body.nextName(), parameterType, FinalType.NOT_FINAL);
 			if (!unnamed) {
@@ -862,6 +902,10 @@ public class ExpressionCreator {
 		List<Members.Method> methods = this.callable(vars, returned -> true);
 		if (!methods.isEmpty()) {
 			options.add(Feature.CALL, () -> this.createCall(this.pick(methods), vars, DEFAULT_DEPTH - 1));
+		}
+		List<Var> lists = readable(vars, ListType.class::isInstance);
+		if (!lists.isEmpty()) {
+			options.add(Feature.LIST_CALL, () -> this.lists.createStatement(this.pick(lists), vars, DEFAULT_DEPTH - 1));
 		}
 		List<Var> functions = readable(vars, FunctionalType.class::isInstance);
 		if (!functions.isEmpty()) {

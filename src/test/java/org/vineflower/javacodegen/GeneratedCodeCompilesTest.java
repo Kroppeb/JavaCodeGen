@@ -28,6 +28,8 @@ class GeneratedCodeCompilesTest {
 			Arguments.of("java17", defaults.withJavaVersion(17)),
 			Arguments.of("boxed", defaults.withWeight(Feature.BOXED, 5)),
 			Arguments.of("functional", defaults.withWeight(Feature.FUNCTIONAL, 2)),
+			Arguments.of("generic", defaults.withWeight(Feature.GENERIC, 2).withWeight(Feature.FUNCTIONAL, 1)),
+			Arguments.of("generic-java8", defaults.withWeight(Feature.GENERIC, 2).withJavaVersion(8)),
 			Arguments.of("labels", defaults.withLabels(true)),
 			Arguments.of("swarm", defaults.withSwarm(SwarmConfig.enabledWithDefaults())),
 			Arguments.of("swarm-labels-java11", defaults.withJavaVersion(11).withLabels(true).withSwarm(SwarmConfig.enabledWithDefaults()))

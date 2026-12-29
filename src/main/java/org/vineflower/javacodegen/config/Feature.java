@@ -54,6 +54,9 @@ public enum Feature {
 	// one array for that parameter, against separate arguments
 	METHOD_VARARGS_ARRAY("method.varargsArray", Group.MAYBE, 0.3),
 
+	// a for-each over a List instead of an array
+	FOREACH_LIST("foreach.list", Group.MAYBE, 1),
+
 	TRY_RESOURCE("try.resource", Group.MAYBE, 0.5),
 	// a finally block, with or without catch clauses; otherwise only catch clauses
 	TRY_FINALLY("try.finally", Group.MAYBE, 2),
@@ -80,6 +83,8 @@ public enum Feature {
 	// an assignment used as a value, a = b = 3 or while ((a = b + 1) > 0), also a compound one or of an array element
 	INLINE_ASSIGN("inlineAssign", Group.EXPRESSION, 0.4),
 	PRINT("print", Group.STATEMENT_EXPRESSION, 2),
+	// list.add(x), list.remove(0), list.forEach(f), ...
+	LIST_CALL("list.call", Group.STATEMENT_EXPRESSION, 1.5),
 	RUN_LAMBDA("lambda.run", Group.STATEMENT_EXPRESSION, 0.5),
 
 	// expressions producing a value, on top of literals and variables
@@ -128,6 +133,8 @@ public enum Feature {
 	BOXED_INCREMENT("boxed.increment", Group.MAYBE, 1),
 	// a variable, field, parameter, array or return value of a functional interface, like IntSupplier
 	FUNCTIONAL("functional", Group.MAYBE, 0.1),
+	// a variable, field, parameter or return value of a generic type, List<Integer> or Supplier<String>
+	GENERIC("generic", Group.MAYBE, 0.15),
 	;
 
 	public static final String JUMP_OUT = "jumpOut";
