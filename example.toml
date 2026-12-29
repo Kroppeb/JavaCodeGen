@@ -65,6 +65,8 @@
 # "lambda.value" = 1
 # "methodReference" = 1
 # "instanceof" = 0.3
+# A cast of a primitive to its boxed type, `(Integer) 3`, where a primitive is needed; only with "boxed".
+# "boxed.cast" = 0.1
 # An array with its elements, `new int[]{1, 2}`, rather than `new int[2]`.
 # "arrayInitializer" = 1.5
 # -- optional parts, each against a fixed weight of 1 for "no"
@@ -77,6 +79,8 @@
 # Another method in the class, up to 3, with parameters and mostly a return value.
 # "method" = 1.5
 # "method.varargs" = 0.3
+# An array for the varargs parameter, rather than separate arguments.
+# "method.varargsArray" = 0.3
 # "try.resource" = 0.5
 # A finally block, with or without catch clauses, rather than only catch clauses.
 # "try.finally" = 2
@@ -113,6 +117,8 @@
 # A variable or array of a boxed type, `Integer` instead of `int`, with values that are boxed and unboxed
 # implicitly, and sometimes null. 0 also stops pattern bindings like `case Integer x` from being unboxed.
 # "boxed" = 0.2
+# ++ or -- on a boxed variable inside an expression. Not a choice of its own: only 0 (off) or not.
+# "boxed.increment" = 1
 # A variable, field, parameter, array or return value of a functional interface, like `IntSupplier`.
 # "functional" = 0.1
 

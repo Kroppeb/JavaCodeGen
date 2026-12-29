@@ -352,7 +352,7 @@ public class ExpressionCreator {
 				options.add(0.1, () -> this.elementOf(this.pick(boxedArrays), vars));
 			}
 			if (depth > 0) {
-				options.add(0.1, () -> new CastExpression(type.box(), this.createExpression(type, vars, depth - 1)));
+				options.add(Feature.BOXED_CAST, () -> new CastExpression(type.box(), this.createExpression(type, vars, depth - 1)));
 			}
 		}
 
@@ -421,7 +421,8 @@ public class ExpressionCreator {
 	}
 
 	private Expression readMaybeIncrementing(Var var) {
-		if (this.usableAs(var.type()) instanceof PrimitiveTypes p && p.isNumeric() && this.canModify(var) && this.selector.maybe(Feature.INLINE_INCREMENT)) {
+		boolean allowed = !(var.type() instanceof PrimitiveTypes.Boxed) || this.selector.canChoose(Feature.BOXED_INCREMENT);
+		if (allowed && this.usableAs(var.type()) instanceof PrimitiveTypes p && p.isNumeric() && this.canModify(var) && this.selector.maybe(Feature.INLINE_INCREMENT)) {
 			return new UnaryOperatorExpression(this.modify(var), this.pick(List.of(
 				UnaryOperatorExpression.Operator.PRE_INCREMENT, UnaryOperatorExpression.Operator.PRE_DECREMENT,
 				UnaryOperatorExpression.Operator.POST_INCREMENT, UnaryOperatorExpression.Operator.POST_DECREMENT)));
@@ -580,7 +581,7 @@ public class ExpressionCreator {
 			boolean variable = method.varargs() && parameter == method.parameters().get(method.parameters().size() - 1);
 			if (parameter.type() == BasicType.RANDOM) {
 				arguments.add(this.read(this.pick(readable(vars, BasicType.RANDOM::equals))));
-			} else if (variable && this.random.nextInt(4) != 0) {
+			} else if (variable && !this.selector.maybe(Feature.METHOD_VARARGS_ARRAY)) {
 				for (int i = this.random.nextInt(4); i > 0; i--) {
 					arguments.add(this.createExpression(((ArrayType) parameter.type()).componentType(), vars, depth));
 				}

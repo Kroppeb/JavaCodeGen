@@ -51,6 +51,8 @@ public enum Feature {
 	METHOD("method", Group.MAYBE, 1.5),
 	// a last parameter like int... values
 	METHOD_VARARGS("method.varargs", Group.MAYBE, 0.3),
+	// one array for that parameter, against separate arguments
+	METHOD_VARARGS_ARRAY("method.varargsArray", Group.MAYBE, 0.3),
 
 	TRY_RESOURCE("try.resource", Group.MAYBE, 0.5),
 	// a finally block, with or without catch clauses; otherwise only catch clauses
@@ -120,6 +122,10 @@ public enum Feature {
 	CATCH_THROWABLE("catch.throwable", Group.MAYBE, 0.3),
 	// a variable or array of a boxed type, Integer instead of int
 	BOXED("boxed", Group.MAYBE, 0.2),
+	// a cast of a primitive to its boxed type, (Integer) 3, where a primitive is needed
+	BOXED_CAST("boxed.cast", Group.EXPRESSION, 0.1),
+	// inlineIncrement of a boxed variable; not a choice of its own, so its weight only turns it on or off
+	BOXED_INCREMENT("boxed.increment", Group.MAYBE, 1),
 	// a variable, field, parameter, array or return value of a functional interface, like IntSupplier
 	FUNCTIONAL("functional", Group.MAYBE, 0.1),
 	;
