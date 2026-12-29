@@ -2,6 +2,7 @@ package org.vineflower.javacodegen.harness;
 
 import org.vineflower.javacodegen.GeneratedClass;
 import org.vineflower.javacodegen.agent.Fuel;
+import org.vineflower.javacodegen.agent.FuelExhausted;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -197,6 +198,9 @@ public final class Runner {
 				outcome = e.getCause().getClass().getName();
 			} catch (ExceptionInInitializerError e) {
 				outcome = STATIC_INITIALIZER + e.getCause().getClass().getName();
+			} catch (FuelExhausted e) {
+				// thrown by a static initializer: only an Exception gets wrapped
+				outcome = FUEL;
 			} finally {
 				System.setOut(realOut);
 			}
