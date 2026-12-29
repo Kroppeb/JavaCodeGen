@@ -13,6 +13,7 @@ import java.util.List;
  */
 final class FieldValues {
 	private static final int MAX_DEPTH = 6;
+	private static final int MAX_TEXT = 1000;
 
 	private FieldValues() {
 	}
@@ -48,6 +49,10 @@ final class FieldValues {
 			return "null";
 		}
 		Class<?> type = value.getClass();
+		if (value instanceof String text && text.length() > MAX_TEXT) {
+			// s += s in a loop gets close to the maximum length, which leaves no room for a description around it
+			return "String of length " + text.length() + " with hash " + text.hashCode();
+		}
 		if (value instanceof Number || value instanceof Boolean || value instanceof Character || value instanceof String || value instanceof Enum) {
 			// the type matters in an Object field: 1 and 1L
 			return type.getSimpleName() + " " + value;
