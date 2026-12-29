@@ -63,6 +63,12 @@ class FeaturePresenceTest {
 			Arguments.of(Feature.SWITCH_EXPRESSION, has(Tree.Kind.SWITCH_EXPRESSION)),
 			Arguments.of(Feature.SWITCH_EXPRESSION_BLOCK, has(Tree.Kind.YIELD)),
 			Arguments.of(Feature.LAMBDA, (Predicate<CompilationUnitTree>) FeaturePresenceTest::hasCapturingLambda),
+			// used by the code, rather than only declared
+			Arguments.of(Feature.FUNCTIONAL, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.METHOD_INVOCATION).stream()
+				.anyMatch(p -> ((MethodInvocationTree) p.getLeaf()).getMethodSelect().toString().matches("(vvv|field)\\d+\\.(run|test|getAs\\w+|applyAs\\w+)"))),
+			Arguments.of(Feature.LAMBDA_VALUE, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.LAMBDA_EXPRESSION).stream()
+				.anyMatch(p -> p.getParentPath().getLeaf().getKind() == Tree.Kind.VARIABLE)),
+			Arguments.of(Feature.METHOD_REFERENCE, has(Tree.Kind.MEMBER_REFERENCE)),
 			Arguments.of(Feature.RUN_LAMBDA, has(Tree.Kind.LAMBDA_EXPRESSION)),
 			Arguments.of(Feature.CATCH_MULTI, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.CATCH).stream()
 				.anyMatch(p -> ((CatchTree) p.getLeaf()).getParameter().getType().getKind() == Tree.Kind.UNION_TYPE)),
@@ -89,6 +95,8 @@ class FeaturePresenceTest {
 			config = config.withWeight(Feature.RECORD, 5).withWeight(Feature.INSTANCEOF, 2);
 		} else if (feature == Feature.METHOD_VARARGS) {
 			config = config.withWeight(Feature.METHOD, 5);
+		} else if (feature == Feature.LAMBDA_VALUE || feature == Feature.METHOD_REFERENCE) {
+			config = config.withWeight(Feature.FUNCTIONAL, 1);
 		} else if (feature == Feature.CATCH_MULTI) {
 			config = config.withWeight(Feature.CATCH_EXTRA, 3);
 		}

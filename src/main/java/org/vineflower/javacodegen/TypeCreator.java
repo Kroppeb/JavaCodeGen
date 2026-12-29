@@ -3,12 +3,14 @@ package org.vineflower.javacodegen;
 import org.vineflower.javacodegen.config.Feature;
 import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.BasicType;
+import org.vineflower.javacodegen.types.FunctionalType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.Type;
 
 import java.util.List;
 import java.util.Random;
+import java.util.function.Supplier;
 
 public final class TypeCreator {
 	private final Random random;
@@ -26,12 +28,26 @@ public final class TypeCreator {
 
 
 	public Type createType() {
+		if (this.selector.canChoose(Feature.LAMBDA_VALUE, Feature.METHOD_REFERENCE) && this.selector.maybe(Feature.FUNCTIONAL)) {
+			return FunctionalType.ALL.get(this.random.nextInt(FunctionalType.ALL.size()));
+		}
+		return this.createType(this::createType);
+	}
+
+	/**
+	 * Without functions: an Object field can hold a record, so a function in it could end up calling itself.
+	 */
+	Type createComponentType() {
+		return this.createType(this::createComponentType);
+	}
+
+	private Type createType(Supplier<Type> element) {
 		if (!this.records.isEmpty() && this.random.nextInt(6) == 0) {
 			return this.records.get(this.random.nextInt(this.records.size()));
 		}
 		return switch (this.random.nextInt(23)) {
 			case 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 -> this.maybeBox(this.createPrimitiveType());
-			case 11, 12 -> this.createArrayType();
+			case 11, 12 -> this.createArrayType(element.get());
 			case 13, 14, 15 -> this.selector.canChoose(Feature.NUMBER) && this.random.nextBoolean() ? BasicType.NUMBER : BasicType.OBJECT;
 			case 16, 17, 18, 19 -> BasicType.STRING;
 			case 20, 21, 22 -> BasicType.ELEMENT_TYPE;
@@ -49,6 +65,7 @@ public final class TypeCreator {
 		return type instanceof PrimitiveTypes
 			|| type instanceof PrimitiveTypes.Boxed
 			|| type instanceof RecordType
+			|| type instanceof FunctionalType
 			|| type == BasicType.STRING
 			|| type == BasicType.OBJECT
 			|| type == BasicType.NUMBER
@@ -57,7 +74,11 @@ public final class TypeCreator {
 	}
 
 	public ArrayType createArrayType() {
-		return (ArrayType) ArrayType.ofDepth(this.createType(), Math.max(1, this.random.nextInt(4)));
+		return this.createArrayType(this.createType());
+	}
+
+	private ArrayType createArrayType(Type element) {
+		return (ArrayType) ArrayType.ofDepth(element, Math.max(1, this.random.nextInt(4)));
 	}
 
 	public Type createNumericalType() {

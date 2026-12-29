@@ -12,6 +12,7 @@ import org.vineflower.javacodegen.expression.StaticMethodInvocationExpression;
 import org.vineflower.javacodegen.statement.*;
 import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.BasicType;
+import org.vineflower.javacodegen.types.FunctionalType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.Type;
@@ -37,11 +38,13 @@ public class Creator {
 	private static final int MAX_METHODS = 3;
 	// a call can be in a loop in another method, so big methods would often run out of fuel
 	private static final double METHOD_SIZE = 0.5;
+	private final String className;
 	private int statementDepth = 0;
 	// whether the member being generated is static
 	private boolean inStatic = false;
 
-	public Creator(GeneratorConfig config, long seed) {
+	public Creator(String className, GeneratorConfig config, long seed) {
+		this.className = className;
 		this.random = new Random(seed);
 		this.config = config;
 		this.selector = new FeatureSelector(config, seed, new Random(this.random.nextLong()));
@@ -840,7 +843,7 @@ public class Creator {
 	private RecordType createRecord() {
 		List<RecordType.Component> components = new ArrayList<>();
 		for (int i = 1 + this.random.nextInt(3); i > 0; i--) {
-			components.add(new RecordType.Component("part" + (components.size() + 1), this.typeCreator.createType()));
+			components.add(new RecordType.Component("part" + (components.size() + 1), this.typeCreator.createComponentType()));
 		}
 		return new RecordType("Record" + (this.members.records().size() + 1), components);
 	}
@@ -853,9 +856,11 @@ public class Creator {
 		boolean isStatic = this.random.nextInt(3) == 0;
 		this.inStatic = isStatic;
 		Type type = this.typeCreator.createType();
-		Expression initializer = this.random.nextInt(4) == 0 ? null
+		// a function that can be replaced could end up calling itself
+		boolean fixed = FunctionalType.isIn(type);
+		Expression initializer = !fixed && this.random.nextInt(4) == 0 ? null
 			: this.expressionCreator.createFieldInitializer(type, this.members.visibleFields(isStatic).freeze());
-		Var var = new Var("field" + (this.members.fieldCount() + 1), type, FinalType.NOT_FINAL, isStatic ? Var.Kind.STATIC_FIELD : Var.Kind.FIELD);
+		Var var = new Var("field" + (this.members.fieldCount() + 1), type, fixed ? FinalType.IMPLICIT_FINAL : FinalType.NOT_FINAL, isStatic ? Var.Kind.STATIC_FIELD : Var.Kind.FIELD);
 		return new Members.Field(var, initializer);
 	}
 
@@ -883,6 +888,10 @@ public class Creator {
 			Scope body = this.createScope(returnType == null && this.random.nextBoolean(), false, context, params, root);
 			return new Members.Method("method" + (this.members.methodCount() + 1), this.inStatic, parameters, varargs, returnType, body);
 		}
+	}
+
+	String className() {
+		return this.className;
 	}
 
 	/**

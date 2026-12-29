@@ -68,6 +68,7 @@ final class FieldValues {
 			}
 			return type.getSimpleName() + " " + components;
 		}
-		return type.getName();
+		// a lambda or method reference has a generated class name
+		return type.isHidden() ? "function" : type.getName();
 	}
 }

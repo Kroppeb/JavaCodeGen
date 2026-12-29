@@ -21,7 +21,7 @@ public record GeneratedClass(String name, long seed, int attempts, String source
 		long attemptSeed = seed;
 		for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
 			try {
-				Creator.GeneratedMethod method = new Creator(config, attemptSeed).method();
+				Creator.GeneratedMethod method = new Creator(name, config, attemptSeed).method();
 				return new GeneratedClass(name, attemptSeed, attempt, render(name, attemptSeed, method));
 			} catch (GenerationRejected e) {
 				attemptSeed = deriveSeed(attemptSeed);

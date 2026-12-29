@@ -20,6 +20,7 @@ import org.vineflower.javacodegen.vars.VarsEntry;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -244,6 +245,13 @@ public class ExpressionCreator {
 			options.add(2, () -> new NewExpression(record, record.components().stream()
 				.map(component -> this.createExpression(component.type(), vars, depth - 1)).toList()));
 			options.add(0.1, () -> new LiteralExpression(record, null));
+		} else if (type instanceof FunctionalType functional) {
+			options.addBody(Feature.LAMBDA_VALUE, () -> this.createLambda(functional, vars, depth));
+			List<Supplier<Expression>> references = this.methodReferences(functional, vars, depth);
+			if (!references.isEmpty()) {
+				options.add(Feature.METHOD_REFERENCE, () -> this.pick(references).get());
+			}
+			options.add(0.1, () -> new LiteralExpression(functional, null));
 		} else if (type instanceof BasicType basic && basic.isException()) {
 			options.add(1, () -> new NewExpression(
 				BasicType.UNRELATED_EXCEPTIONS.contains(basic) ? basic : this.pick(BasicType.UNRELATED_EXCEPTIONS),
@@ -295,8 +303,8 @@ public class ExpressionCreator {
 				}
 			}
 		}
-		List<Var> arrays = readable(vars, t -> t instanceof ArrayType a && a.componentType().equals(type));
-		if (!this.typeCreator.isCreatable(type) || targets.isEmpty() && arrays.isEmpty()) {
+		List<Var> arrays = readable(vars, t -> t instanceof ArrayType a && a.componentType().equals(type) && !FunctionalType.isIn(t));
+		if (!this.typeCreator.isCreatable(type) || this.isFunctionInCall(type) || targets.isEmpty() && arrays.isEmpty()) {
 			return;
 		}
 		options.add(Feature.INLINE_ASSIGN, () -> {
@@ -350,6 +358,11 @@ public class ExpressionCreator {
 
 		if (depth <= 0) {
 			return;
+		}
+
+		List<Var> functions = readable(vars, t -> t instanceof FunctionalType f && f.returnType() == type);
+		if (!functions.isEmpty()) {
+			options.add(1, () -> this.callFunction(this.pick(functions), vars, depth));
 		}
 
 		if (type == PrimitiveTypes.BOOLEAN) {
@@ -658,7 +671,7 @@ public class ExpressionCreator {
 	}
 
 	private SwitchExpression.Case createSwitchExpressionCase(List<Expression> labels, Type type, VarsEntry vars, int depth, boolean mayThrow) {
-		if (!this.selector.maybe(Feature.SWITCH_EXPRESSION_BLOCK)) {
+		if (this.isFunctionInCall(type) || !this.selector.maybe(Feature.SWITCH_EXPRESSION_BLOCK)) {
 			return new SwitchExpression.Case(labels, null, this.createExpression(type, vars, depth - 1));
 		}
 		boolean completes = !mayThrow || this.random.nextInt(4) != 0 || !this.selector.canChoose(Feature.THROW);
@@ -688,6 +701,62 @@ public class ExpressionCreator {
 			.toList();
 		LambdaExpression lambda = this.createLambda(type, vars, depth);
 		return new InstanceMethodInvocationExpression(new CastExpression(type, lambda), type.method(), arguments, type.returnType());
+	}
+
+	/**
+	 * When an argument is a ternary or switch with a lambda as one of its results, javac crashes on a method
+	 * reference elsewhere in it: in an assignment, or in the block of a switch case.
+	 */
+	private boolean isFunctionInCall(Type type) {
+		return type instanceof FunctionalType && this.selector.isInside(Feature.CALL);
+	}
+
+	private Expression callFunction(Var function, VarsEntry vars, int depth) {
+		FunctionalType type = (FunctionalType) function.type();
+		return new InstanceMethodInvocationExpression(this.read(function), type.method(), type.parameters().stream()
+			.map(p -> this.createExpression(p, vars, depth - 1)).toList(), type.returnType());
+	}
+
+	private List<Supplier<Expression>> methodReferences(FunctionalType type, VarsEntry vars, int depth) {
+		List<Supplier<Expression>> out = new ArrayList<>();
+		for (Members.Method method : this.creator.callableMethods()) {
+			if (MethodReferences.fits(type, method)) {
+				out.add(() -> new MethodReferenceExpression(type, null, method.isStatic() ? this.creator.className() : "this", method.name()));
+			}
+		}
+		for (MethodReferences.Target target : MethodReferences.LIBRARY_METHODS) {
+			if (MethodReferences.fits(type, target)) {
+				out.add(() -> new MethodReferenceExpression(type, null, target.owner(), target.name()));
+			}
+		}
+		Set<Type> receivers = new LinkedHashSet<>(List.of(BasicType.STRING));
+		readable(vars, t -> true).forEach(var -> receivers.add(var.type()));
+		for (Type receiver : receivers) {
+			for (MethodReferences.Target target : MethodReferences.instanceMethods(receiver)) {
+				if (MethodReferences.fits(type, target)) {
+					out.add(() -> new MethodReferenceExpression(type, this.createReceiver(receiver, vars, depth - 1), null, target.name()));
+				}
+			}
+		}
+		return out;
+	}
+
+	/**
+	 * Has exactly this static type, where an expression for a boxed type can be a primitive one.
+	 */
+	private Expression createReceiver(Type type, VarsEntry vars, int depth) {
+		if (type == BasicType.STRING) {
+			return this.createExpression(type, vars, depth);
+		}
+		List<Var> variables = readable(vars, type::equals);
+		if (variables.size() > 1 && this.selector.canChoose(Feature.TERNARY) && this.random.nextInt(3) == 0) {
+			Optional<Expression> condition = this.nonConstantCondition(vars, depth);
+			if (condition.isPresent()) {
+				this.selector.record(Feature.TERNARY);
+				return new TernaryExpression(condition.get(), this.read(this.pick(variables)), this.read(this.pick(variables)), type);
+			}
+		}
+		return this.read(this.pick(variables));
 	}
 
 	private LambdaExpression createLambda(FunctionalType type, VarsEntry vars, int depth) {
@@ -792,6 +861,10 @@ public class ExpressionCreator {
 		List<Members.Method> methods = this.callable(vars, returned -> true);
 		if (!methods.isEmpty()) {
 			options.add(Feature.CALL, () -> this.createCall(this.pick(methods), vars, DEFAULT_DEPTH - 1));
+		}
+		List<Var> functions = readable(vars, FunctionalType.class::isInstance);
+		if (!functions.isEmpty()) {
+			options.add(1, () -> this.callFunction(this.pick(functions), vars, DEFAULT_DEPTH));
 		}
 		options.addBody(Feature.RUN_LAMBDA, () -> new InstanceMethodInvocationExpression(
 			new CastExpression(FunctionalType.RUNNABLE, this.createLambda(FunctionalType.RUNNABLE, vars, DEFAULT_DEPTH)),

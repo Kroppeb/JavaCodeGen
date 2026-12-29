@@ -91,7 +91,11 @@ public enum Feature {
 	// a call of a generated method, as an expression of its return type or as a statement
 	CALL("call", Group.EXPRESSION, 1),
 	SWITCH_EXPRESSION("switchExpr", Group.EXPRESSION, 0.2, 14),
+	// ((IntSupplier) () -> 3).getAsInt()
 	LAMBDA("lambda", Group.EXPRESSION, 0.2),
+	// a value of a functional interface, as a lambda or as a method reference
+	LAMBDA_VALUE("lambda.value", Group.EXPRESSION, 1),
+	METHOD_REFERENCE("methodReference", Group.EXPRESSION, 1),
 	// new int[]{1, 2}, against new int[2]
 	ARRAY_INITIALIZER("arrayInitializer", Group.EXPRESSION, 1.5),
 	INSTANCEOF("instanceof", Group.EXPRESSION, 0.3),
@@ -116,6 +120,8 @@ public enum Feature {
 	CATCH_THROWABLE("catch.throwable", Group.MAYBE, 0.3),
 	// a variable or array of a boxed type, Integer instead of int
 	BOXED("boxed", Group.MAYBE, 0.2),
+	// a variable, field, parameter, array or return value of a functional interface, like IntSupplier
+	FUNCTIONAL("functional", Group.MAYBE, 0.1),
 	;
 
 	public static final String JUMP_OUT = "jumpOut";

@@ -1,6 +1,7 @@
 package org.vineflower.javacodegen.types;
 
 import java.util.List;
+import java.util.stream.Stream;
 
 /**
  * A non-generic functional interface from {@code java.util.function} or {@code java.lang}.
@@ -21,6 +22,15 @@ public record FunctionalType(String name, String method, List<PrimitiveTypes> pa
 		new FunctionalType("BooleanSupplier", "getAsBoolean", List.of(), PrimitiveTypes.BOOLEAN),
 		new FunctionalType("IntPredicate", "test", List.of(PrimitiveTypes.INT), PrimitiveTypes.BOOLEAN)
 	);
+
+	public static final List<FunctionalType> ALL = Stream.concat(Stream.of(RUNNABLE), VALUE_TYPES.stream()).toList();
+
+	/**
+	 * Whether a value of this type is a function or has functions in it.
+	 */
+	public static boolean isIn(Type type) {
+		return type instanceof FunctionalType || type instanceof ArrayType array && array.base() instanceof FunctionalType;
+	}
 
 	@Override
 	public void javaLike(StringBuilder builder) {
