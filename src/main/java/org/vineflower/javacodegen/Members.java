@@ -11,7 +11,9 @@ import org.vineflower.javacodegen.vars.VarsEntry;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
@@ -21,6 +23,7 @@ public final class Members {
 	private final List<RecordType> records = new ArrayList<>();
 	private final List<Field> fields = new ArrayList<>();
 	private final List<Method> methods = new ArrayList<>();
+	private final Map<Method, Scope> bodies = new HashMap<>();
 
 	/**
 	 * @param initializer null for the default value
@@ -33,8 +36,8 @@ public final class Members {
 	 * @param varargs    whether the last parameter, an array, is declared as {@code T...}
 	 * @param returnType null for void
 	 */
-	public record Method(String name, boolean isStatic, List<TypeVariable> typeParameters, List<Var> parameters, boolean varargs, Type returnType, Scope body) {
-		private void javaLike(StringBuilder builder, String indentation) {
+	public record Method(String name, boolean isStatic, List<TypeVariable> typeParameters, List<Var> parameters, boolean varargs, Type returnType) {
+		private void javaLike(Scope body, StringBuilder builder, String indentation) {
 			builder.append(indentation).append(this.isStatic ? "static " : "");
 			if (!this.typeParameters.isEmpty()) {
 				builder.append('<').append(this.typeParameters.stream().map(TypeVariable::name).collect(Collectors.joining(", "))).append("> ");
@@ -59,7 +62,7 @@ public final class Members {
 				builder.append(' ').append(parameter.name());
 			}
 			builder.append(") {\n");
-			this.body.statements().forEach(statement -> statement.javaLike(builder, indentation + "\t"));
+			body.statements().forEach(statement -> statement.javaLike(builder, indentation + "\t"));
 			builder.append(indentation).append("}\n\n");
 		}
 	}
@@ -87,16 +90,37 @@ public final class Members {
 		return this.methods.size();
 	}
 
-	void add(Method method) {
+	/**
+	 * Adds a method without a body, which can't be called yet.
+	 */
+	void declare(Method method) {
 		this.methods.add(method);
 	}
 
+	void define(Method method, Scope body) {
+		this.bodies.put(method, body);
+	}
+
 	/**
-	 * The methods declared so far that code in a static or instance member can call. A method only
+	 * The declared methods, also those without a body yet.
+	 */
+	List<Method> methods() {
+		return Collections.unmodifiableList(this.methods);
+	}
+
+	/**
+	 * Every declared method with this name. A call can select any of them, so code can only be generated once they're all declared.
+	 */
+	List<Method> overloads(String name) {
+		return this.methods.stream().filter(method -> method.name().equals(name)).toList();
+	}
+
+	/**
+	 * The methods with a body that code in a static or instance member can call. A method only
 	 * calls earlier ones, so there's no recursion.
 	 */
 	List<Method> callable(boolean fromStatic) {
-		return this.methods.stream().filter(method -> !fromStatic || method.isStatic()).toList();
+		return this.methods.stream().filter(method -> this.bodies.containsKey(method) && (!fromStatic || method.isStatic())).toList();
 	}
 
 	/**
@@ -131,6 +155,6 @@ public final class Members {
 		if (!this.fields.isEmpty()) {
 			builder.append('\n');
 		}
-		this.methods.forEach(method -> method.javaLike(builder, indentation));
+		this.methods.forEach(method -> method.javaLike(this.bodies.get(method), builder, indentation));
 	}
 }

@@ -81,6 +81,9 @@
 # Another method in the class, up to 3, with parameters and mostly a return value.
 # "method" = 1.5
 # "method.varargs" = 0.3
+# A method with the name of an earlier one and mostly similar parameters, `method1(int)` and `method1(Object)`.
+# Calls get casts where they would select another one.
+# "method.overload" = 0.3
 # An array for the varargs parameter, rather than separate arguments.
 # "method.varargsArray" = 0.3
 # "try.resource" = 0.5
@@ -145,7 +148,7 @@
 # fallthrough (a case that falls into the next), tryBlock, catch, finally, sync, lambda, switchExpr,
 # varDef (a local's initializer, also of a for), guard (the condition after when). Some chosen features
 # are constructs too, with their options:
-# - method, a method other than the test method, with method.varargs
+# - method, a method other than the test method, with method.varargs and method.overload
 # - try, with try.finally, try.resource, catch.multi, catch.extra, catch.throwable
 # - the switch kinds: switch.string, switch.int, switch.enum, switch.pattern, with switch.empty,
 #   switch.nullAfterPattern, switch.defaultOnly, switch.multiPattern and switch.guard

@@ -21,6 +21,7 @@ import org.vineflower.javacodegen.vars.VarState;
 import org.vineflower.javacodegen.vars.VarsEntry;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -32,6 +33,7 @@ import java.util.Random;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.stream.IntStream;
 
 public class ExpressionCreator {
 	private static final int DEFAULT_DEPTH = 3;
@@ -665,7 +667,14 @@ public class ExpressionCreator {
 				}
 			}
 		}
-		return out;
+		return out.stream().filter(this::isSelectable).toList();
+	}
+
+	/**
+	 * Whether a call can select it: with these type arguments, an overload can always be the better match.
+	 */
+	private boolean isSelectable(MethodInstance instance) {
+		return Overloads.isSelectable(this.creator.overloads(instance.method()), instance, instance.typeArguments());
 	}
 
 	private List<Members.Method> callable(VarsEntry vars) {
@@ -681,12 +690,14 @@ public class ExpressionCreator {
 	private Expression createCall(MethodInstance instance, VarsEntry vars, int depth, boolean inferred) {
 		Members.Method method = instance.method();
 		List<Expression> arguments = new ArrayList<>();
+		boolean separate = false;
 		for (int parameter = 0; parameter < instance.parameters().size(); parameter++) {
 			Type type = instance.parameters().get(parameter);
 			boolean variable = method.varargs() && parameter == instance.parameters().size() - 1;
 			if (type == BasicType.RANDOM) {
 				arguments.add(this.read(this.pick(readable(vars, BasicType.RANDOM::equals))));
 			} else if (variable && !this.selector.maybe(Feature.METHOD_VARARGS_ARRAY)) {
+				separate = true;
 				for (int i = this.random.nextInt(4); i > 0; i--) {
 					arguments.add(this.createExpression(((ArrayType) type).componentType(), vars, depth));
 				}
@@ -700,8 +711,37 @@ public class ExpressionCreator {
 				&& Boxing.anyResult(arguments.get(i), MethodReferenceExpression.class::isInstance);
 			inferred &= !reference;
 		}
+		List<Members.Method> overloads = this.creator.overloads(method);
+		inferred &= Overloads.isSelectable(overloads, instance, List.of());
+		if (overloads.size() > 1) {
+			this.selectOverload(overloads, instance, inferred ? List.of() : instance.typeArguments(), arguments, separate);
+		}
 		return new MethodCallExpression(this.owner(method), inferred ? List.of() : instance.typeArguments(), method.name(), arguments,
 			instance.returnType(), method.returnType() instanceof TypeVariable);
+	}
+
+	/**
+	 * @param separate whether the varargs parameter gets separate arguments rather than an array
+	 */
+	private void selectOverload(List<Members.Method> overloads, MethodInstance instance, List<Type> typeArguments, List<Expression> arguments, boolean separate) {
+		List<Type> parameters = new ArrayList<>(instance.parameters());
+		int last = parameters.size() - 1;
+		if (separate) {
+			ArrayType array = (ArrayType) parameters.remove(last);
+			while (parameters.size() < arguments.size()) {
+				parameters.add(array.componentType());
+			}
+		}
+		List<Integer> order = new ArrayList<>(IntStream.range(0, arguments.size()).boxed().toList());
+		Collections.shuffle(order, this.random);
+		Overloads.castArguments(overloads, instance.method(), typeArguments, parameters, arguments, order);
+		if (separate && !Overloads.selects(overloads, instance.method(), typeArguments, arguments.stream().map(Expression::type).toList())) {
+			// an array of the parameter's type always works
+			List<Expression> elements = arguments.subList(last, arguments.size());
+			Expression array = new ArrayInitializerExpression((ArrayType) instance.parameters().get(last), List.copyOf(elements));
+			elements.clear();
+			arguments.add(array);
+		}
 	}
 
 	private String owner(Members.Method method) {
@@ -837,7 +877,8 @@ public class ExpressionCreator {
 	private List<Supplier<Expression>> methodReferences(FunctionalType type, VarsEntry vars, int depth) {
 		List<Supplier<Expression>> out = new ArrayList<>();
 		for (Members.Method method : this.creator.callableMethods()) {
-			if (method.typeParameters().isEmpty() && MethodReferences.fits(type, method)) {
+			if (method.typeParameters().isEmpty() && MethodReferences.fits(type, method)
+				&& Overloads.selects(this.creator.overloads(method), method, List.of(), type.parameters())) {
 				out.add(() -> new MethodReferenceExpression(type, null, this.owner(method), method.name()));
 			}
 		}
@@ -986,10 +1027,12 @@ public class ExpressionCreator {
 					UnaryOperatorExpression.Operator.POST_INCREMENT, UnaryOperatorExpression.Operator.POST_DECREMENT)));
 			});
 		}
-		List<Members.Method> methods = this.callable(vars);
+		List<MethodInstance> methods = this.callable(vars).stream()
+			.map(method -> MethodInstance.of(method, Map.of(), this.typeCreator::createValueTypeArgument))
+			.filter(this::isSelectable)
+			.toList();
 		if (!methods.isEmpty()) {
-			options.add(Feature.CALL, () -> this.createCall(
-				MethodInstance.of(this.pick(methods), Map.of(), this.typeCreator::createValueTypeArgument), vars, DEFAULT_DEPTH - 1, false));
+			options.add(Feature.CALL, () -> this.createCall(this.pick(methods), vars, DEFAULT_DEPTH - 1, false));
 		}
 		List<Var> lists = readable(vars, ListType.class::isInstance);
 		if (!lists.isEmpty()) {

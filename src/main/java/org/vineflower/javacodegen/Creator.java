@@ -822,7 +822,10 @@ public class Creator {
 		}
 
 		while (this.members.methodCount() < MAX_METHODS && this.selector.maybe(Feature.METHOD)) {
-			this.members.add(this.createMethod());
+			this.members.declare(this.declareMethod());
+		}
+		for (Members.Method method : this.members.methods()) {
+			this.members.define(method, this.createBody(method));
 		}
 
 		this.inStatic = false;
@@ -878,36 +881,88 @@ public class Creator {
 		return new Members.Field(var, initializer);
 	}
 
-	private Members.Method createMethod() {
+	/**
+	 * A method without its body.
+	 */
+	private Members.Method declareMethod() {
 		try (var ignored = this.selector.enter(Feature.METHOD)) {
-			this.inStatic = this.random.nextInt(3) == 0;
-			VarsEntry root = this.members.visibleFields(this.inStatic);
+			boolean isStatic = this.random.nextInt(3) == 0;
 			List<TypeVariable> typeParameters = this.createTypeParameters(Feature.METHOD_GENERIC);
 			this.typeCreator.setTypeVariables(typeParameters);
-			List<Var> parameters = new ArrayList<>();
-			if (this.random.nextInt(4) != 0) {
-				parameters.add(new Var(RANDOM_PARAMETER, BasicType.RANDOM, FinalType.IMPLICIT_FINAL));
+			List<Members.Method> similar = this.members.methods().stream()
+				.filter(method -> this.members.overloads(method.name()).stream().allMatch(Overloads::isSupported)).toList();
+			Members.Method overloaded = !similar.isEmpty() && this.selector.maybe(Feature.METHOD_OVERLOAD) ? similar.get(this.random.nextInt(similar.size())) : null;
+			List<Type> types = overloaded == null ? this.createParameterTypes(typeParameters) : this.createOverload(overloaded, typeParameters);
+			boolean varargs;
+			if (overloaded == null) {
+				varargs = this.selector.maybe(Feature.METHOD_VARARGS);
+				if (varargs) {
+					types.add(ArrayType.ofDepth(this.typeCreator.createElementType(), 1));
+				}
+			} else {
+				varargs = !types.isEmpty() && types.get(types.size() - 1) instanceof ArrayType && this.selector.maybe(Feature.METHOD_VARARGS);
 			}
-			for (TypeVariable typeParameter : typeParameters) {
-				parameters.add(new Var(root.nextName(), typeParameter, FinalType.NOT_FINAL));
-			}
-			for (int i = this.random.nextInt(4); i > 0; i--) {
-				parameters.add(new Var(root.nextName(), this.typeCreator.createType(), FinalType.NOT_FINAL));
-			}
-			boolean varargs = this.selector.maybe(Feature.METHOD_VARARGS);
-			if (varargs) {
-				parameters.add(new Var(root.nextName(), ArrayType.ofDepth(this.typeCreator.createElementType(), 1), FinalType.NOT_FINAL));
-			}
-			parameters.forEach(parameter -> root.create(parameter, true));
-			root.freeze();
-
 			Type returnType = this.random.nextInt(4) == 0 ? null
 				: !typeParameters.isEmpty() && this.random.nextInt(3) == 0 ? typeParameters.get(this.random.nextInt(typeParameters.size()))
 				: this.typeCreator.createType();
+			VarsEntry names = new VarsEntry();
+			List<Var> parameters = types.stream().map(type -> type == BasicType.RANDOM
+				? new Var(RANDOM_PARAMETER, type, FinalType.IMPLICIT_FINAL)
+				: new Var(names.nextName(), type, FinalType.NOT_FINAL)).toList();
+			String name = overloaded == null ? "method" + (this.members.methodCount() + 1) : overloaded.name();
+			return new Members.Method(name, isStatic, typeParameters, parameters, varargs, returnType);
+		} finally {
+			this.typeCreator.setTypeVariables(List.of());
+		}
+	}
+
+	private List<Type> createParameterTypes(List<TypeVariable> typeParameters) {
+		List<Type> out = new ArrayList<>();
+		if (this.random.nextInt(4) != 0) {
+			out.add(BasicType.RANDOM);
+		}
+		out.addAll(typeParameters);
+		for (int i = this.random.nextInt(4); i > 0; i--) {
+			out.add(this.typeCreator.createType());
+		}
+		return out;
+	}
+
+	/**
+	 * The parameters of a method with some of them changed, so that calls of either can be close to selecting the other.
+	 */
+	private List<Type> createOverload(Members.Method overloaded, List<TypeVariable> typeParameters) {
+		List<Type> out = new ArrayList<>();
+		for (Var parameter : overloaded.parameters()) {
+			// a type variable of the other method doesn't exist here
+			boolean change = parameter.type() instanceof TypeVariable || parameter.type() != BasicType.RANDOM && this.random.nextBoolean();
+			out.add(change ? this.typeCreator.createOverloadedType() : parameter.type());
+		}
+		int first = out.indexOf(BasicType.RANDOM) + 1;
+		for (int i = 0; i < typeParameters.size(); i++) {
+			if (first + i < out.size()) {
+				out.set(first + i, typeParameters.get(i));
+			} else {
+				out.add(typeParameters.get(i));
+			}
+		}
+		List<Members.Method> others = this.members.overloads(overloaded.name());
+		while (others.stream().anyMatch(other -> Overloads.clash(out, other.parameters().stream().map(Var::type).toList()))) {
+			out.add(this.typeCreator.createOverloadedType());
+		}
+		return out;
+	}
+
+	private Scope createBody(Members.Method method) {
+		try (var ignored = this.selector.enter(Feature.METHOD)) {
+			this.inStatic = method.isStatic();
+			this.typeCreator.setTypeVariables(method.typeParameters());
+			VarsEntry root = this.members.visibleFields(this.inStatic);
+			method.parameters().forEach(parameter -> root.create(parameter, true));
+			root.freeze();
 			Params params = this.params(this.config.size() * METHOD_SIZE);
-			Context context = new Context(this.typeCreator, this.expressionCreator, this.selector, params, true, returnType);
-			Scope body = this.createScope(returnType == null && this.random.nextBoolean(), false, context, params, root);
-			return new Members.Method("method" + (this.members.methodCount() + 1), this.inStatic, typeParameters, parameters, varargs, returnType, body);
+			Context context = new Context(this.typeCreator, this.expressionCreator, this.selector, params, true, method.returnType());
+			return this.createScope(method.returnType() == null && this.random.nextBoolean(), false, context, params, root);
 		} finally {
 			this.typeCreator.setTypeVariables(List.of());
 		}
@@ -922,6 +977,10 @@ public class Creator {
 	 */
 	List<Members.Method> callableMethods() {
 		return this.members.callable(this.inStatic);
+	}
+
+	List<Members.Method> overloads(Members.Method method) {
+		return this.members.overloads(method.name());
 	}
 
 	public static final String RANDOM_PARAMETER = "rnd";

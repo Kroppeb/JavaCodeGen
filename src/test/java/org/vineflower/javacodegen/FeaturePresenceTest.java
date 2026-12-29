@@ -76,6 +76,10 @@ class FeaturePresenceTest {
 			Arguments.of(Feature.GENERIC, has(Tree.Kind.PARAMETERIZED_TYPE)),
 			Arguments.of(Feature.METHOD_GENERIC, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.METHOD).stream()
 				.anyMatch(p -> !((MethodTree) p.getLeaf()).getTypeParameters().isEmpty())),
+			Arguments.of(Feature.METHOD_OVERLOAD, (Predicate<CompilationUnitTree>) unit -> {
+				List<String> names = SourceTrees.find(unit, Tree.Kind.METHOD).stream().map(p -> ((MethodTree) p.getLeaf()).getName().toString()).toList();
+				return Set.copyOf(names).size() < names.size();
+			}),
 			Arguments.of(Feature.RECORD_GENERIC, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.RECORD).stream()
 				.anyMatch(p -> !((ClassTree) p.getLeaf()).getTypeParameters().isEmpty())),
 			Arguments.of(Feature.CALL_INFERRED, (Predicate<CompilationUnitTree>) FeaturePresenceTest::hasInferredCall),
@@ -111,7 +115,7 @@ class FeaturePresenceTest {
 			config = config.withWeight(Feature.METHOD, 5);
 		} else if (feature == Feature.LAMBDA_VALUE || feature == Feature.METHOD_REFERENCE) {
 			config = config.withWeight(Feature.FUNCTIONAL, 1);
-		} else if (feature == Feature.METHOD_GENERIC) {
+		} else if (feature == Feature.METHOD_GENERIC || feature == Feature.METHOD_OVERLOAD) {
 			config = config.withWeight(Feature.METHOD, 5);
 		} else if (feature == Feature.RECORD_GENERIC) {
 			config = config.withWeight(Feature.RECORD, 5);

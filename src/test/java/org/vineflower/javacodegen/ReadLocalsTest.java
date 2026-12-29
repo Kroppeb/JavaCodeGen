@@ -29,6 +29,8 @@ class ReadLocalsTest {
 	private static final Pattern NO_FALL_THROUGH = Pattern.compile(": (?:goto|goto_w|athrow|[ilfda]?return)\\b");
 	// a local variable declaration statement, not a for, for-each, try-with-resources or pattern
 	private static final Pattern DECLARATION = Pattern.compile("^\\s*(?!return\\b)[A-Z]?[a-zA-Z]+(\\[])*\\s+vvv\\d+\\b");
+	// a boxed variable's old value goes in a temporary, which gets no entry
+	private static final Pattern POSTFIX = Pattern.compile("(?:\\+\\+|--)(?!\\s*[\\w(])");
 
 	@Test
 	void declaredLocalsGetATableEntry(@TempDir Path out) throws IOException {
@@ -86,7 +88,8 @@ class ReadLocalsTest {
 					// an entry starts right after the store that defines the local
 					boolean covered = entries.stream().anyMatch(e -> e[2] == store[2] && e[0] <= store[1] && store[1] < e[0] + e[1]);
 					Map.Entry<Integer, Integer> line = lines.floorEntry(store[0]);
-					if (!covered && line != null && DECLARATION.matcher(source[line.getValue() - 1]).find()) {
+					if (!covered && line != null && DECLARATION.matcher(source[line.getValue() - 1]).find()
+						&& !POSTFIX.matcher(source[line.getValue() - 1]).find()) {
 						missing.add(generated.name() + ":" + line.getValue());
 					}
 				}

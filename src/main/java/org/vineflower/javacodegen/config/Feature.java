@@ -51,6 +51,8 @@ public enum Feature {
 	METHOD("method", Group.MAYBE, 1.5),
 	// a last parameter like int... values
 	METHOD_VARARGS("method.varargs", Group.MAYBE, 0.3),
+	// a method with the name of an earlier one, method1(int) and method1(Object)
+	METHOD_OVERLOAD("method.overload", Group.MAYBE, 0.3),
 	// one array for that parameter, against separate arguments
 	METHOD_VARARGS_ARRAY("method.varargsArray", Group.MAYBE, 0.3),
 

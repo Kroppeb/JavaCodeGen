@@ -137,6 +137,19 @@ public final class TypeCreator {
 	}
 
 	/**
+	 * For a parameter of a method that is overloaded: mostly a primitive or something it can be boxed to.
+	 */
+	Type createOverloadedType() {
+		return switch (this.random.nextInt(10)) {
+			case 0, 1, 2 -> this.createPrimitiveType();
+			case 3, 4 -> this.maybeBox(this.createPrimitiveType());
+			case 5, 6 -> BasicType.OBJECT;
+			case 7 -> this.selector.canChoose(Feature.NUMBER) ? BasicType.NUMBER : BasicType.OBJECT;
+			default -> this.createType(() -> this.createPrimitiveType());
+		};
+	}
+
+	/**
 	 * A type that an array can have as its elements.
 	 */
 	Type createElementType() {
