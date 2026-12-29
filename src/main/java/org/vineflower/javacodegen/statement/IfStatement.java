@@ -26,12 +26,35 @@ public record IfStatement(
 		builder.append(indentation).append("if (");
 		this.condition.javaLike(builder);
 		builder.append(") ").append('\n');
+		boolean braces = this.ifFalse != null && takesElse(this.ifTrue);
+		if (braces) {
+			builder.append(indentation).append("{\n");
+		}
 		this.ifTrue.javaLike(builder, indentation + (this.ifTrue instanceof Scope ? "" : "\t"));
+		if (braces) {
+			builder.append(indentation).append("}\n");
+		}
 		if (this.ifFalse != null) {
 			builder.append(indentation).append("else \n");
 			this.ifFalse.javaLike(builder, indentation + (this.ifFalse instanceof Scope ? "" : "\t"));
 		}
 		this.addDebugVarInfo(builder, indentation);
+	}
+
+	/**
+	 * Whether an else after this statement would belong to an if at the end of it.
+	 */
+	private static boolean takesElse(Statement statement) {
+		if (statement instanceof IfStatement inner) {
+			return inner.ifFalse == null || takesElse(inner.ifFalse);
+		} else if (statement instanceof WhileStatement loop) {
+			return !loop.doWhile() && takesElse(loop.block());
+		} else if (statement instanceof ForStatement loop) {
+			return takesElse(loop.block());
+		} else if (statement instanceof ForEachStatement loop) {
+			return takesElse(loop.block());
+		}
+		return statement instanceof LabeledStatement labeled && takesElse(labeled.inner());
 	}
 
 	@Override
