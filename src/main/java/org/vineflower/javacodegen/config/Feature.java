@@ -75,6 +75,8 @@ public enum Feature {
 	INCREMENT("increment", Group.STATEMENT_EXPRESSION, 1.5),
 	// ++ or -- on a variable read inside an expression; 0.2 against 1 is one in six reads
 	INLINE_INCREMENT("inlineIncrement", Group.MAYBE, 0.2),
+	// an assignment used as a value, a = b = 3 or while ((a = b + 1) > 0), also a compound one or of an array element
+	INLINE_ASSIGN("inlineAssign", Group.EXPRESSION, 0.4),
 	PRINT("print", Group.STATEMENT_EXPRESSION, 2),
 	RUN_LAMBDA("lambda.run", Group.STATEMENT_EXPRESSION, 0.5),
 

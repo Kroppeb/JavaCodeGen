@@ -48,6 +48,8 @@ class FeaturePresenceTest {
 				.anyMatch(p -> p.getLeaf().toString().contains("... vvv"))),
 			Arguments.of(Feature.CALL, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.METHOD_INVOCATION).stream()
 				.anyMatch(p -> ((MethodInvocationTree) p.getLeaf()).getMethodSelect().toString().startsWith("method"))),
+			Arguments.of(Feature.INLINE_ASSIGN, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.ASSIGNMENT).stream()
+				.anyMatch(p -> p.getParentPath().getLeaf().getKind() != Tree.Kind.EXPRESSION_STATEMENT)),
 			Arguments.of(Feature.RECORD, has(Tree.Kind.RECORD)),
 			Arguments.of(Feature.RECORD_PATTERN, has(Tree.Kind.DECONSTRUCTION_PATTERN)),
 			Arguments.of(Feature.NUMBER, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.VARIABLE).stream()

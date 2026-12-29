@@ -275,11 +275,44 @@ public class ExpressionCreator {
 				}
 				return new TernaryExpression(condition, this.createExpression(type, vars, depth - 1), this.createExpression(type, vars, depth - 1), type);
 			});
+			this.inlineAssignOption(type, vars, depth, options);
 			if (this.canSwitchOn(type)) {
 				options.addBody(Feature.SWITCH_EXPRESSION, () -> this.createSwitchExpression(type, vars, depth));
 			}
 		}
 		return options.pick();
+	}
+
+	/**
+	 * Doesn't mark the variable as assigned: whether it is depends on the operators around the assignment.
+	 */
+	private void inlineAssignOption(Type type, VarsEntry vars, int depth, Options options) {
+		List<Var> targets = new ArrayList<>();
+		if (vars != null) {
+			for (Var var : vars.vars.keySet()) {
+				if (var.type().equals(type) && this.canModify(var)) {
+					targets.add(var);
+				}
+			}
+		}
+		List<Var> arrays = readable(vars, t -> t instanceof ArrayType a && a.componentType().equals(type));
+		if (!this.typeCreator.isCreatable(type) || targets.isEmpty() && arrays.isEmpty()) {
+			return;
+		}
+		options.add(Feature.INLINE_ASSIGN, () -> {
+			if (targets.isEmpty() || !arrays.isEmpty() && this.random.nextInt(4) == 0) {
+				Expression element = new ArrayAccessExpression(this.read(this.pick(arrays)), this.createIndex(vars));
+				return new AssignExpression(element, null, this.createExpression(type, vars, depth - 1));
+			}
+			Var target = this.pick(targets);
+			boolean compoundable = type == BasicType.STRING || PrimitiveTypes.unboxed(type) != null && isCompoundable(type);
+			if (compoundable && vars.vars.get(target).isDefiniteAssigned() && this.random.nextInt(3) == 0) {
+				return this.createCompoundAssign(target, vars, depth - 1);
+			}
+			// modify first, so a lambda in the value can't capture the target
+			Expression targetExpression = this.modify(target);
+			return new AssignExpression(targetExpression, null, this.createExpression(type, vars, depth - 1));
+		});
 	}
 
 	private void primitiveOptions(PrimitiveTypes type, VarsEntry vars, int depth, Options options) {
@@ -745,7 +778,7 @@ public class ExpressionCreator {
 			});
 		}
 		if (!compoundable.isEmpty()) {
-			options.add(Feature.COMPOUND_ASSIGN, () -> this.createCompoundAssign(this.pick(compoundable), vars));
+			options.add(Feature.COMPOUND_ASSIGN, () -> this.createCompoundAssign(this.pick(compoundable), vars, DEFAULT_DEPTH));
 		}
 		if (!numeric.isEmpty()) {
 			options.add(Feature.INCREMENT, () -> {
@@ -773,7 +806,7 @@ public class ExpressionCreator {
 		return !(type instanceof PrimitiveTypes.Boxed boxed) || boxed.type().promoted() == boxed.type();
 	}
 
-	private Expression createCompoundAssign(Var var, VarsEntry vars) {
+	private Expression createCompoundAssign(Var var, VarsEntry vars, int depth) {
 		Expression target;
 		PrimitiveTypes type;
 		if (var.type() instanceof ArrayType array) {
@@ -782,7 +815,7 @@ public class ExpressionCreator {
 		} else if (var.type() == BasicType.STRING) {
 			target = this.modify(var);
 			return new AssignExpression(target, BinaryOperatorExpression.Operator.ADD,
-				this.createExpression(this.randomPrintablePrimitiveOrString(), vars));
+				this.createExpression(this.randomPrintablePrimitiveOrString(), vars, depth));
 		} else {
 			// modify first, so a lambda in the value can't capture the target
 			target = this.modify(var);
@@ -810,7 +843,7 @@ public class ExpressionCreator {
 		}
 		Expression value = this.random.nextBoolean()
 			? this.createPrimitiveConstantExpression(valueType)
-			: this.createExpression(valueType, vars);
+			: this.createExpression(valueType, vars, depth);
 		return new AssignExpression(target, op, value);
 	}
 

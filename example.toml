@@ -47,6 +47,9 @@
 # -- expressions, on top of literals and variables
 # A ++ or -- on a variable read inside an expression.
 # "inlineIncrement" = 0.2
+# An assignment used as a value, `a = b = 3` or `while ((a = b + 1) > 0)`, also a compound one like `b += 2`
+# or of an array element.
+# "inlineAssign" = 0.4
 # "binary" = 1
 # "concat" = 1
 # "ternary" = 0.3

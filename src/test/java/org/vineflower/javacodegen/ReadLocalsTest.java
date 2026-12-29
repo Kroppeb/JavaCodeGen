@@ -28,7 +28,7 @@ class ReadLocalsTest {
 	private static final Pattern LVT_ROW = Pattern.compile("^\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+\\S+\\s+\\S+$");
 	private static final Pattern NO_FALL_THROUGH = Pattern.compile(": (?:goto|goto_w|athrow|[ilfda]?return)\\b");
 	// a local variable declaration statement, not a for, for-each, try-with-resources or pattern
-	private static final Pattern DECLARATION = Pattern.compile("^\\s*[A-Z]?[a-zA-Z]+(\\[])*\\s+vvv\\d+\\b");
+	private static final Pattern DECLARATION = Pattern.compile("^\\s*(?!return\\b)[A-Z]?[a-zA-Z]+(\\[])*\\s+vvv\\d+\\b");
 
 	@Test
 	void declaredLocalsGetATableEntry(@TempDir Path out) throws IOException {
