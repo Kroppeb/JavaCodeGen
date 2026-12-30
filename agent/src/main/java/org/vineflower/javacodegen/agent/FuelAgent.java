@@ -91,7 +91,7 @@ public final class FuelAgent {
 					&& !(this.anonymousClass && name.equals("<init>"))
 					&& !(this.enumClass && Set.of("values", "valueOf", "<init>").contains(name));
 				// compilers number anonymous and local classes differently
-				String owner = this.anonymousClass ? this.owner.replaceAll("(?<=\\$)\\d+", "anonymous") : withoutNumbers(this.owner);
+				String owner = withoutNumbers(this.owner);
 				// the captured variables are extra parameters of the constructor of a local class, in any order
 				String parameters = this.localClass && name.equals("<init>") ? "" : withoutNumbers(descriptor);
 				return new FuelMethodVisitor(next, traced ? owner + "." + name + parameters : null);
@@ -101,10 +101,10 @@ public final class FuelAgent {
 	}
 
 	/**
-	 * {@code X$1Local} as {@code X$Local}.
+	 * {@code X$1Local} as {@code X$Local}, and {@code X$1} as {@code X$anonymous}, also when a class is in it.
 	 */
 	private static String withoutNumbers(String names) {
-		return names.replaceAll("(?<=\\$)\\d+(?=[A-Za-z])", "");
+		return names.replaceAll("(?<=\\$)\\d+(?=[A-Za-z])", "").replaceAll("(?<=\\$)\\d+", "anonymous");
 	}
 
 	private static final class FuelMethodVisitor extends MethodVisitor {

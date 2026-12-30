@@ -60,6 +60,8 @@ class RunnerTest {
 		pair("Nondeterministic", "System.out.println(System.nanoTime());", "System.out.println(System.nanoTime());");
 		// javac compiles an enum switch to a synthetic switch map class; recompiled code may not have one
 		pair("OtherAssertDetail", "assert rnd == null : 1;", "assert rnd == null : 2;");
+		String local = "new Object() { void call() { class Local { void call() { } } new Local().call(); } }.call();";
+		pair("OtherAnonymousNumber", local, "if (rnd == null) { new Object() { }; } " + local);
 		// after the test method comes a static initializer
 		pair("StaticAssert", "} static { assert numbers == null : 1; } void other() {", "} static { assert numbers == null : 2; } void other() {");
 		pair("SwitchMap", "switch (java.lang.annotation.ElementType.TYPE) { case FIELD: System.out.println(1); }",
@@ -118,6 +120,11 @@ class RunnerTest {
 	@Test
 	void compilerGeneratedCodeIsNotTraced() {
 		assertEquals(Runner.Verdict.MATCH, result("SwitchMap").verdict(), result("SwitchMap").detail());
+	}
+
+	@Test
+	void numbersOfAnonymousClassesAreNotCompared() {
+		assertEquals(Runner.Verdict.MATCH, result("OtherAnonymousNumber").verdict(), result("OtherAnonymousNumber").detail());
 	}
 
 	@Test
