@@ -10,7 +10,7 @@ public record TryCatchStatement(
 	Scope tryStatement,
 	List<CatchClause> catches,
 	Scope finallyStatement,
-	VarDefStatement.VarDeclaration resource,
+	List<Resource> resources,
 	VarsEntry varsEntry,
 	List<? extends SimpleSingleNoFallThroughStatement> breakOuts
 ) implements Statement {
@@ -39,9 +39,14 @@ public record TryCatchStatement(
 	public void javaLike(StringBuilder builder, String indentation) {
 		builder.append(indentation).append("try");
 
-		if (resource != null) {
+		if (!this.resources.isEmpty()) {
 			builder.append(" (");
-			this.resource.declarationJavaLike(builder);
+			for (int i = 0; i < this.resources.size(); i++) {
+				if (i > 0) {
+					builder.append("; ");
+				}
+				this.resources.get(i).javaLike(builder);
+			}
 			builder.append(")");
 		} else {
 			builder.append(" ");
@@ -57,6 +62,11 @@ public record TryCatchStatement(
 			this.finallyStatement.javaLike(builder, indentation);
 		}
 		this.addDebugVarInfo(builder, indentation);
+	}
+
+	@FunctionalInterface
+	public interface Resource {
+		void javaLike(StringBuilder builder);
 	}
 
 	/**

@@ -38,7 +38,8 @@ public interface Type {
 			return !seen.add(sealed) || sealed.permitted().stream().allMatch(member -> isPrintable(member, seen));
 		}
 		return type instanceof ListType list && isPrintable(list.readType(), seen)
-			|| type instanceof TypeVariable variable && variable.bound() != TypeVariable.Bound.NONE;
+			|| type instanceof TypeVariable variable && variable.bound() != TypeVariable.Bound.NONE
+			|| type instanceof ClassType declared && declared.isException();
 	}
 
 	/**

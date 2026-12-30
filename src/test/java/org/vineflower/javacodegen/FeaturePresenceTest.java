@@ -163,6 +163,15 @@ class FeaturePresenceTest {
 			Arguments.of(Feature.FOREACH_LIST, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.ENHANCED_FOR_LOOP).stream()
 				.anyMatch(p -> ((EnhancedForLoopTree) p.getLeaf()).getExpression().toString().startsWith("new ArrayList<"))),
 			Arguments.of(Feature.RUN_LAMBDA, has(Tree.Kind.LAMBDA_EXPRESSION)),
+			Arguments.of(Feature.EXCEPTION, has(Tree.Kind.MEMBER_SELECT, "vvv\\d+\\.getMessage")),
+			Arguments.of(Feature.EXCEPTION_USED, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.CATCH).stream()
+				.anyMatch(p -> ((CatchTree) p.getLeaf()).getParameter().getType().toString().startsWith("Class"))),
+			Arguments.of(Feature.THROW_VARIABLE, has(Tree.Kind.THROW, "(?s)throw vvv\\d+;.*")),
+			Arguments.of(Feature.CLOSEABLE, isResource(resource -> resource instanceof VariableTree variable && variable.getType() != null
+				&& variable.getType().toString().matches("(?s)(Class|Interface)\\d.*"))),
+			Arguments.of(Feature.TRY_RESOURCE_EXTRA, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.TRY).stream()
+				.anyMatch(p -> ((TryTree) p.getLeaf()).getResources().size() == 3)),
+			Arguments.of(Feature.TRY_RESOURCE_VARIABLE, isResource(resource -> !(resource instanceof VariableTree))),
 			Arguments.of(Feature.CATCH_MULTI, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.CATCH).stream()
 				.anyMatch(p -> ((CatchTree) p.getLeaf()).getParameter().getType().getKind() == Tree.Kind.UNION_TYPE)),
 			Arguments.of(Feature.CATCH_EXTRA, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.TRY).stream()
@@ -232,6 +241,12 @@ class FeaturePresenceTest {
 			config = config.withWeight(Feature.GENERIC, 1);
 		} else if (feature == Feature.FOREACH_LIST) {
 			config = config.withWeight(Feature.FOREACH, 10);
+		} else if (feature == Feature.EXCEPTION_USED) {
+			config = config.withWeight(Feature.EXCEPTION, 20).withWeight(Feature.CLASS, 20).withWeight(Feature.CATCH_EXTRA, 3);
+		} else if (feature == Feature.CLOSEABLE || feature == Feature.EXCEPTION) {
+			config = config.withWeight(Feature.CLASS, 20).withWeight(Feature.TRY_RESOURCE, 5).withWeight(Feature.EXCEPTION_USED, 5).withWeight(Feature.CATCH_EXTRA, 3);
+		} else if (feature == Feature.TRY_RESOURCE_EXTRA || feature == Feature.TRY_RESOURCE_VARIABLE) {
+			config = config.withWeight(Feature.TRY_RESOURCE, 5);
 		} else if (feature == Feature.CATCH_MULTI) {
 			config = config.withWeight(Feature.CATCH_EXTRA, 3);
 		}
@@ -267,6 +282,10 @@ class FeaturePresenceTest {
 	private static Predicate<CompilationUnitTree> isImplementedByLambda() {
 		return unit -> SourceTrees.find(unit, Tree.Kind.TYPE_CAST).stream()
 			.anyMatch(p -> p.getLeaf().toString().matches("(?s)\\(Interface\\d(<.*>)?\\)\\(?\\(.*\\) ?->.*"));
+	}
+
+	private static Predicate<CompilationUnitTree> isResource(Predicate<Tree> filter) {
+		return unit -> SourceTrees.find(unit, Tree.Kind.TRY).stream().anyMatch(p -> ((TryTree) p.getLeaf()).getResources().stream().anyMatch(filter));
 	}
 
 	private static Predicate<CompilationUnitTree> nestedClass(Predicate<ClassTree> filter) {
@@ -308,7 +327,9 @@ class FeaturePresenceTest {
 			.filter(p -> p.getParentPath().getLeaf().getKind() == Tree.Kind.CLASS).map(p -> (ClassTree) p.getLeaf())
 			.collect(Collectors.toMap(type -> type.getSimpleName().toString(), type -> type));
 		return classes.values().stream().filter(type -> type.getExtendsClause() != null).anyMatch(type -> {
-			Set<String> inherited = methodNames(classes.get(type.getExtendsClause().toString().replaceAll("<.*", "")));
+			// null for an exception of the library
+			ClassTree superclass = classes.get(type.getExtendsClause().toString().replaceAll("<.*", ""));
+			Set<String> inherited = superclass == null ? Set.of() : methodNames(superclass);
 			return methodNames(type).stream().anyMatch(inherited::contains);
 		});
 	}

@@ -53,6 +53,7 @@ public class Creator {
 	private static final int MAX_CLASS_FIELDS = 4;
 	private static final int MAX_CLASS_CONSTRUCTORS = 3;
 	private static final int MAX_CLASS_METHODS = 3;
+	private static final int MAX_RESOURCES = 3;
 	private static final int MAX_FIELDS = 6;
 	private static final int MAX_METHODS = 3;
 	// a call can be in a loop in another method, so big methods would often run out of fuel
@@ -516,9 +517,8 @@ public class Creator {
 			catchCount++;
 		}
 		List<TryCatchStatement.CatchClause> catches = new ArrayList<>(catchCount);
-		// all but the last clause catch exceptions unrelated to each other, so no clause is unreachable
-		List<BasicType> unrelated = new ArrayList<>(BasicType.UNRELATED_EXCEPTIONS);
-		Collections.shuffle(unrelated, this.random);
+		// no clause catches a subclass of what an earlier one does, so none is unreachable
+		CatchTypes catchTypes = new CatchTypes(this.random, this.selector, this.members.classes());
 
 		Params sub = params.div(Math.sqrt(catchCount));
 
@@ -531,7 +531,7 @@ public class Creator {
 				}
 			}
 
-			List<BasicType> types;
+			List<Type> types;
 			Var var;
 			VarsEntry entry = new VarsEntry(vars);
 			boolean multi = catchCount > 1 && this.selector.maybe(Feature.CATCH_MULTI);
@@ -542,13 +542,11 @@ public class Creator {
 					: this.random.nextInt(3) == 0 ? BasicType.RUNTIME_EXCEPTION : BasicType.EXCEPTION);
 				var = new Var(name, types.get(0), unnamed ? FinalType.NOT_FINAL : this.chooseFinal());
 			} else if (multi) {
-				int alternatives = Math.min(unrelated.size(), 2 + this.random.nextInt(2));
-				types = new ArrayList<>(unrelated.subList(0, alternatives));
-				unrelated.subList(0, alternatives).clear();
+				types = catchTypes.next(2 + this.random.nextInt(2));
 				// a multi-catch parameter is implicitly final
-				var = new Var(name, BasicType.RUNTIME_EXCEPTION, FinalType.IMPLICIT_FINAL);
+				var = new Var(name, CatchTypes.common(types), FinalType.IMPLICIT_FINAL);
 			} else {
-				types = List.of(unrelated.remove(0));
+				types = catchTypes.next(1);
 				var = new Var(name, types.get(0), unnamed ? FinalType.NOT_FINAL : this.chooseFinal());
 			}
 			if (!unnamed) {
@@ -567,6 +565,36 @@ public class Creator {
 		}
 
 		return catches;
+	}
+
+	/**
+	 * @param vars receives the variable, when it declares one
+	 */
+	private TryCatchStatement.Resource createResource(VarsEntry vars) {
+		List<Var> existing = ExpressionCreator.readable(ExpressionCreator.capturable(vars), type -> type == BasicType.SCANNER || this.canClose(type)).stream()
+			.filter(var -> !var.isField() || var.finalType().isDeclared()).toList();
+		if (!existing.isEmpty() && this.selector.maybe(Feature.TRY_RESOURCE_VARIABLE)) {
+			Var var = existing.get(this.random.nextInt(existing.size()));
+			// from now on nothing can modify it, like when a lambda reads it
+			var.markCaptured();
+			return this.expressionCreator.read(var)::javaLike;
+		}
+		List<Type> types = new ArrayList<>(List.of(BasicType.SCANNER));
+		this.members.classes().stream().map(declaration -> this.typeCreator.withTypeArguments(declaration.type())).filter(this::canClose).forEach(types::add);
+		Type type = types.get(this.random.nextInt(types.size()));
+		VarDefStatement.VarDeclaration declaration;
+		if (type == BasicType.SCANNER) {
+			declaration = new VarDefStatement.VarDeclaration(new Var(vars.nextName(), type, FinalType.IMPLICIT_FINAL), 0,
+				new NewExpression(BasicType.SCANNER, List.of(this.expressionCreator.createRandomString(3))), this.selector.maybe(Feature.VAR));
+		} else {
+			declaration = this.declare(new Var(vars.nextName(), type, this.expressionCreator.chooseFinal(FinalType.IMPLICIT_FINAL)), vars.copy().freeze());
+		}
+		vars.create(declaration.var(), true);
+		return declaration::declarationJavaLike;
+	}
+
+	private boolean canClose(Type type) {
+		return type instanceof ClassType declared && !this.isIsolated() && this.members.declaration(declared).canClose(declared);
 	}
 
 	private Statement createTryCatchStatement(boolean completesNormally, Context context, Params params, VarsEntry inVars) {
@@ -625,15 +653,13 @@ public class Creator {
 		}
 
 		VarsEntry vars = inVars;
-		VarDefStatement.VarDeclaration resource = null;
+		List<TryCatchStatement.Resource> resources = new ArrayList<>();
 		if (withResource) {
-			vars = new VarsEntry(inVars);
-			Var var = new Var(vars.nextName(), BasicType.SCANNER, FinalType.IMPLICIT_FINAL);
-			vars.create(var, true);
-			vars.freeze();
-
-			resource = new VarDefStatement.VarDeclaration(var, 0,
-				new NewExpression(BasicType.SCANNER, List.of(this.expressionCreator.createRandomString(3))), this.selector.maybe(Feature.VAR));
+			do {
+				vars = new VarsEntry(vars);
+				resources.add(this.createResource(vars));
+				vars.freeze();
+			} while (resources.size() < MAX_RESOURCES && this.selector.maybe(Feature.TRY_RESOURCE_EXTRA));
 		}
 
 		Params sub = params.div(paramDiv);
@@ -748,7 +774,7 @@ public class Creator {
 			tryStat,
 			catchClauses,
 			finallyStat,
-			resource,
+			resources,
 			postVars,
 			breakOuts
 		);
@@ -1234,10 +1260,21 @@ public class Creator {
 		boolean isStatic = surroundings == null ? !this.selector.maybe(Feature.CLASS_INNER) : !this.hasOuterInstance();
 		this.typeCreator.setTypeVariables(Stream.concat(surrounding.stream(), typeParameters.stream()).toList());
 		try {
-			ClassType supertype = this.chooseSuperclass(isStatic, surroundings != null);
+			// a generic class can't be an exception, nor can one in an instance of a generic class
+			boolean canBeException = typeParameters.isEmpty() && (surroundings == null || surroundings.reifiable());
+			ClassType supertype = this.chooseSuperclass(isStatic, surroundings != null, canBeException);
 			NestedClass parent = supertype == null ? null : this.members.declaration(supertype);
 			List<ClassType> interfaces = this.interfaces.chooseInterfaces(parent, false);
-			ClassType type = new ClassType(this.members.nextTypeName("Class"), typeParameters, List.copyOf(typeParameters), supertype, interfaces, false);
+			List<BasicType> libraryTypes = new ArrayList<>();
+			if (supertype == null && canBeException && this.selector.maybe(Feature.EXCEPTION)) {
+				libraryTypes.add(this.random.nextBoolean() ? BasicType.RUNTIME_EXCEPTION
+					: BasicType.UNRELATED_EXCEPTIONS.get(this.random.nextInt(BasicType.UNRELATED_EXCEPTIONS.size())));
+			}
+			boolean closeable = this.interfaces.chooseCloseable(parent, interfaces);
+			if (closeable) {
+				libraryTypes.add(BasicType.AUTO_CLOSEABLE);
+			}
+			ClassType type = new ClassType(this.members.nextTypeName("Class"), typeParameters, List.copyOf(typeParameters), supertype, interfaces, List.copyOf(libraryTypes), false);
 			NestedClass out = new NestedClass(type, parent, interfaces.stream().map(this.members::declaration).toList(), isStatic, surroundings);
 			while (out.fields().size() < MAX_CLASS_FIELDS && this.selector.maybe(Feature.CLASS_FIELD)) {
 				this.declareClassField(out);
@@ -1257,6 +1294,9 @@ public class Creator {
 				if (this.selector.maybe(Feature.CLASS_OVERRIDE) || out.leavesAbstract(inherited.name())) {
 					out.addMethod(this.createOverride(type, inherited), false);
 				}
+			}
+			if (closeable) {
+				out.addMethod(InterfaceCreator.createClose(type), false);
 			}
 			int inherited = this.countMethods(out.parent());
 			for (int i = inherited + 1; i <= inherited + MAX_CLASS_METHODS && this.selector.maybe(Feature.CLASS_METHOD); i++) {
@@ -1280,11 +1320,13 @@ public class Creator {
 	/**
 	 * @param isStatic whether it's for a static class, which has no outer instance to give to an inner one
 	 * @param isLocal  whether it gets its code right away, so an instance of the superclass has to exist by now
+	 * @param canBeException whether it can extend an exception
 	 * @return null for none
 	 */
-	private @Nullable ClassType chooseSuperclass(boolean isStatic, boolean isLocal) {
+	private @Nullable ClassType chooseSuperclass(boolean isStatic, boolean isLocal, boolean canBeException) {
 		List<ClassType> candidates = this.members.classes().stream().filter(declaration -> !declaration.isInterface() && (declaration.isStatic() || !isStatic))
 			.filter(declaration -> declaration.isInitializable() || !isLocal)
+			.filter(declaration -> canBeException || !declaration.type().isException())
 			.filter(declaration -> !this.extendsGenericAround(declaration))
 			.filter(declaration -> !isLocalOutside(this.expressionCreator.lambda(), declaration) && !this.uncreatable.contains(declaration))
 			.map(declaration -> this.typeCreator.withTypeArguments(declaration.type()))
@@ -1576,6 +1618,9 @@ public class Creator {
 					throw new GenerationRejected("No superclass constructor to call");
 				}
 			}
+			if (!delegates && supertype == null && declaration.type().isException() && this.random.nextInt(3) != 0) {
+				call = new NestedClass.ConstructorCall("super", List.of(this.createMessage(constructor)));
+			}
 			List<Statement> body = new ArrayList<>();
 			if (!delegates) {
 				VarsEntry vars = this.classVars(declaration, assigned, constructor);
@@ -1604,6 +1649,18 @@ public class Creator {
 				.filter(instance -> targets.contains(instance.method())).toList();
 			return selectable.isEmpty() ? null : new NestedClass.ConstructorCall(keyword,
 				this.expressionCreator.createArguments(constructors, selectable.get(this.random.nextInt(selectable.size())), vars, 2));
+		} finally {
+			this.inStatic = false;
+		}
+	}
+
+	/**
+	 * For the constructor of an exception of the library.
+	 */
+	private Expression createMessage(Members.Method caller) {
+		this.inStatic = true;
+		try {
+			return this.expressionCreator.createExpression(BasicType.STRING, this.classVars(this.nested, List.of(), caller), 2);
 		} finally {
 			this.inStatic = false;
 		}

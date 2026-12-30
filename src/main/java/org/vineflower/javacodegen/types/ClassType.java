@@ -15,15 +15,16 @@ import java.util.stream.Stream;
  * @param typeArguments  the type parameters themselves for the declaration
  * @param parent         the class it extends, in terms of the type parameters, or null
  * @param interfaces     those it implements, or extends as an interface, likewise
+ * @param libraryTypes   an unchecked exception that it extends, and AutoCloseable
  */
 public record ClassType(String name, List<TypeVariable> typeParameters, List<Type> typeArguments, @Nullable ClassType parent, List<ClassType> interfaces,
-	boolean isInterface) implements Type {
+	List<BasicType> libraryTypes, boolean isInterface) implements Type {
 	public boolean isGeneric() {
 		return !this.typeParameters.isEmpty();
 	}
 
 	public ClassType withTypeArguments(List<Type> arguments) {
-		return new ClassType(this.name, this.typeParameters, arguments, this.parent, this.interfaces, this.isInterface);
+		return new ClassType(this.name, this.typeParameters, arguments, this.parent, this.interfaces, this.libraryTypes, this.isInterface);
 	}
 
 	/**
@@ -52,7 +53,27 @@ public record ClassType(String name, List<TypeVariable> typeParameters, List<Typ
 	 * Whether this extends or implements the other type, not necessarily directly.
 	 */
 	public boolean isSubclassOf(Type other) {
-		return this.allSupertypes().anyMatch(other::equals);
+		return this.allSupertypes().anyMatch(other::equals) || other instanceof BasicType basic && this.extendsLibraryType(basic);
+	}
+
+	private boolean extendsLibraryType(BasicType other) {
+		boolean isGeneral = other == BasicType.THROWABLE || other == BasicType.EXCEPTION || other == BasicType.RUNTIME_EXCEPTION;
+		return this.allLibraryTypes().anyMatch(type -> type == other || isGeneral && type.isException());
+	}
+
+	private Stream<BasicType> allLibraryTypes() {
+		return Stream.concat(Stream.of(this), this.allSupertypes()).flatMap(type -> type.libraryTypes.stream());
+	}
+
+	public boolean isException() {
+		return this.isSubclassOf(BasicType.THROWABLE);
+	}
+
+	/**
+	 * Its {@code close} doesn't throw checked exceptions.
+	 */
+	public boolean isCloseable() {
+		return this.isSubclassOf(BasicType.AUTO_CLOSEABLE);
 	}
 
 	/**

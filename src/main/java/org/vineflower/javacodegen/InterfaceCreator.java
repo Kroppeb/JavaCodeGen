@@ -3,6 +3,7 @@ package org.vineflower.javacodegen;
 import org.jetbrains.annotations.Nullable;
 import org.vineflower.javacodegen.config.Feature;
 import org.vineflower.javacodegen.expression.Expression;
+import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.types.ClassType;
 import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.types.TypeVariable;
@@ -61,7 +62,8 @@ final class InterfaceCreator {
 		this.types.setTypeVariables(typeParameters);
 		try {
 			List<ClassType> extended = this.chooseInterfaces(null, true);
-			ClassType type = new ClassType(name, typeParameters, List.copyOf(typeParameters), null, extended, true);
+			boolean closeable = this.chooseCloseable(null, extended);
+			ClassType type = new ClassType(name, typeParameters, List.copyOf(typeParameters), null, extended, closeable ? List.of(BasicType.AUTO_CLOSEABLE) : List.of(), true);
 			NestedClass out = new NestedClass(type, null, extended.stream().map(this.members::declaration).toList(), true, surroundings);
 			out.setAbstract();
 			out.setInitializable();
@@ -70,6 +72,9 @@ final class InterfaceCreator {
 				if (this.selector.maybe(Feature.CLASS_OVERRIDE)) {
 					this.add(out, this.creator.createOverride(type, inherited), this.selector.maybe(Feature.INTERFACE_DEFAULT), false);
 				}
+			}
+			if (closeable) {
+				this.add(out, createClose(type), this.selector.maybe(Feature.INTERFACE_DEFAULT), false);
 			}
 			for (int i = 1; i <= MAX_METHODS && this.selector.maybe(Feature.INTERFACE_METHOD); i++) {
 				boolean hasBody = this.selector.maybe(Feature.INTERFACE_DEFAULT);
@@ -90,6 +95,20 @@ final class InterfaceCreator {
 		if (!hasBody) {
 			declaration.setAbstract(method);
 		}
+	}
+
+	/**
+	 * Whether a new class or interface also is AutoCloseable. When one of its supertypes is, it inherits that.
+	 */
+	boolean chooseCloseable(@Nullable NestedClass superclass, List<ClassType> interfaces) {
+		return !(superclass != null && superclass.type().isCloseable()) && interfaces.stream().noneMatch(ClassType::isCloseable) && this.selector.maybe(Feature.CLOSEABLE);
+	}
+
+	/**
+	 * Without any checked exceptions, unlike the one of AutoCloseable.
+	 */
+	static Members.Method createClose(ClassType owner) {
+		return new Members.Method(owner, NestedClass.CLOSE, false, List.of(), List.of(), false, null);
 	}
 
 	/**
@@ -120,7 +139,9 @@ final class InterfaceCreator {
 		Set<NestedClass> inherited = new HashSet<>(superclass == null ? List.of() : superclass.withSupertypes().toList());
 		List<ClassType> out = new ArrayList<>();
 		for (NestedClass candidate : candidates) {
-			if (out.size() < MAX_SUPERINTERFACES && candidate.withSupertypes().noneMatch(inherited::contains) && this.selector.maybe(Feature.INTERFACE_IMPLEMENTED)) {
+			boolean closesTwice = candidate.type().isCloseable()
+				&& (superclass != null && superclass.type().isCloseable() || out.stream().anyMatch(ClassType::isCloseable));
+			if (out.size() < MAX_SUPERINTERFACES && !closesTwice && candidate.withSupertypes().noneMatch(inherited::contains) && this.selector.maybe(Feature.INTERFACE_IMPLEMENTED)) {
 				candidate.withSupertypes().forEach(inherited::add);
 				out.add(this.types.withTypeArguments(candidate.type()));
 			}

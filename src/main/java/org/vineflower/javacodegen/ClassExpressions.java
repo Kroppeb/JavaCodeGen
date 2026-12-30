@@ -8,6 +8,7 @@ import org.vineflower.javacodegen.expression.InstanceMethodInvocationExpression;
 import org.vineflower.javacodegen.expression.MethodReferenceExpression;
 import org.vineflower.javacodegen.expression.NewClassExpression;
 import org.vineflower.javacodegen.expression.SuperExpression;
+import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.types.ClassType;
 import org.vineflower.javacodegen.types.FunctionalType;
 import org.vineflower.javacodegen.types.Type;
@@ -116,6 +117,20 @@ final class ClassExpressions {
 					}
 					break;
 				}
+			}
+		}
+		return out;
+	}
+
+	/**
+	 * Instances of the exceptions of the class that are this one of the library.
+	 */
+	List<Supplier<Expression>> exceptions(BasicType type, VarsEntry vars, int depth) {
+		List<Supplier<Expression>> out = new ArrayList<>();
+		for (ClassType created : this.creatable()) {
+			List<MethodInstance> constructors = created.isException() && created.isSubclassOf(type) ? this.constructors(created, vars) : List.of();
+			if (!constructors.isEmpty()) {
+				out.add(() -> this.create(created, constructors, vars, depth, false));
 			}
 		}
 		return out;

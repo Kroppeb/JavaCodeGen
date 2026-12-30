@@ -11,6 +11,7 @@ public record BasicType(String name) implements Type {
 	public static final BasicType OBJECTS = new BasicType("Objects");
 	public static final BasicType RANDOM = new BasicType("Random");
 	public static final BasicType SCANNER = new BasicType("Scanner");
+	public static final BasicType AUTO_CLOSEABLE = new BasicType("AutoCloseable");
 	public static final BasicType ELEMENT_TYPE = new BasicType("ElementType");
 
 	public static final BasicType THROWABLE = new BasicType("Throwable");
@@ -29,8 +30,12 @@ public record BasicType(String name) implements Type {
 		new BasicType("UnsupportedOperationException")
 	);
 
+	public boolean isUncheckedException() {
+		return this == RUNTIME_EXCEPTION || UNRELATED_EXCEPTIONS.contains(this);
+	}
+
 	public boolean isException() {
-		return this == THROWABLE || this == EXCEPTION || this == RUNTIME_EXCEPTION || UNRELATED_EXCEPTIONS.contains(this);
+		return this == THROWABLE || this == EXCEPTION || this.isUncheckedException();
 	}
 
 	@Override

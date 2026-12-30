@@ -78,6 +78,12 @@ public enum Feature {
 	CLASS_PRIVATE("class.private", Group.MAYBE, 0.3),
 	// type parameters for a nested class; only with generic
 	CLASS_GENERIC("class.generic", Group.MAYBE, 0.3),
+	// a nested class that is an unchecked exception; not a generic one or one that extends another class
+	EXCEPTION("exception", Group.MAYBE, 0.2),
+	// such an exception for a throw or catch, against one of the library
+	EXCEPTION_USED("exception.used", Group.MAYBE, 1),
+	// a nested class or interface that is AutoCloseable
+	CLOSEABLE("closeable", Group.MAYBE, 0.2),
 	// another interface with methods of its own, up to two
 	INTERFACE("interface", Group.MAYBE, 0.4),
 	// another method of such an interface, up to three
@@ -113,6 +119,10 @@ public enum Feature {
 	FOREACH_LIST("foreach.list", Group.MAYBE, 1),
 
 	TRY_RESOURCE("try.resource", Group.MAYBE, 0.5),
+	// another resource of the same try, up to three
+	TRY_RESOURCE_EXTRA("try.resource.extra", Group.MAYBE, 0.4),
+	// an existing variable as the resource, try (vvv1)
+	TRY_RESOURCE_VARIABLE("try.resource.variable", Group.MAYBE, 0.5, 9),
 	// a finally block, with or without catch clauses; otherwise only catch clauses
 	TRY_FINALLY("try.finally", Group.MAYBE, 2),
 	CATCH_MULTI("catch.multi", Group.MAYBE, 0.3),
@@ -197,6 +207,8 @@ public enum Feature {
 	SWITCH_GUARD("switch.guard", Group.MAYBE, 0.5, 21),
 	// the last catch clause catches Throwable, instead of Exception or RuntimeException
 	CATCH_THROWABLE("catch.throwable", Group.MAYBE, 0.3),
+	// throws a variable, like the parameter of a catch clause, instead of a new exception
+	THROW_VARIABLE("throw.variable", Group.MAYBE, 0.4),
 	// var instead of the type of a local or, from Java 11, of lambda parameters
 	VAR("var", Group.MAYBE, 0.3, 10),
 	// final for a local, parameter or pattern binding; a local can get its value later

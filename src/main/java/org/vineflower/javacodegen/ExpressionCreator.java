@@ -210,6 +210,23 @@ public class ExpressionCreator {
 	}
 
 	/**
+	 * What a throw statement throws.
+	 */
+	Expression createThrown(VarsEntry vars) {
+		// javac knows that a parameter of type Exception or Throwable has an unchecked exception here, but only in the catch clause itself
+		List<Var> variables = readable(vars, t -> t instanceof ClassType declared && declared.isException() || t instanceof BasicType basic && basic.isUncheckedException());
+		if (!variables.isEmpty() && this.selector.maybe(Feature.THROW_VARIABLE)) {
+			return this.read(this.pick(variables));
+		}
+		List<Supplier<Expression>> own = this.classes.exceptions(BasicType.RUNTIME_EXCEPTION, vars, DEFAULT_DEPTH - 1);
+		if (!own.isEmpty() && this.selector.maybe(Feature.EXCEPTION_USED)) {
+			return this.pick(own).get();
+		}
+		int i = this.random.nextInt(BasicType.UNRELATED_EXCEPTIONS.size() + 1);
+		return new NewExpression(i == 0 ? BasicType.RUNTIME_EXCEPTION : BasicType.UNRELATED_EXCEPTIONS.get(i - 1), List.of());
+	}
+
+	/**
 	 * The value of a declaration, assignment or return, where javac infers type arguments from the type it goes to.
 	 */
 	public Expression createAssigned(Type type, VarsEntry vars) {
@@ -420,6 +437,10 @@ public class ExpressionCreator {
 			options.add(1, () -> new NewExpression(
 				BasicType.UNRELATED_EXCEPTIONS.contains(basic) ? basic : this.pick(BasicType.UNRELATED_EXCEPTIONS),
 				List.of()));
+			List<Supplier<Expression>> own = depth > 0 ? this.classes.exceptions(basic, vars, depth) : List.of();
+			if (!own.isEmpty()) {
+				options.add(1, () -> this.pick(own).get());
+			}
 		} else {
 			options.add(1, () -> new LiteralExpression(type, null));
 		}
@@ -443,6 +464,14 @@ public class ExpressionCreator {
 			List<Var> receivers = readable(vars, t -> t.equals(sealedType) || sealedType.equals(SealedType.parentOf(t)));
 			if (!receivers.isEmpty()) {
 				options.add(1, () -> new InstanceMethodInvocationExpression(this.read(this.pick(receivers)), sealedType.method().name(), List.of(), type));
+			}
+		}
+
+		if (type == BasicType.STRING) {
+			// not of an exception of the library: the JVM describes the code in the message of a NullPointerException
+			List<Var> exceptions = readable(vars, t -> t instanceof ClassType declared && declared.isException());
+			if (!exceptions.isEmpty()) {
+				options.add(1, () -> new InstanceMethodInvocationExpression(this.read(this.pick(exceptions)), "getMessage", List.of(), type));
 			}
 		}
 

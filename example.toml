@@ -122,6 +122,12 @@
 # "class.method" = 1
 # `private` for a field, constructor or method of a nested class.
 # "class.private" = 0.3
+# A nested class that is an unchecked exception. Not a generic one, or one that extends another class.
+# "exception" = 0.2
+# Such an exception for a throw or catch, rather than one of the library.
+# "exception.used" = 1
+# A nested class or interface that is `AutoCloseable`, which try statements can have as a resource.
+# "closeable" = 0.2
 # Another interface besides the sealed one, up to 2, used as a type like the others. Classes, anonymous classes, lambdas
 # and method references implement it.
 # "interface" = 0.4
@@ -157,12 +163,18 @@
 # An array for the varargs parameter, rather than separate arguments.
 # "method.varargsArray" = 0.3
 # "try.resource" = 0.5
+# Another resource of the same try, up to 3.
+# "try.resource.extra" = 0.4
+# An existing variable as the resource, `try (vvv1)`.
+# "try.resource.variable" = 0.5  # Java 9+
 # A finally block, with or without catch clauses, rather than only catch clauses.
 # "try.finally" = 2
 # "catch.multi" = 0.3
 # "catch.extra" = 0.5
 # catch (Throwable t) as the last clause, rather than Exception or RuntimeException.
 # "catch.throwable" = 0.3
+# Throws a variable, like the parameter of a catch clause, rather than a new exception.
+# "throw.variable" = 0.4
 # A switch statement without any case, when one comes up.
 # "switch.empty" = 1
 # In a pattern switch, case null after a case with a type pattern.
@@ -237,7 +249,7 @@
 # varDef (a local's initializer, also of a for), guard (the condition after when). Some chosen features
 # are constructs too, with their options:
 # - method, a method other than the test method, a constructor, or an accessor of a record, with method.varargs and method.overload
-# - try, with try.finally, try.resource, catch.multi, catch.extra, catch.throwable
+# - try, with try.finally, try.resource, try.resource.extra, catch.multi, catch.extra, catch.throwable
 # - the switch kinds: switch.string, switch.int, switch.enum, switch.pattern, with switch.empty,
 #   switch.nullAfterPattern, switch.defaultOnly, switch.multiPattern and switch.guard
 # - every expression feature (binary, concat, ternary, cast, instanceof, assign, compoundAssign,

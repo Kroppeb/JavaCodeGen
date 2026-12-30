@@ -2,7 +2,6 @@ package org.vineflower.javacodegen;
 
 import org.vineflower.javacodegen.config.Feature;
 import org.vineflower.javacodegen.statement.*;
-import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.vars.VarsEntry;
 
@@ -96,17 +95,12 @@ public class Context {
 			}
 			return switch (this.selector.choose(options)) {
 				case RETURN -> new Return(varsEntry, this.returnType == null ? null : this.expressionCreator.createAssigned(this.returnType, varsEntry));
-				case THROW -> new Throw(this.randomException(randomGenerator), varsEntry);
+				case THROW -> new Throw(this.expressionCreator.createThrown(varsEntry), varsEntry);
 				case BREAK -> new Break(!this.params.createLabels() || randomGenerator.nextBoolean(), varsEntry);
 				case CONTINUE -> new Continue(!this.params.createLabels() || randomGenerator.nextBoolean(), varsEntry);
 				default -> throw new IllegalStateException();
 			};
 		}
-	}
-
-	private BasicType randomException(RandomGenerator randomGenerator) {
-		int i = randomGenerator.nextInt(BasicType.UNRELATED_EXCEPTIONS.size() + 1);
-		return i == 0 ? BasicType.RUNTIME_EXCEPTION : BasicType.UNRELATED_EXCEPTIONS.get(i - 1);
 	}
 
 	boolean canBeSingle(boolean completesNormally) {

@@ -4,6 +4,7 @@ import org.jetbrains.annotations.Nullable;
 import org.vineflower.javacodegen.expression.Expression;
 import org.vineflower.javacodegen.statement.Scope;
 import org.vineflower.javacodegen.statement.Statement;
+import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.types.ClassType;
 import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.types.TypeVariable;
@@ -26,6 +27,8 @@ import java.util.stream.Stream;
  * A static or inner class of the generated class, a local class, or an interface. All of its members are declared before any gets its code.
  */
 final class NestedClass {
+	static final String CLOSE = "close";
+
 	/**
 	 * @param explicitCall the call of another constructor it starts with, or null
 	 */
@@ -309,7 +312,7 @@ final class NestedClass {
 		if (this.isInterface()) {
 			return this.isAbstract(method) || this.isPrivate(method) ? modifiers : "default ";
 		}
-		return (this.isDeclaredInInterface(method.name()) ? "public " : modifiers) + (this.isAbstract(method) ? "abstract " : "");
+		return (this.isDeclaredInInterface(method.name()) || method.name().equals(CLOSE) ? "public " : modifiers) + (this.isAbstract(method) ? "abstract " : "");
 	}
 
 	private boolean isDeclaredInInterface(String name) {
@@ -414,6 +417,13 @@ final class NestedClass {
 		return out;
 	}
 
+	/**
+	 * Whether a try statement here can have an instance of this type as its resource.
+	 */
+	boolean canClose(ClassType instance) {
+		return instance.isCloseable() && this.callableOn(instance).stream().anyMatch(method -> method.name().equals(CLOSE));
+	}
+
 	private boolean isPrivateMethod(String name) {
 		return this.methods.stream().anyMatch(method -> method.name().equals(name) && this.isPrivate(method));
 	}
@@ -435,8 +445,10 @@ final class NestedClass {
 		if (this.parent != null) {
 			builder.append(" extends ").append(this.type.supertype().toJava());
 		}
-		if (!this.type.interfaces().isEmpty()) {
-			builder.append(this.isInterface() ? " extends " : " implements ").append(this.type.interfaces().stream().map(Type::toJava).collect(Collectors.joining(", ")));
+		this.type.libraryTypes().stream().filter(BasicType::isException).forEach(type -> builder.append(" extends ").append(type.toJava()));
+		List<Type> interfaces = Stream.<Type>concat(this.type.libraryTypes().stream().filter(type -> !type.isException()), this.type.interfaces().stream()).toList();
+		if (!interfaces.isEmpty()) {
+			builder.append(this.isInterface() ? " extends " : " implements ").append(interfaces.stream().map(Type::toJava).collect(Collectors.joining(", ")));
 		}
 		builder.append(" {\n");
 		String inner = indentation + "\t";
