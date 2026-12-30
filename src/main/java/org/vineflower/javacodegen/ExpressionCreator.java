@@ -96,6 +96,15 @@ public class ExpressionCreator {
 	// ---- variables
 
 	/**
+	 * For a concatenation. An element of a {@code List<? extends String>} isn't exactly a String, so javac only
+	 * concatenates it to a String.
+	 */
+	private static Expression leftOperand(Expression string) {
+		return Boxing.anyResult(string, result -> result instanceof InstanceMethodInvocationExpression call && WildcardType.isIn(call.instance().type()))
+			? new CastExpression(BasicType.STRING, string) : string;
+	}
+
+	/**
 	 * Every read of a variable goes through here, so captures by lambdas are tracked.
 	 */
 	public Expression read(Var var) {
@@ -289,7 +298,7 @@ public class ExpressionCreator {
 			options.add(1, () -> this.createRandomString(3));
 			if (depth > 0) {
 				options.add(Feature.CONCAT, () -> new BinaryOperatorExpression(
-					this.createExpression(type, vars, depth - 1),
+					leftOperand(this.createExpression(type, vars, depth - 1)),
 					this.createExpression(this.randomPrintablePrimitiveOrString(), vars, depth - 1),
 					BinaryOperatorExpression.Operator.ADD, type));
 				options.add(0.3, () -> {
