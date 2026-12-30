@@ -3,6 +3,7 @@ package org.vineflower.javacodegen;
 import org.vineflower.javacodegen.config.Feature;
 import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.BasicType;
+import org.vineflower.javacodegen.types.EnumType;
 import org.vineflower.javacodegen.types.FunctionalType;
 import org.vineflower.javacodegen.types.ListType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
@@ -16,6 +17,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Random;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 public final class TypeCreator {
 	// each level can double the size of a value, and javac's time to infer the types in it grows faster than that
@@ -23,17 +25,16 @@ public final class TypeCreator {
 
 	private final Random random;
 	private final FeatureSelector selector;
+	private final Members members;
 	private final List<RecordType> records;
 	// the type parameters of the method being generated
 	private List<TypeVariable> typeVariables = List.of();
 
-	/**
-	 * @param records a live view of the records declared so far
-	 */
-	public TypeCreator(Random random, FeatureSelector selector, List<RecordType> records) {
+	TypeCreator(Random random, FeatureSelector selector, Members members) {
 		this.random = random;
 		this.selector = selector;
-		this.records = records;
+		this.members = members;
+		this.records = members.records();
 	}
 
 
@@ -161,7 +162,7 @@ public final class TypeCreator {
 				return this.withTypeArguments(this.pick(candidates), nesting - 1);
 			}
 		}
-		return BasicType.ELEMENT_TYPE;
+		return this.createEnumType();
 	}
 
 	/**
@@ -182,7 +183,7 @@ public final class TypeCreator {
 		return switch (parameter.bound()) {
 			case NUMBER -> this.selector.canChoose(Feature.NUMBER) && this.random.nextInt(4) == 0 ? BasicType.NUMBER : this.createNumberType();
 			case NUMBER_AND_COMPARABLE -> this.createNumberType();
-			default -> this.random.nextInt(3) == 0 ? BasicType.ELEMENT_TYPE
+			default -> this.random.nextInt(3) == 0 ? this.createEnumType()
 				: this.selector.canChoose(Feature.BOXED) && this.random.nextBoolean() ? this.createPrimitiveType().box() : BasicType.STRING;
 		};
 	}
@@ -203,6 +204,18 @@ public final class TypeCreator {
 		return declaration.isGeneric()
 			? declaration.withTypeArguments(declaration.typeArguments().stream().map(parameter -> this.createTypeArgumentFor((TypeVariable) parameter, nesting)).toList())
 			: declaration;
+	}
+
+	public Type createEnumType() {
+		List<EnumType> enums = this.members.enums();
+		return enums.isEmpty() || this.random.nextInt(4) == 0 ? BasicType.ELEMENT_TYPE : this.pick(enums);
+	}
+
+	/**
+	 * The types of the class that an Object can be tested for.
+	 */
+	List<Type> testableTypes() {
+		return Stream.<Type>concat(this.plainRecords().stream(), this.members.enums().stream()).toList();
 	}
 
 	/**
@@ -276,7 +289,7 @@ public final class TypeCreator {
 			case 11, 12 -> this.createArrayType(element.get());
 			case 13, 14, 15 -> this.selector.canChoose(Feature.NUMBER) && this.random.nextBoolean() ? BasicType.NUMBER : BasicType.OBJECT;
 			case 16, 17, 18, 19 -> BasicType.STRING;
-			case 20, 21, 22 -> BasicType.ELEMENT_TYPE;
+			case 20, 21, 22 -> this.createEnumType();
 			default -> throw new IllegalStateException();
 		};
 	}
@@ -297,7 +310,7 @@ public final class TypeCreator {
 			|| type == BasicType.STRING
 			|| type == BasicType.OBJECT
 			|| type == BasicType.NUMBER
-			|| type == BasicType.ELEMENT_TYPE
+			|| EnumType.isEnum(type)
 			|| type instanceof BasicType basic && basic.isException();
 	}
 

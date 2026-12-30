@@ -58,11 +58,13 @@ public final class FuelAgent {
 		reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
 			private String owner;
 			private boolean syntheticClass;
+			private boolean enumClass;
 
 			@Override
 			public void visit(int version, int access, String name, String signature, String superName, String[] interfaces) {
 				this.owner = name;
 				this.syntheticClass = (access & Opcodes.ACC_SYNTHETIC) != 0;
+				this.enumClass = (access & Opcodes.ACC_ENUM) != 0;
 				super.visit(version, access, name, signature, superName, interfaces);
 			}
 
@@ -72,7 +74,9 @@ public final class FuelAgent {
 				// compiler-generated code (lambda bodies, switch maps, static initializers) may legitimately differ after recompiling
 				boolean traced = !this.syntheticClass
 					&& (access & (Opcodes.ACC_SYNTHETIC | Opcodes.ACC_BRIDGE)) == 0
-					&& !name.equals("<clinit>");
+					&& !name.equals("<clinit>")
+					// called by the static initializer and by switch maps
+					&& !(this.enumClass && Set.of("values", "valueOf", "<init>").contains(name));
 				return new FuelMethodVisitor(next, traced ? this.owner + "." + name + descriptor : null);
 			}
 		}, 0);

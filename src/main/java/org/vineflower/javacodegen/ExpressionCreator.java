@@ -9,6 +9,7 @@ import org.vineflower.javacodegen.statement.Statement;
 import org.vineflower.javacodegen.statement.VarDefStatement;
 import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.BasicType;
+import org.vineflower.javacodegen.types.EnumType;
 import org.vineflower.javacodegen.types.FunctionalType;
 import org.vineflower.javacodegen.types.ListType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
@@ -259,6 +260,9 @@ public class ExpressionCreator {
 			options.add(2, () -> new ArrayCreationExpression(
 				array, new LiteralExpression(PrimitiveTypes.INT, this.random.nextInt(4))));
 			options.add(0.1, () -> new LiteralExpression(array, null));
+			if (array.componentType() instanceof EnumType constants) {
+				options.add(1, () -> enumValues(constants));
+			}
 			if (depth > 0) {
 				options.add(Feature.ARRAY_INITIALIZER, () -> {
 					List<Expression> elements = new ArrayList<>();
@@ -281,8 +285,12 @@ public class ExpressionCreator {
 					return new StaticMethodInvocationExpression(BasicType.STRING, "valueOf", List.of(argument), type);
 				});
 			}
-		} else if (type == BasicType.ELEMENT_TYPE) {
-			options.add(1, () -> new StaticFieldAccessExpression(type, this.pick(this.elementTypeConstants()), type));
+		} else if (EnumType.isEnum(type)) {
+			options.add(1, () -> this.createEnumConstant(type));
+			options.add(0.05, () -> new LiteralExpression(type, null));
+			if (type instanceof EnumType) {
+				options.add(0.2, () -> new ArrayAccessExpression(enumValues(type), this.createIndex(vars)));
+			}
 		} else if (type == BasicType.OBJECT) {
 			options.add(0.5, () -> new LiteralExpression(type, null));
 			options.add(0.3, () -> new NewExpression(type, List.of()));
@@ -292,6 +300,9 @@ public class ExpressionCreator {
 					// an Object doesn't tell javac the type arguments
 					return record.isGeneric() ? this.createRecord(record, vars, depth - 1, false) : this.createExpression(record, vars, depth - 1);
 				});
+			}
+			if (!this.creator.enums().isEmpty()) {
+				options.add(0.5, () -> this.createEnumConstant(this.pick(this.creator.enums())));
 			}
 			List<Var> generic = readable(vars, TypeVariable.class::isInstance);
 			if (!generic.isEmpty()) {
@@ -334,6 +345,12 @@ public class ExpressionCreator {
 		List<Expression> components = this.componentsOf(readable(vars, RecordType.class::isInstance), type);
 		if (!components.isEmpty()) {
 			options.add(1, () -> this.pick(components));
+		}
+		List<Supplier<Expression>> enumProperties = this.enumPropertiesOf(readable(vars, EnumType::isEnum), type);
+		this.creator.enums().forEach(declared -> declared.fields().stream().filter(field -> field.type().equals(type))
+			.forEach(field -> enumProperties.add(() -> new FieldAccessExpression(this.createEnumConstant(declared), field.name(), type))));
+		if (!enumProperties.isEmpty()) {
+			options.add(0.5, () -> this.pick(enumProperties).get());
 		}
 
 		List<Var> lists = readable(vars, t -> t instanceof ListType list && this.isUsableAs(list.readType(), type));
@@ -560,6 +577,31 @@ public class ExpressionCreator {
 		return out;
 	}
 
+	public Expression createEnumConstant(Type type) {
+		return new StaticFieldAccessExpression(type, this.pick(this.enumConstants(type)), type);
+	}
+
+	private static Expression enumValues(Type type) {
+		return new StaticMethodInvocationExpression(type, "values", List.of(), ArrayType.ofDepth(type, 1));
+	}
+
+	/**
+	 * What values of these enums have of this type: their fields, name and ordinal.
+	 */
+	private List<Supplier<Expression>> enumPropertiesOf(List<Var> enums, Type type) {
+		List<Supplier<Expression>> out = new ArrayList<>();
+		for (Var var : enums) {
+			if (type == PrimitiveTypes.INT || type == BasicType.STRING) {
+				out.add(() -> new InstanceMethodInvocationExpression(this.read(var), type == BasicType.STRING ? "name" : "ordinal", List.of(), type));
+			}
+			if (var.type() instanceof EnumType declared) {
+				declared.fields().stream().filter(field -> field.type().equals(type))
+					.forEach(field -> out.add(() -> new FieldAccessExpression(this.read(var), field.name(), type)));
+			}
+		}
+		return out;
+	}
+
 	private Expression readMaybeIncrementing(Var var) {
 		boolean allowed = !(var.type() instanceof PrimitiveTypes.Boxed) || this.selector.canChoose(Feature.BOXED_INCREMENT);
 		if (allowed && this.usableAs(var.type()) instanceof PrimitiveTypes p && p.isNumeric() && this.canModify(var) && this.selector.maybe(Feature.INLINE_INCREMENT)) {
@@ -605,8 +647,11 @@ public class ExpressionCreator {
 	private Expression createComparison(VarsEntry vars, int depth) {
 		List<Var> references = readable(vars, t -> !(t instanceof PrimitiveTypes));
 		if (!references.isEmpty() && this.random.nextInt(4) == 0) {
+			Var reference = this.pick(references);
+			Expression other = EnumType.isEnum(reference.type()) && this.random.nextBoolean()
+				? this.createEnumConstant(reference.type()) : new LiteralExpression(BasicType.OBJECT, null);
 			return new CompareBinaryOperatorExpression(
-				this.read(this.pick(references)), new LiteralExpression(BasicType.OBJECT, null),
+				this.read(reference), other,
 				this.random.nextBoolean() ? CompareBinaryOperatorExpression.Operator.EQ : CompareBinaryOperatorExpression.Operator.NE);
 		}
 
@@ -678,17 +723,17 @@ public class ExpressionCreator {
 		if (cast && objects.isEmpty()) {
 			this.selector.force(Feature.INSTANCEOF_CAST);
 		}
-		List<RecordType> records = this.typeCreator.plainRecords();
-		RecordType record = !records.isEmpty() && this.random.nextBoolean() ? this.pick(records) : null;
+		List<Type> types = this.typeCreator.testableTypes();
+		Type declared = !types.isEmpty() && this.random.nextBoolean() ? this.pick(types) : null;
 		Expression operand = cast
 			? new CastExpression(BasicType.OBJECT, this.createExpression(
-				record != null && this.random.nextInt(4) != 0 ? record : this.randomPrintablePrimitiveOrString(), vars, depth - 1))
+				declared != null && this.random.nextInt(4) != 0 ? declared : this.randomPrintablePrimitiveOrString(), vars, depth - 1))
 			: this.read(this.pick(objects));
-		Type checked = record != null ? record
+		Type checked = declared != null ? declared
 			: this.random.nextInt(4) == 0 ? BasicType.STRING : this.typeCreator.createPrimitiveType().box();
 
 		if (this.selector.maybe(Feature.INSTANCEOF_PATTERN)) {
-			if (record != null && this.selector.maybe(Feature.RECORD_PATTERN)) {
+			if (declared instanceof RecordType record && this.selector.maybe(Feature.RECORD_PATTERN)) {
 				return this.createDeconstruction(operand, record, vars, depth);
 			}
 			VarsEntry inner = new VarsEntry(vars);
@@ -868,15 +913,17 @@ public class ExpressionCreator {
 		// selector
 		Type selectorType;
 		Expression selector;
-		List<Var> candidates = readable(vars, t -> t == BasicType.STRING || t == BasicType.ELEMENT_TYPE
+		List<Var> candidates = readable(vars, t -> t == BasicType.STRING || EnumType.isEnum(t)
 			|| this.usableAs(t) instanceof PrimitiveTypes p && p.promotesToInt());
 		if (!candidates.isEmpty() && this.random.nextInt(4) != 0) {
 			Var var = this.pick(candidates);
 			selectorType = var.type();
 			selector = this.read(var);
 		} else {
-			selectorType = this.pick(List.of(PrimitiveTypes.INT, PrimitiveTypes.CHAR, BasicType.STRING, BasicType.ELEMENT_TYPE));
-			selector = this.createExpression(selectorType, vars, depth - 1);
+			selectorType = this.pick(List.of(PrimitiveTypes.INT, PrimitiveTypes.CHAR, BasicType.STRING, this.typeCreator.createEnumType()));
+			Expression value = this.createExpression(selectorType, vars, depth - 1);
+			// a null has no enum to take the constants from
+			selector = EnumType.isEnum(selectorType) && StaticTypes.ofInitializer(value) == null ? new CastExpression(selectorType, value) : value;
 		}
 
 		VarsEntry frozen = vars.copy().freeze();
@@ -884,6 +931,9 @@ public class ExpressionCreator {
 		Set<Object> used = new HashSet<>();
 		int caseCount = 1 + this.random.nextInt(4);
 		try (var ignored = this.selector.enter(Frame.SWITCH_EXPRESSION)) {
+			if (selectorType instanceof EnumType && this.selector.maybe(Feature.SWITCH_EXPRESSION_EXHAUSTIVE)) {
+				return new SwitchExpression(selector, this.createExhaustiveCases(selectorType, type, frozen, depth), type);
+			}
 			for (int i = 0; i < caseCount; i++) {
 				List<Expression> labels = new ArrayList<>();
 				int labelCount = this.random.nextInt(4) == 0 ? 2 : 1;
@@ -903,11 +953,28 @@ public class ExpressionCreator {
 		return new SwitchExpression(selector, cases, type);
 	}
 
+	/**
+	 * A case for every constant, some of them sharing one.
+	 */
+	private List<SwitchExpression.Case> createExhaustiveCases(Type selectorType, Type type, VarsEntry vars, int depth) {
+		List<Expression> constants = new ArrayList<>();
+		this.enumConstants(selectorType).forEach(constant -> constants.add(new CaseLabels.EnumConstant(selectorType, constant)));
+		Collections.shuffle(constants, this.random);
+		List<SwitchExpression.Case> cases = new ArrayList<>();
+		while (!constants.isEmpty()) {
+			List<Expression> labels = constants.subList(0, Math.min(constants.size(), this.random.nextInt(4) == 0 ? 2 : 1));
+			// a switch expression needs at least one result
+			cases.add(this.createSwitchExpressionCase(List.copyOf(labels), type, vars, depth, !cases.isEmpty()));
+			labels.clear();
+		}
+		return cases;
+	}
+
 	private Expression createCaseLabel(Type selectorType) {
 		if (selectorType == BasicType.STRING) {
 			return this.createRandomString(4);
-		} else if (selectorType == BasicType.ELEMENT_TYPE) {
-			return new CaseLabels.EnumConstant(selectorType, this.pick(this.elementTypeConstants()));
+		} else if (EnumType.isEnum(selectorType)) {
+			return new CaseLabels.EnumConstant(selectorType, this.pick(this.enumConstants(selectorType)));
 		} else {
 			return this.createPrimitiveConstantExpression(PrimitiveTypes.unboxed(selectorType));
 		}
@@ -1298,7 +1365,14 @@ public class ExpressionCreator {
 		return new LiteralExpression(BasicType.STRING, buf.toString());
 	}
 
-	public List<String> elementTypeConstants() {
+	public List<String> enumConstants(Type type) {
+		return type instanceof EnumType declared ? declared.constants() : this.elementTypeConstants();
+	}
+
+	/**
+	 * The constants that exist in the targeted java version.
+	 */
+	private List<String> elementTypeConstants() {
 		List<String> out = new ArrayList<>(ELEMENT_TYPES_8);
 		if (this.javaVersion() >= 9) {
 			out.add("MODULE");

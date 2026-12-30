@@ -40,6 +40,8 @@ class GeneratedCodeCompilesTest {
 			Arguments.of("declarations-and-bindings", defaults.withWeight(Feature.VAR, 3).withWeight(Feature.FINAL, 1).withWeight(Feature.VAR_DEF, 0.6)
 				.withWeight(Feature.ASSERT, 0.3).withWeight(Feature.INSTANCEOF, 2).withWeight(Feature.INSTANCEOF_PATTERN, 4)
 				.withWeight(Feature.GENERIC, 1).withWeight(Feature.FUNCTIONAL, 0.5)),
+			Arguments.of("enums", defaults.withWeight(Feature.ENUM, 9).withWeight(Feature.SWITCH, 5).withWeight(Feature.SWITCH_ENUM, 4)
+				.withWeight(Feature.SWITCH_EXPRESSION, 1).withWeight(Feature.METHOD_OVERLOAD, 1).withWeight(Feature.GENERIC, 0.5)),
 			Arguments.of("labels", defaults.withLabels(true)),
 			Arguments.of("swarm", defaults.withSwarm(SwarmConfig.enabledWithDefaults())),
 			Arguments.of("swarm-labels-java11", defaults.withJavaVersion(11).withLabels(true).withSwarm(SwarmConfig.enabledWithDefaults()))

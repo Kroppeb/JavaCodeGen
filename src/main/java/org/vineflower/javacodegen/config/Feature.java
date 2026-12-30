@@ -42,6 +42,10 @@ public enum Feature {
 	SWITCH_ENUM("switch.enum", Group.SWITCH_KIND, 1),
 	SWITCH_PATTERN("switch.pattern", Group.SWITCH_KIND, 1, 21),
 
+	// another enum declaration, up to two
+	ENUM("enum", Group.MAYBE, 0.6),
+	// fields that the constants of an enum give a value, A(1)
+	ENUM_FIELD("enum.field", Group.MAYBE, 0.7),
 	// another record declaration, up to two
 	RECORD("record", Group.MAYBE, 0.7, 16),
 	// Point(int x, var y) instead of Point p, also for a component that is a record
@@ -126,6 +130,8 @@ public enum Feature {
 	// a value cast to Object as operand, rather than an Object variable
 	INSTANCEOF_CAST("instanceof.cast", Group.MAYBE, 1),
 	SWITCH_EXPRESSION_BLOCK("switchExpr.block", Group.MAYBE, 0.7, 14),
+	// no default in a switch expression over an enum of the class, but a case for every constant
+	SWITCH_EXPRESSION_EXHAUSTIVE("switchExpr.exhaustive", Group.MAYBE, 1.5, 14),
 	// a catch parameter, for-each variable, lambda parameter or pattern binding named _, which can't be read
 	UNNAMED("unnamed", Group.MAYBE, 0.3, 22),
 	// several patterns in one case label, case Integer _, Long _; they have to be unnamed

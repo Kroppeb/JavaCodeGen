@@ -12,6 +12,7 @@ import org.vineflower.javacodegen.expression.SwitchExpression;
 import org.vineflower.javacodegen.expression.TernaryExpression;
 import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.BasicType;
+import org.vineflower.javacodegen.types.EnumType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.Type;
@@ -36,7 +37,7 @@ final class Overloads {
 	 */
 	static boolean isSupported(Type parameter) {
 		Type base = parameter instanceof ArrayType array ? array.base() : parameter;
-		return base instanceof PrimitiveTypes || base instanceof PrimitiveTypes.Boxed || base instanceof BasicType
+		return base instanceof PrimitiveTypes || base instanceof PrimitiveTypes.Boxed || base instanceof BasicType || base instanceof EnumType
 			|| base instanceof RecordType record && !record.isGeneric()
 			|| parameter instanceof TypeVariable;
 	}

@@ -48,11 +48,11 @@ public class PatternSwitchContext implements SwitchContext {
 	private int extraPatterns;
 
 	/**
-	 * @param records the records of the class that can be matched too; an Object can't be tested for being a Record1<Integer>
+	 * @param declared the types of the class that can be matched too; an Object can't be tested for being a Record1<Integer>
 	 */
-	public PatternSwitchContext(FeatureSelector selector, List<RecordType> records) {
+	public PatternSwitchContext(FeatureSelector selector, List<Type> declared) {
 		this.selector = selector;
-		this.possible = new ArrayList<>(records);
+		this.possible = new ArrayList<>(declared);
 		this.possible.addAll(BASIC);
 	}
 

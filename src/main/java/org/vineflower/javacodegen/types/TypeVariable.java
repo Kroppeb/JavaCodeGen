@@ -53,7 +53,7 @@ public record TypeVariable(String name, Bound bound) implements Type {
 	}
 
 	private static boolean isComparable(Type type) {
-		return type instanceof PrimitiveTypes.Boxed || type == BasicType.STRING || type == BasicType.ELEMENT_TYPE
+		return type instanceof PrimitiveTypes.Boxed || type == BasicType.STRING || EnumType.isEnum(type)
 			|| type instanceof TypeVariable variable && variable.bound.isComparable();
 	}
 

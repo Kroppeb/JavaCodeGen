@@ -12,6 +12,7 @@ import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewArrayTree;
+import com.sun.source.tree.SwitchExpressionTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.TryTree;
 import com.sun.source.tree.TypeParameterTree;
@@ -63,6 +64,13 @@ class FeaturePresenceTest {
 				.anyMatch(p -> ((MethodInvocationTree) p.getLeaf()).getMethodSelect().toString().startsWith("method"))),
 			Arguments.of(Feature.INLINE_ASSIGN, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.ASSIGNMENT).stream()
 				.anyMatch(p -> p.getParentPath().getLeaf().getKind() != Tree.Kind.EXPRESSION_STATEMENT)),
+			// used by the code, rather than only declared
+			Arguments.of(Feature.ENUM, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.MEMBER_SELECT).stream()
+				.anyMatch(p -> p.getLeaf().toString().matches("Enum\\d\\.[A-E]"))),
+			Arguments.of(Feature.ENUM_FIELD, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.MEMBER_SELECT).stream()
+				.anyMatch(p -> p.getLeaf().toString().matches("((vvv|field)\\d+|Enum\\d\\.[A-E])\\.value\\d"))),
+			Arguments.of(Feature.SWITCH_EXPRESSION_EXHAUSTIVE, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.SWITCH_EXPRESSION).stream()
+				.anyMatch(p -> ((SwitchExpressionTree) p.getLeaf()).getCases().stream().noneMatch(c -> c.toString().startsWith("default")))),
 			Arguments.of(Feature.RECORD, has(Tree.Kind.RECORD)),
 			Arguments.of(Feature.RECORD_PATTERN, has(Tree.Kind.DECONSTRUCTION_PATTERN)),
 			Arguments.of(Feature.NUMBER, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.VARIABLE).stream()
@@ -124,6 +132,10 @@ class FeaturePresenceTest {
 			config = config.withWeight(Feature.INSTANCEOF, 5).withWeight(Feature.INSTANCEOF_PATTERN, 20);
 		} else if (feature == Feature.SWITCH_EXPRESSION_BLOCK) {
 			config = config.withWeight(Feature.SWITCH_EXPRESSION, 2);
+		} else if (feature == Feature.ENUM_FIELD) {
+			config = config.withWeight(Feature.ENUM, 5);
+		} else if (feature == Feature.SWITCH_EXPRESSION_EXHAUSTIVE) {
+			config = config.withWeight(Feature.ENUM, 5).withWeight(Feature.SWITCH_EXPRESSION, 2);
 		} else if (feature == Feature.RECORD_PATTERN) {
 			config = config.withWeight(Feature.RECORD, 5).withWeight(Feature.INSTANCEOF, 2);
 		} else if (feature == Feature.METHOD_VARARGS) {

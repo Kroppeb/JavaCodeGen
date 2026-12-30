@@ -2,6 +2,7 @@ package org.vineflower.javacodegen;
 
 import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.BasicType;
+import org.vineflower.javacodegen.types.EnumType;
 import org.vineflower.javacodegen.types.FunctionalType;
 import org.vineflower.javacodegen.types.ListType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
@@ -47,7 +48,7 @@ final class MethodReferences {
 	 */
 	static List<Target> classMethods(Type owner) {
 		List<Target> out = new ArrayList<>();
-		if (owner == BasicType.STRING || owner instanceof RecordType) {
+		if (owner == BasicType.STRING || owner instanceof RecordType || EnumType.isEnum(owner)) {
 			for (Target target : instanceMethods(owner)) {
 				List<Type> parameters = new ArrayList<>(List.of(owner));
 				parameters.addAll(target.parameters());
@@ -59,6 +60,8 @@ final class MethodReferences {
 		} else if (owner instanceof RecordType record) {
 			// javac infers the type arguments of a generic one
 			out.add(new Target(record.name(), "new", record.components().stream().map(RecordType.Component::type).toList(), record));
+		} else if (EnumType.isEnum(owner)) {
+			out.add(new Target(owner.toJava(), "valueOf", List.of(BasicType.STRING), owner));
 		} else if (owner instanceof ListType) {
 			out.add(new Target("ArrayList", "new", List.of(), owner));
 		}
@@ -91,6 +94,8 @@ final class MethodReferences {
 				out.add(new Target(null, "compareTo", List.of(variable), INT));
 			}
 			return out;
+		} else if (EnumType.isEnum(receiver)) {
+			return List.of(bound("ordinal", INT), bound("name", BasicType.STRING), new Target(null, "compareTo", List.of(receiver), INT));
 		} else if (receiver instanceof PrimitiveTypes.Boxed boxed) {
 			return List.of(bound(boxed.type().toJava() + "Value", boxed.type()));
 		} else if (receiver instanceof RecordType record) {

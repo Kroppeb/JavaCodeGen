@@ -10,6 +10,7 @@ import org.vineflower.javacodegen.expression.NewListExpression;
 import org.vineflower.javacodegen.expression.StaticMethodInvocationExpression;
 import org.vineflower.javacodegen.expression.SwitchExpression;
 import org.vineflower.javacodegen.types.BasicType;
+import org.vineflower.javacodegen.types.EnumType;
 import org.vineflower.javacodegen.types.FunctionalType;
 import org.vineflower.javacodegen.types.ListType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
@@ -20,8 +21,10 @@ import org.vineflower.javacodegen.vars.Var;
 import org.vineflower.javacodegen.vars.VarsEntry;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 import java.util.function.Supplier;
 
 /**
@@ -49,7 +52,6 @@ final class ListExpressions {
 		ListType type = new ListType(this.typeCreator.createContained(target.element()));
 		// a wildcard doesn't decide the type arguments of a new Record1<>(null) in the list
 		boolean inferable = typed && !(target.element() instanceof WildcardType && type.element() instanceof RecordType record && record.isGeneric());
-		boolean explicit = !inferable || this.random.nextInt(3) == 0;
 		List<Expression> elements = new ArrayList<>();
 		if (depth > 0) {
 			for (int i = this.random.nextInt(4); i > 0; i--) {
@@ -60,6 +62,8 @@ final class ListExpressions {
 			// a single null is taken for the whole varargs array
 			elements.clear();
 		}
+		inferable &= !mixesEnums(target.element(), elements);
+		boolean explicit = !inferable || this.random.nextInt(3) == 0;
 		if (elements.isEmpty() && this.random.nextInt(4) != 0) {
 			return new NewListExpression(type, explicit, null);
 		}
@@ -69,6 +73,23 @@ final class ListExpressions {
 			? new StaticMethodInvocationExpression(LIST, "of", elements, type)
 			: new StaticMethodInvocationExpression(BasicType.ARRAYS, "asList", elements, type);
 		return inferable && this.random.nextInt(3) == 0 ? fixed : new NewListExpression(type, explicit, fixed);
+	}
+
+	/**
+	 * javac can fail to infer a type argument from two enums and something else.
+	 */
+	private static boolean mixesEnums(Type target, List<Expression> elements) {
+		Set<Type> enums = new HashSet<>();
+		if (target instanceof WildcardType wildcard && EnumType.isEnum(wildcard.bound())) {
+			enums.add(wildcard.bound());
+		}
+		elements.forEach(element -> Boxing.anyResult(element, result -> {
+			if (EnumType.isEnum(result.type())) {
+				enums.add(result.type());
+			}
+			return false;
+		}));
+		return enums.size() > 1;
 	}
 
 	Expression get(Var list, VarsEntry vars) {

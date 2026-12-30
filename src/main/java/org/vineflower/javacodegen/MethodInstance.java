@@ -2,6 +2,7 @@ package org.vineflower.javacodegen;
 
 import org.jetbrains.annotations.Nullable;
 import org.vineflower.javacodegen.types.BasicType;
+import org.vineflower.javacodegen.types.EnumType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.Type;
@@ -53,7 +54,7 @@ record MethodInstance(Members.Method method, List<Type> typeArguments, List<Type
 	}
 
 	private static boolean hasNoSubtypes(Type type) {
-		return type instanceof PrimitiveTypes.Boxed || type == BasicType.STRING || type == BasicType.ELEMENT_TYPE
+		return type instanceof PrimitiveTypes.Boxed || type == BasicType.STRING || EnumType.isEnum(type)
 			|| type instanceof RecordType record && !record.isGeneric();
 	}
 }

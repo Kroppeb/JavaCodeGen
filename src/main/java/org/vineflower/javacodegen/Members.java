@@ -3,6 +3,7 @@ package org.vineflower.javacodegen;
 import org.vineflower.javacodegen.expression.Expression;
 import org.vineflower.javacodegen.statement.Scope;
 import org.vineflower.javacodegen.types.ArrayType;
+import org.vineflower.javacodegen.types.EnumType;
 import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.types.TypeVariable;
@@ -20,9 +21,25 @@ import java.util.Map;
  */
 public final class Members {
 	private final List<RecordType> records = new ArrayList<>();
+	private final List<Enum> enums = new ArrayList<>();
 	private final List<Field> fields = new ArrayList<>();
 	private final List<Method> methods = new ArrayList<>();
 	private final Map<Method, Scope> bodies = new HashMap<>();
+
+	/**
+	 * @param arguments for each constant, the values of the fields
+	 */
+	public record Enum(EnumType type, List<List<Expression>> arguments) {
+		private void javaLike(StringBuilder builder, String indentation) {
+			this.type.declarationJavaLike(this.arguments.stream().map(values -> {
+				StringBuilder rendered = new StringBuilder();
+				if (!values.isEmpty()) {
+					Expression.arguments(values, rendered);
+				}
+				return rendered.toString();
+			}).toList(), builder, indentation);
+		}
+	}
 
 	/**
 	 * @param initializer null for the default value
@@ -78,6 +95,17 @@ public final class Members {
 	 */
 	List<RecordType> records() {
 		return Collections.unmodifiableList(this.records);
+	}
+
+	void add(Enum declaration) {
+		this.enums.add(declaration);
+	}
+
+	/**
+	 * The enums declared so far.
+	 */
+	List<EnumType> enums() {
+		return this.enums.stream().map(Enum::type).toList();
 	}
 
 	int fieldCount() {
@@ -140,6 +168,7 @@ public final class Members {
 	}
 
 	void javaLike(StringBuilder builder, String indentation) {
+		this.enums.forEach(type -> type.javaLike(builder, indentation));
 		this.records.forEach(type -> type.declarationJavaLike(builder, indentation));
 		for (Field field : this.fields) {
 			builder.append(indentation);

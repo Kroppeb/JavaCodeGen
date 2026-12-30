@@ -14,6 +14,7 @@ import org.vineflower.javacodegen.expression.StaticTypes;
 import org.vineflower.javacodegen.statement.*;
 import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.BasicType;
+import org.vineflower.javacodegen.types.EnumType;
 import org.vineflower.javacodegen.types.FunctionalType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
@@ -36,6 +37,8 @@ public class Creator {
 	private final ExpressionCreator expressionCreator;
 	// Most statements don't shrink the size of their bodies, so with unlucky weights nesting could go on forever.
 	private static final int MAX_STATEMENT_DEPTH = 30;
+	private static final int MAX_ENUMS = 2;
+	private static final int MAX_ENUM_CONSTANTS = 5;
 	private static final int MAX_RECORDS = 2;
 	private static final int MAX_FIELDS = 6;
 	private static final int MAX_METHODS = 3;
@@ -51,7 +54,7 @@ public class Creator {
 		this.random = new Random(seed);
 		this.config = config;
 		this.selector = new FeatureSelector(config, seed, new Random(this.random.nextLong()));
-		this.typeCreator = new TypeCreator(new Random(this.random.nextLong()), this.selector, this.members.records());
+		this.typeCreator = new TypeCreator(new Random(this.random.nextLong()), this.selector, this.members);
 		this.expressionCreator = new ExpressionCreator(new Random(this.random.nextLong()), this.selector, this.typeCreator);
 		this.expressionCreator.setCreator(this);
 	}
@@ -288,8 +291,8 @@ public class Creator {
 		return switch (kind) {
 			case SWITCH_STRING -> new StringSwitchContext();
 			case SWITCH_INT -> new IntegralSwitchContext(this.selector.canChoose(Feature.BOXED));
-			case SWITCH_ENUM -> new EnumSwitchContext(this.expressionCreator.elementTypeConstants());
-			case SWITCH_PATTERN -> new PatternSwitchContext(this.selector, this.typeCreator.plainRecords());
+			case SWITCH_ENUM -> new EnumSwitchContext(this.expressionCreator, this.typeCreator.createEnumType());
+			case SWITCH_PATTERN -> new PatternSwitchContext(this.selector, this.typeCreator.testableTypes());
 			default -> throw new IllegalStateException();
 		};
 	}
@@ -878,6 +881,9 @@ public class Creator {
 		Params params = this.params(this.config.size());
 		Context context = new Context(this.typeCreator, this.expressionCreator, this.selector, params, true, null);
 
+		while (this.members.enums().size() < MAX_ENUMS && this.selector.maybe(Feature.ENUM)) {
+			this.members.add(this.createEnum());
+		}
 		while (this.members.records().size() < MAX_RECORDS && this.selector.maybe(Feature.RECORD)) {
 			this.members.add(this.createRecord());
 		}
@@ -906,6 +912,27 @@ public class Creator {
 			return base instanceof Return || base instanceof Throw;
 		});
 		return new GeneratedMethod(this.members, scope, this.selector.swarmDescription());
+	}
+
+	private Members.Enum createEnum() {
+		this.inStatic = true;
+		List<String> constants = List.of("A", "B", "C", "D", "E").subList(0, 1 + this.random.nextInt(MAX_ENUM_CONSTANTS));
+		List<RecordType.Component> fields = new ArrayList<>();
+		if (this.selector.maybe(Feature.ENUM_FIELD)) {
+			for (int i = 1 + this.random.nextInt(2); i > 0; i--) {
+				Type type = this.random.nextInt(4) == 0 ? BasicType.STRING : this.typeCreator.createPrimitiveType();
+				fields.add(new RecordType.Component("value" + (fields.size() + 1), type));
+			}
+		}
+		EnumType type = new EnumType("Enum" + (this.members.enums().size() + 1), constants, fields, this.random.nextBoolean());
+		VarsEntry vars = new VarsEntry().freeze();
+		return new Members.Enum(type, constants.stream()
+			.map(constant -> fields.stream().map(field -> this.expressionCreator.createFieldInitializer(field.type(), vars)).toList())
+			.toList());
+	}
+
+	List<EnumType> enums() {
+		return this.members.enums();
 	}
 
 	private RecordType createRecord() {

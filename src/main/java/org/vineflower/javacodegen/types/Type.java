@@ -15,10 +15,10 @@ public interface Type {
 	 * Whether printing a value of this type gives the same text in every run, i.e. no identity hash codes.
 	 */
 	static boolean isPrintable(Type type) {
-		if (type instanceof PrimitiveTypes || type instanceof PrimitiveTypes.Boxed) {
+		if (type instanceof PrimitiveTypes || type instanceof PrimitiveTypes.Boxed || EnumType.isEnum(type)) {
 			return true;
 		} else if (type instanceof BasicType basic) {
-			return basic == BasicType.STRING || basic == BasicType.NUMBER || basic == BasicType.ELEMENT_TYPE || basic.isException();
+			return basic == BasicType.STRING || basic == BasicType.NUMBER || basic.isException();
 		} else if (type instanceof ArrayType array) {
 			return isPrintable(array.base());
 		} else if (type instanceof RecordType record) {
