@@ -58,6 +58,8 @@ class RunnerTest {
 		pair("Nondeterministic", "System.out.println(System.nanoTime());", "System.out.println(System.nanoTime());");
 		// javac compiles an enum switch to a synthetic switch map class; recompiled code may not have one
 		pair("OtherAssertDetail", "assert rnd == null : 1;", "assert rnd == null : 2;");
+		// after the test method comes a static initializer
+		pair("StaticAssert", "} static { assert numbers == null : 1; } void other() {", "} static { assert numbers == null : 2; } void other() {");
 		pair("SwitchMap", "switch (java.lang.annotation.ElementType.TYPE) { case FIELD: System.out.println(1); }",
 			"if (java.lang.annotation.ElementType.TYPE == java.lang.annotation.ElementType.FIELD) { System.out.println(1); }");
 	}
@@ -135,6 +137,13 @@ class RunnerTest {
 		Runner.Result result = result("OtherAssertDetail");
 		assertEquals(Runner.Verdict.MISMATCH, result.verdict());
 		assertTrue(result.detail().contains("java.lang.AssertionError: 1 -> java.lang.AssertionError: 2"), result.detail());
+	}
+
+	@Test
+	void failingAssertInStaticInitializerIsCompared() {
+		Runner.Result result = result("StaticAssert");
+		assertEquals(Runner.Verdict.MISMATCH, result.verdict());
+		assertTrue(result.detail().contains("in a static initializer: java.lang.AssertionError: 1 -> "), result.detail());
 	}
 
 	@Test

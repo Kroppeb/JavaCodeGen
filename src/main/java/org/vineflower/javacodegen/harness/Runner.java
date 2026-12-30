@@ -196,14 +196,14 @@ public final class Runner {
 				type.getMethod(GeneratedClass.METHOD_NAME, Random.class).invoke(instance, new Random(INPUT_SEED));
 				outcome = "return";
 			} catch (InvocationTargetException e) {
-				outcome = e.getCause().getClass().getName();
-				if (e.getCause() instanceof AssertionError assertion) {
-					outcome += ": " + assertion.getMessage();
-				}
+				outcome = describe(e.getCause());
 			} catch (ExceptionInInitializerError e) {
 				outcome = STATIC_INITIALIZER + e.getCause().getClass().getName();
+			} catch (AssertionError e) {
+				// only an Exception thrown by a static initializer gets wrapped
+				outcome = STATIC_INITIALIZER + describe(e);
 			} catch (FuelExhausted e) {
-				// thrown by a static initializer: only an Exception gets wrapped
+				// likewise
 				outcome = FUEL;
 			} finally {
 				System.setOut(realOut);
@@ -221,6 +221,11 @@ public final class Runner {
 			throw new UncheckedIOException(e);
 		}
 		return new Run(outcome, Fuel.used(), captured.kept(), captured.digest(), Fuel.trace(), fields);
+	}
+
+	private static String describe(Throwable thrown) {
+		String name = thrown.getClass().getName();
+		return thrown instanceof AssertionError ? name + ": " + thrown.getMessage() : name;
 	}
 
 	private static String describe(Run expected, Run actual) {
