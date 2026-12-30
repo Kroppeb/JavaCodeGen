@@ -824,11 +824,15 @@ public class Creator {
 
 
 	/**
-	 * Reads the locals the statements declared, if they complete normally. A block that ends in a jump
-	 * already has code after every store: the jump.
+	 * Reads the locals the statements declared, if they complete normally or end in a break. A block that ends in
+	 * another jump already has code after every store: the jump. javac leaves out a break to the next instruction.
 	 */
 	private void maybeReadOwnLocals(List<Statement> statements, VarsEntry inVars) {
-		VarsEntry vars = statements.isEmpty() ? null : statements.get(statements.size() - 1).varsEntry();
+		if (statements.isEmpty()) {
+			return;
+		}
+		Statement last = statements.get(statements.size() - 1);
+		VarsEntry vars = last instanceof Break jump ? jump.breakOutVars() : last.varsEntry();
 		if (vars == null) {
 			return;
 		}
@@ -837,7 +841,8 @@ public class Creator {
 			.map(this.expressionCreator::read)
 			.toList();
 		if (!ownLocals.isEmpty() && this.selector.maybe(Feature.READ_LOCALS)) {
-			statements.add(new ExpressionStatement(vars, new StaticMethodInvocationExpression(BasicType.OBJECTS, "hash", ownLocals, PrimitiveTypes.INT)));
+			statements.add(last instanceof Break ? statements.size() - 1 : statements.size(),
+				new ExpressionStatement(vars, new StaticMethodInvocationExpression(BasicType.OBJECTS, "hash", ownLocals, PrimitiveTypes.INT)));
 		}
 	}
 
