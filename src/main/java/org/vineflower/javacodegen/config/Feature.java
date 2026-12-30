@@ -170,6 +170,12 @@ public enum Feature {
 	METHOD_GENERIC("method.generic", Group.MAYBE, 0.3),
 	// type parameters for a generated record, record Record1<T>(T part1); only with generic
 	RECORD_GENERIC("record.generic", Group.MAYBE, 0.3, 16),
+	// a compact constructor for a generated record, record Record1(int part1) { Record1 { ... } }
+	RECORD_CONSTRUCTOR("record.constructor", Group.MAYBE, 0.3, 16),
+	// an accessor of a component that the record declares itself, public int part1() { ... }
+	RECORD_ACCESSOR("record.accessor", Group.MAYBE, 0.15, 16),
+	// a generated method that is a static one of a record
+	RECORD_METHOD("record.method", Group.MAYBE, 0.2, 16),
 	// a bound on such a type parameter, <T extends Number & Comparable<T>>
 	GENERIC_BOUND("generic.bound", Group.MAYBE, 0.7),
 	// a wildcard as type argument of a List or functional interface, List<? extends Number>

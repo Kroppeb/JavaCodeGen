@@ -18,6 +18,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * What the class being generated has besides its test method, in the order of declaration.
@@ -28,6 +29,7 @@ public final class Members {
 	private final List<Field> fields = new ArrayList<>();
 	private final List<Method> methods = new ArrayList<>();
 	private final Map<Method, Scope> bodies = new HashMap<>();
+	private final Map<RecordType, RecordBody> recordBodies = new HashMap<>();
 	private @Nullable SealedType sealed;
 	private final Map<Type, Expression> implementations = new HashMap<>();
 
@@ -66,11 +68,29 @@ public final class Members {
 	}
 
 	/**
+	 * What a record has besides its static methods.
+	 *
+	 * @param constructor the body of its compact constructor, or null
+	 * @param accessors   the ones it declares itself
+	 */
+	public record RecordBody(@Nullable Scope constructor, Map<Method, Scope> accessors) {
+		private void javaLike(RecordType type, StringBuilder builder, String indentation) {
+			if (this.constructor != null) {
+				builder.append(indentation).append(type.name()).append(" {\n");
+				this.constructor.statements().forEach(statement -> statement.javaLike(builder, indentation + "\t"));
+				builder.append(indentation).append("}\n\n");
+			}
+			this.accessors.forEach((method, body) -> method.javaLike("public ", body.statements(), null, builder, indentation));
+		}
+	}
+
+	/**
+	 * @param owner      the record it's declared in, null for the class itself
 	 * @param typeParameters empty for a method that isn't generic
 	 * @param varargs    whether the last parameter, an array, is declared as {@code T...}
 	 * @param returnType null for void
 	 */
-	public record Method(String name, boolean isStatic, List<TypeVariable> typeParameters, List<Var> parameters, boolean varargs, Type returnType) {
+	public record Method(@Nullable RecordType owner, String name, boolean isStatic, List<TypeVariable> typeParameters, List<Var> parameters, boolean varargs, Type returnType) {
 		/**
 		 * @param result returned after the body, or null
 		 */
@@ -114,6 +134,19 @@ public final class Members {
 
 	void add(RecordType type) {
 		this.records.add(type);
+	}
+
+	/**
+	 * Removes the records until they are added again, to define each while only the ones before it exist.
+	 */
+	List<RecordType> removeRecords() {
+		List<RecordType> out = List.copyOf(this.records);
+		this.records.clear();
+		return out;
+	}
+
+	void define(RecordType type, RecordBody body) {
+		this.recordBodies.put(type, body);
 	}
 
 	/**
@@ -221,11 +254,21 @@ public final class Members {
 			this.sealed.declarationJavaLike(builder, indentation);
 		}
 		this.enums.forEach(declaration -> declaration.javaLike(this.implementation(declaration.type()), builder, indentation));
-		this.records.forEach(type -> type.declarationJavaLike(this.implementation(type), builder, indentation));
+		for (RecordType type : this.records) {
+			StringBuilder body = new StringBuilder();
+			this.recordBodies.get(type).javaLike(type, body, indentation + "\t");
+			this.methodsJavaLike(type, body, indentation + "\t");
+			type.declarationJavaLike(this.implementation(type), body.toString(), builder, indentation);
+		}
 		this.fields.forEach(field -> field.javaLike(builder, indentation));
 		if (!this.fields.isEmpty()) {
 			builder.append('\n');
 		}
-		this.methods.forEach(method -> method.javaLike("", this.bodies.get(method).statements(), null, builder, indentation));
+		this.methodsJavaLike(null, builder, indentation);
+	}
+
+	private void methodsJavaLike(@Nullable RecordType owner, StringBuilder builder, String indentation) {
+		this.methods.stream().filter(method -> Objects.equals(method.owner(), owner))
+			.forEach(method -> method.javaLike("", this.bodies.get(method).statements(), null, builder, indentation));
 	}
 }

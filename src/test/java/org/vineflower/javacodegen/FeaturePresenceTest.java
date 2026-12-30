@@ -110,11 +110,15 @@ class FeaturePresenceTest {
 			Arguments.of(Feature.METHOD_GENERIC, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.METHOD).stream()
 				.anyMatch(p -> !((MethodTree) p.getLeaf()).getTypeParameters().isEmpty())),
 			Arguments.of(Feature.METHOD_OVERLOAD, (Predicate<CompilationUnitTree>) unit -> {
-				List<String> names = SourceTrees.find(unit, Tree.Kind.METHOD).stream().map(p -> ((MethodTree) p.getLeaf()).getName().toString()).toList();
+				List<String> names = SourceTrees.find(unit, Tree.Kind.METHOD).stream().map(p -> ((MethodTree) p.getLeaf()).getName().toString())
+					.filter(name -> name.startsWith("method")).toList();
 				return Set.copyOf(names).size() < names.size();
 			}),
 			Arguments.of(Feature.RECORD_GENERIC, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.RECORD).stream()
 				.anyMatch(p -> !((ClassTree) p.getLeaf()).getTypeParameters().isEmpty())),
+			Arguments.of(Feature.RECORD_CONSTRUCTOR, recordWith(method -> method.getReturnType() == null)),
+			Arguments.of(Feature.RECORD_ACCESSOR, recordWith(method -> method.getName().toString().startsWith("part"))),
+			Arguments.of(Feature.RECORD_METHOD, recordWith(method -> method.getModifiers().getFlags().contains(Modifier.STATIC))),
 			Arguments.of(Feature.GENERIC_BOUND, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.TYPE_PARAMETER).stream()
 				.anyMatch(p -> !((TypeParameterTree) p.getLeaf()).getBounds().isEmpty())),
 			Arguments.of(Feature.GENERIC_WILDCARD, (Predicate<CompilationUnitTree>) unit -> Stream.of(Tree.Kind.EXTENDS_WILDCARD, Tree.Kind.SUPER_WILDCARD)
@@ -172,7 +176,7 @@ class FeaturePresenceTest {
 			config = config.withWeight(Feature.METHOD, 5).withWeight(Feature.METHOD_GENERIC, 20);
 		} else if (feature == Feature.GENERIC_WILDCARD) {
 			config = config.withWeight(Feature.GENERIC, 1);
-		} else if (feature == Feature.RECORD_GENERIC) {
+		} else if (feature == Feature.RECORD_GENERIC || feature == Feature.RECORD_CONSTRUCTOR || feature == Feature.RECORD_ACCESSOR || feature == Feature.RECORD_METHOD) {
 			config = config.withWeight(Feature.RECORD, 5);
 		} else if (feature == Feature.CALL_INFERRED) {
 			config = config.withWeight(Feature.METHOD, 5).withWeight(Feature.METHOD_GENERIC, 20).withWeight(Feature.CALL, 10);
@@ -202,6 +206,12 @@ class FeaturePresenceTest {
 				.forEach(path -> seen.add(path.getLeaf().getKind()));
 		}
 		assertEquals(compound, seen);
+	}
+
+	private static Predicate<CompilationUnitTree> recordWith(Predicate<MethodTree> filter) {
+		return unit -> SourceTrees.find(unit, Tree.Kind.RECORD).stream()
+			.flatMap(p -> ((ClassTree) p.getLeaf()).getMembers().stream())
+			.anyMatch(member -> member instanceof MethodTree method && filter.test(method));
 	}
 
 	private static boolean isAnonymous(TreePath path) {

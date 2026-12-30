@@ -47,10 +47,12 @@ public class Creator {
 	private static final int MAX_METHODS = 3;
 	// a call can be in a loop in another method, so big methods would often run out of fuel
 	private static final double METHOD_SIZE = 0.5;
+	private static final double RECORD_MEMBER_SIZE = 0.15;
 	private final String className;
 	private int statementDepth = 0;
 	// whether the member being generated is static
 	private boolean inStatic = false;
+	private boolean inCompactConstructor = false;
 
 	public Creator(String className, GeneratorConfig config, long seed) {
 		this.className = className;
@@ -899,9 +901,10 @@ public class Creator {
 			while (sealed.permitted().size() < MIN_PERMITTED) {
 				this.members.add(this.createRecord(true));
 			}
-			if (this.selector.maybe(Feature.SEALED_METHOD)) {
-				this.createSealedMethod(sealed);
-			}
+		}
+		this.createRecordBodies();
+		if (sealed != null && this.selector.maybe(Feature.SEALED_METHOD)) {
+			this.createSealedMethod(sealed);
 		}
 		while (this.members.fieldCount() < MAX_FIELDS && this.selector.maybe(Feature.FIELD)) {
 			this.members.add(this.createField());
@@ -1004,6 +1007,52 @@ public class Creator {
 		return type;
 	}
 
+	/**
+	 * Constructors and accessors can only use the records before their own. They can't create records for the sealed
+	 * interface either, as those could take a later one: else constructors could keep calling each other.
+	 */
+	private void createRecordBodies() {
+		SealedType sealed = this.members.sealed();
+		this.members.setSealed(null);
+		this.inStatic = true;
+		for (RecordType type : this.members.removeRecords()) {
+			this.members.define(type, this.createRecordBody(type));
+			this.members.add(type);
+		}
+		this.members.setSealed(sealed);
+	}
+
+	private Members.RecordBody createRecordBody(RecordType type) {
+		this.typeCreator.setTypeVariables(type.typeArguments().stream().map(TypeVariable.class::cast).toList());
+		try (var ignored = this.selector.enter(Feature.METHOD)) {
+			this.inCompactConstructor = true;
+			Scope constructor = this.selector.maybe(Feature.RECORD_CONSTRUCTOR)
+				? this.createRecordMember(true, false, null, componentVars(type, FinalType.NOT_FINAL, Var.Kind.LOCAL)) : null;
+			this.inCompactConstructor = false;
+			Map<Members.Method, Scope> accessors = new LinkedHashMap<>();
+			for (RecordType.Component component : type.components()) {
+				if (this.selector.maybe(Feature.RECORD_ACCESSOR)) {
+					accessors.put(new Members.Method(type, component.name(), false, List.of(), List.of(), false, component.type()),
+						this.createRecordMember(false, true, component.type(), componentVars(type, FinalType.IMPLICIT_FINAL, Var.Kind.FIELD)));
+				}
+			}
+			return new Members.RecordBody(constructor, accessors);
+		} finally {
+			this.inCompactConstructor = false;
+			this.typeCreator.setTypeVariables(List.of());
+		}
+	}
+
+	private Scope createRecordMember(boolean completesNormally, boolean returnAllowed, @Nullable Type returnType, VarsEntry vars) {
+		return this.createBody(completesNormally, returnAllowed, returnType, this.config.size() * RECORD_MEMBER_SIZE, vars);
+	}
+
+	private static VarsEntry componentVars(RecordType type, FinalType finalType, Var.Kind kind) {
+		VarsEntry out = new VarsEntry();
+		type.components().forEach(component -> out.create(new Var(component.name(), component.type(), finalType, kind), true));
+		return out.freeze();
+	}
+
 	private List<TypeVariable> createTypeParameters(Feature feature) {
 		if (!this.selector.canChoose(Feature.GENERIC) || !this.selector.maybe(feature)) {
 			return List.of();
@@ -1044,11 +1093,13 @@ public class Creator {
 	 */
 	private Members.Method declareMethod() {
 		try (var ignored = this.selector.enter(Feature.METHOD)) {
-			boolean isStatic = this.random.nextInt(3) == 0;
+			List<RecordType> records = this.members.records();
+			RecordType owner = !records.isEmpty() && this.selector.maybe(Feature.RECORD_METHOD) ? records.get(this.random.nextInt(records.size())) : null;
+			boolean isStatic = owner != null || this.random.nextInt(3) == 0;
 			List<TypeVariable> typeParameters = this.createTypeParameters(Feature.METHOD_GENERIC);
 			this.typeCreator.setTypeVariables(typeParameters);
 			List<Members.Method> similar = this.members.methods().stream()
-				.filter(method -> this.members.overloads(method.name()).stream().allMatch(Overloads::isSupported)).toList();
+				.filter(method -> Objects.equals(method.owner(), owner) && this.members.overloads(method.name()).stream().allMatch(Overloads::isSupported)).toList();
 			Members.Method overloaded = !similar.isEmpty() && this.selector.maybe(Feature.METHOD_OVERLOAD) ? similar.get(this.random.nextInt(similar.size())) : null;
 			List<Type> types = overloaded == null ? this.createParameterTypes(typeParameters) : this.createOverload(overloaded, typeParameters);
 			boolean varargs;
@@ -1068,7 +1119,7 @@ public class Creator {
 				? new Var(RANDOM_PARAMETER, type, FinalType.IMPLICIT_FINAL)
 				: new Var(names.nextName(), type, this.chooseFinal())).toList();
 			String name = overloaded == null ? "method" + (this.members.methodCount() + 1) : overloaded.name();
-			return new Members.Method(name, isStatic, typeParameters, parameters, varargs, returnType);
+			return new Members.Method(owner, name, isStatic, typeParameters, parameters, varargs, returnType);
 		} finally {
 			this.typeCreator.setTypeVariables(List.of());
 		}
@@ -1124,6 +1175,10 @@ public class Creator {
 		} finally {
 			this.typeCreator.setTypeVariables(List.of());
 		}
+	}
+
+	boolean inCompactConstructor() {
+		return this.inCompactConstructor;
 	}
 
 	String className() {

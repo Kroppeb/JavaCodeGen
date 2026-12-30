@@ -336,7 +336,10 @@ public class ExpressionCreator {
 			}
 		} else if (type instanceof SealedType sealed) {
 			// without room for more values in it, only those that don't need another one of the interface
-			List<Type> members = sealed.permitted().stream().filter(member -> depth > 0 || !sealed.isNeededFor(member)).toList();
+			List<Type> members = sealed.permitted().stream()
+				.filter(member -> depth > 0 || !sealed.isNeededFor(member))
+				// not in the members of records
+				.filter(member -> this.creator.sealed() != null || !(member instanceof RecordType)).toList();
 			if (!members.isEmpty()) {
 				options.add(2, () -> this.createExpression(this.pick(members), vars, depth - 1));
 			}
@@ -757,7 +760,7 @@ public class ExpressionCreator {
 		}
 
 		List<Var> sealed = readable(vars, SealedType.class::isInstance);
-		if (!sealed.isEmpty() && this.random.nextInt(3) == 0) {
+		if (!sealed.isEmpty() && this.creator.sealed() != null && this.random.nextInt(3) == 0) {
 			Var var = this.pick(sealed);
 			return this.createInstanceof(this.read(var), this.pick(((SealedType) var.type()).permitted()), vars, depth);
 		}
@@ -895,7 +898,7 @@ public class ExpressionCreator {
 		if (overloads.size() > 1) {
 			this.selectOverload(overloads, instance, inferred ? List.of() : instance.typeArguments(), arguments, separate);
 		}
-		return new MethodCallExpression(this.owner(method), inferred ? List.of() : instance.typeArguments(), method.name(), arguments,
+		return new MethodCallExpression(this.owner(method), method.owner() != null, inferred ? List.of() : instance.typeArguments(), method.name(), arguments,
 			instance.returnType(), method.returnType() instanceof TypeVariable);
 	}
 
@@ -924,6 +927,9 @@ public class ExpressionCreator {
 	}
 
 	private String owner(Members.Method method) {
+		if (method.owner() != null) {
+			return method.owner().name();
+		}
 		if (method.isStatic()) {
 			return this.creator.className();
 		}
@@ -957,7 +963,7 @@ public class ExpressionCreator {
 		List<Pattern> components = new ArrayList<>();
 		for (RecordType.Component component : record.components()) {
 			// a narrower type doesn't match every value
-			Type type = component.type() instanceof SealedType sealed && this.random.nextBoolean() ? this.pick(sealed.permitted()) : component.type();
+			Type type = component.type() instanceof SealedType sealed && this.creator.sealed() != null && this.random.nextBoolean() ? this.pick(sealed.permitted()) : component.type();
 			if (type instanceof RecordType nested && bindings.size() < MAX_NESTED_BINDINGS && this.selector.maybe(Feature.RECORD_PATTERN)) {
 				components.add(this.createRecordPattern(nested, names, bindingsFinal, bindings));
 			} else if (this.selector.maybe(Feature.UNNAMED)) {
@@ -1317,7 +1323,7 @@ public class ExpressionCreator {
 		Scope block = this.creator.createBody(completes, true, type.returnType(), BODY_SIZE, body.freeze());
 		Expression result = completes && type.returnType() != null ? this.createExpression(type.returnType(), block.varsEntry(), depth - 1) : null;
 		return new AnonymousClassExpression.Method(
-			new Members.Method(name, false, List.of(), parameters, false, type.returnType()), block.statements(), result);
+			new Members.Method(null, name, false, List.of(), parameters, false, type.returnType()), block.statements(), result);
 	}
 
 	private LambdaExpression createLambda(FunctionalType type, VarsEntry vars, int depth) {
@@ -1373,7 +1379,8 @@ public class ExpressionCreator {
 					compoundable.add(var);
 				}
 			}
-			if (var.canInitialize(entry.getValue()) && this.typeCreator.isCreatable(var.type())) {
+			// javac takes any blank final in a compact constructor for a field of the record
+			if (!this.creator.inCompactConstructor() && var.canInitialize(entry.getValue()) && this.typeCreator.isCreatable(var.type())) {
 				modifiable.add(var);
 				continue;
 			}

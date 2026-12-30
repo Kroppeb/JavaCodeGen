@@ -42,8 +42,9 @@ public record RecordType(String name, List<Type> typeArguments, List<Component> 
 
 	/**
 	 * @param result what the method of its interface returns, null without one
+	 * @param body   its other members
 	 */
-	public void declarationJavaLike(@Nullable String result, StringBuilder builder, String indentation) {
+	public void declarationJavaLike(@Nullable String result, String body, StringBuilder builder, String indentation) {
 		builder.append(indentation).append("record ").append(this.name);
 		if (this.isGeneric()) {
 			builder.append(TypeVariable.declaration(this.typeArguments.stream().map(TypeVariable.class::cast).toList()));
@@ -57,7 +58,7 @@ public record RecordType(String name, List<Type> typeArguments, List<Component> 
 			component.type().javaLike(builder);
 			builder.append(' ').append(component.name());
 		}
-		builder.append(')').append(SealedType.implementsClause(this.parent)).append(" {\n");
+		builder.append(')').append(SealedType.implementsClause(this.parent)).append(" {\n").append(body);
 		if (result != null) {
 			SealedType.implementationJavaLike(this.parent, result, builder, indentation + "\t");
 		}

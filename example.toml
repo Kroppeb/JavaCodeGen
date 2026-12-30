@@ -86,6 +86,12 @@
 # "enum.field" = 0.7
 # Another record in the class, up to 2, used as a type like the others and in patterns.
 # "record" = 0.7  # Java 16+
+# A compact constructor for such a record, `Record1 { ... }`, which can change its arguments or throw.
+# "record.constructor" = 0.3  # Java 16+
+# An accessor that such a record declares itself, `public int part1() { ... }`, for each component.
+# "record.accessor" = 0.15  # Java 16+
+# Whether a method of "method" is a static one of a record.
+# "record.method" = 0.2  # Java 16+
 # A record pattern, `Record1(int x, var y)`, rather than `Record1 r`.
 # "record.pattern" = 1.5  # Java 21+
 # A sealed interface that some of the records and enums implement, used as a type like the others.
@@ -183,7 +189,7 @@
 # fallthrough (a case that falls into the next), tryBlock, catch, finally, sync, lambda, anonymous, switchExpr,
 # varDef (a local's initializer, also of a for), guard (the condition after when). Some chosen features
 # are constructs too, with their options:
-# - method, a method other than the test method, with method.varargs and method.overload
+# - method, a method other than the test method or a constructor or accessor of a record, with method.varargs and method.overload
 # - try, with try.finally, try.resource, catch.multi, catch.extra, catch.throwable
 # - the switch kinds: switch.string, switch.int, switch.enum, switch.pattern, with switch.empty,
 #   switch.nullAfterPattern, switch.defaultOnly, switch.multiPattern and switch.guard
