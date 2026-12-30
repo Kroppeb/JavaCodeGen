@@ -1297,6 +1297,10 @@ public class Creator {
 				returnType = owner;
 			}
 		}
+		return this.createOverride(owner, inherited, returnType);
+	}
+
+	private Members.Method createOverride(Type owner, Members.Method inherited, @Nullable Type returnType) {
 		return new Members.Method(owner, inherited.name(), false, List.of(),
 			this.createParameters(inherited.parameters().stream().map(Var::type).toList()), inherited.varargs(), returnType);
 	}
@@ -1317,7 +1321,9 @@ public class Creator {
 			for (NestedClass child : declaration.children()) {
 				if (!child.declaresMethod(method.name())) {
 					Members.Method inherited = declaration.inheritableMethods(child.type().supertype()).stream().filter(other -> other.name().equals(method.name())).findFirst().orElseThrow();
-					child.addMethod(this.createOverride(child.type(), inherited), false);
+					// an override further down returns what the inherited method does
+					child.addMethod(child.isOverriddenBelow(method.name()) ? this.createOverride(child.type(), inherited, inherited.returnType())
+						: this.createOverride(child.type(), inherited), false);
 				}
 			}
 		}

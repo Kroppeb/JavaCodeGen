@@ -248,6 +248,10 @@ final class NestedClass {
 		return this.methods.stream().anyMatch(method -> method.name().equals(name));
 	}
 
+	boolean isOverriddenBelow(String name) {
+		return this.children.stream().anyMatch(child -> child.declaresMethod(name) || child.isOverriddenBelow(name));
+	}
+
 	boolean isPrivate(Object member) {
 		return this.privateMembers.contains(member);
 	}
