@@ -29,7 +29,12 @@ public final class Boxing {
 	 */
 	public static Expression overloadedArgument(PrimitiveTypes type, Expression argument) {
 		boolean ambiguous = argument instanceof SwitchExpression && hasBoxedResult(argument) || isChoice(argument) && hasGenericResult(argument);
-		return ambiguous ? new CastExpression(type, argument) : argument;
+		if (!ambiguous) {
+			return argument;
+		}
+		// javac doesn't cast a switch with only null as its results to a primitive
+		boolean isNull = !anyResult(argument, result -> !(result instanceof LiteralExpression literal && literal.value() == null));
+		return new CastExpression(isNull ? type.box() : type, argument);
 	}
 
 	/**
