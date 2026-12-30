@@ -238,6 +238,13 @@ public final class TypeCreator {
 		return this.classes().filter(type -> !type.isGeneric()).toList();
 	}
 
+	/**
+	 * The classes that a value of this one can be tested for.
+	 */
+	List<ClassType> plainSubclasses(ClassType type) {
+		return this.plainClasses().stream().filter(other -> other.isSubclassOf(type)).toList();
+	}
+
 	public Type createEnumType() {
 		List<EnumType> enums = this.members.enums();
 		return enums.isEmpty() || this.random.nextInt(4) == 0 ? BasicType.ELEMENT_TYPE : this.pick(enums);
@@ -264,6 +271,15 @@ public final class TypeCreator {
 		SealedType sealed = this.members.sealed();
 		if (sealed != null) {
 			out.removeAll(this.random.nextBoolean() ? sealed.permitted() : List.of(sealed));
+		}
+		for (ClassType type : this.plainClasses()) {
+			if (out.stream().anyMatch(other -> Type.isSubtype(type, other) && !type.equals(other)) && out.contains(type)) {
+				if (this.random.nextBoolean()) {
+					out.remove(type);
+				} else {
+					out.removeIf(other -> Type.isSubtype(type, other) && !type.equals(other));
+				}
+			}
 		}
 		return out;
 	}

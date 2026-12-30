@@ -82,7 +82,7 @@ public class ExpressionCreator {
 
 	void setCreator(Creator creator) {
 		this.creator = creator;
-		this.classes = new ClassExpressions(this.random, this.selector, this, creator);
+		this.classes = new ClassExpressions(this.random, this.selector, this.typeCreator, this, creator);
 	}
 
 	public Random getRandom() {
@@ -370,8 +370,21 @@ public class ExpressionCreator {
 				options.add(depth > 0 ? 2 : 0.5, () -> this.classes.create(declared, constructors, vars, depth, true));
 			}
 			ThisExpression self = this.creator.self();
-			if (self != null && self.type().equals(type)) {
+			if (self != null && Type.isSubtype(self.type(), type)) {
 				options.add(0.5, () -> self);
+			}
+			// a constructor of a subclass can take an instance of the superclass
+			List<Supplier<Expression>> subclasses = depth > 0 ? this.classes.subclasses(declared, vars, depth) : List.of();
+			if (!subclasses.isEmpty()) {
+				options.add(1, () -> this.pick(subclasses).get());
+			}
+			List<Var> narrower = readable(vars, t -> t instanceof ClassType other && other.isSubclassOf(type));
+			if (!narrower.isEmpty()) {
+				options.add(1, () -> this.read(this.pick(narrower)));
+			}
+			List<Var> wider = readable(vars, declared::isSubclassOf);
+			if (!wider.isEmpty()) {
+				options.add(Feature.CAST, () -> new CastExpression(type, this.read(this.pick(wider))));
 			}
 			options.add(0.1, () -> new LiteralExpression(type, null));
 		} else if (type instanceof FunctionalType functional) {
@@ -459,7 +472,9 @@ public class ExpressionCreator {
 	 * @param typed whether the function goes somewhere that has this type, so javac can infer the type arguments of a class
 	 */
 	private void functionOptions(FunctionalType type, VarsEntry vars, int depth, Options options, boolean typed) {
-		options.addBody(Feature.ANONYMOUS, () -> this.createAnonymousClass(type, vars, depth, typed));
+		if (this.canNestAnonymousClass()) {
+			options.addBody(Feature.ANONYMOUS, () -> this.createAnonymousClass(type, vars, depth, typed));
+		}
 		options.addBody(Feature.LAMBDA_VALUE, () -> this.createLambda(type, vars, depth));
 		List<Supplier<Expression>> references = this.methodReferences(type, vars, depth);
 		if (!references.isEmpty()) {
@@ -633,8 +648,10 @@ public class ExpressionCreator {
 		if (!lambdaTypes.isEmpty()) {
 			options.addBody(Feature.LAMBDA, () -> this.createLambdaCall(this.pick(lambdaTypes), vars, depth));
 		}
-		options.addBody(Feature.ANONYMOUS_CALL, () -> this.createAnonymousCall(!lambdaTypes.isEmpty() && this.random.nextBoolean()
-			? this.pick(lambdaTypes) : this.createObjectType(type), vars, depth));
+		if (this.canNestAnonymousClass()) {
+			options.addBody(Feature.ANONYMOUS_CALL, () -> this.createAnonymousCall(!lambdaTypes.isEmpty() && this.random.nextBoolean()
+				? this.pick(lambdaTypes) : this.createObjectType(type), vars, depth));
+		}
 	}
 
 	/**
@@ -799,6 +816,12 @@ public class ExpressionCreator {
 			return this.createInstanceof(this.read(var), this.pick(((SealedType) var.type()).permitted()), vars, depth);
 		}
 
+		List<Var> instances = readable(vars, t -> t instanceof ClassType declared && !this.typeCreator.plainSubclasses(declared).isEmpty());
+		if (!instances.isEmpty() && this.random.nextInt(3) == 0) {
+			Var var = this.pick(instances);
+			return this.createInstanceof(this.read(var), this.pick(this.typeCreator.plainSubclasses((ClassType) var.type())), vars, depth);
+		}
+
 		List<Var> objects = readable(vars, ExpressionCreator::canBeAnything);
 		boolean cast = objects.isEmpty() ? this.selector.canChoose(Feature.INSTANCEOF_CAST) : this.selector.maybe(Feature.INSTANCEOF_CAST);
 		if (cast && objects.isEmpty()) {
@@ -919,8 +942,8 @@ public class ExpressionCreator {
 			instance.returnType(), method.returnType() instanceof TypeVariable);
 	}
 
-	List<MethodInstance> selectableConstructors(NestedClass declaration, VarsEntry vars) {
-		return this.classes.selectable(declaration.constructors(), declaration.type(), vars);
+	List<MethodInstance> selectableConstructors(List<Members.Method> constructors, ClassType type, VarsEntry vars) {
+		return this.classes.selectable(constructors, type, vars);
 	}
 
 	/**
@@ -1025,6 +1048,13 @@ public class ExpressionCreator {
 	private boolean isQualified(Members.Method method) {
 		return method.owner() instanceof RecordType || !this.ownMethods().contains(method)
 			&& (method.owner() == null && this.creator.isMethodHidden(method.name()) || this.random.nextInt(6) == 0);
+	}
+
+	/**
+	 * In the arguments of this(...) and super(...), javac 21 doesn't find the outer instance from an anonymous class in another one.
+	 */
+	private boolean canNestAnonymousClass() {
+		return !this.isInAnonymousClass() || !this.creator.inConstructorCall();
 	}
 
 	boolean isInAnonymousClass() {
@@ -1552,8 +1582,10 @@ public class ExpressionCreator {
 		options.addBody(Feature.RUN_LAMBDA, () -> new InstanceMethodInvocationExpression(
 			new CastExpression(FunctionalType.RUNNABLE, this.createLambda(FunctionalType.RUNNABLE, vars, DEFAULT_DEPTH)),
 			FunctionalType.RUNNABLE.method(), List.of(), null));
-		options.addBody(Feature.ANONYMOUS_CALL, () -> this.createAnonymousCall(this.random.nextBoolean()
-			? FunctionalType.RUNNABLE : this.createObjectType(null), vars, DEFAULT_DEPTH));
+		if (this.canNestAnonymousClass()) {
+			options.addBody(Feature.ANONYMOUS_CALL, () -> this.createAnonymousCall(this.random.nextBoolean()
+				? FunctionalType.RUNNABLE : this.createObjectType(null), vars, DEFAULT_DEPTH));
+		}
 		return options.pick();
 	}
 

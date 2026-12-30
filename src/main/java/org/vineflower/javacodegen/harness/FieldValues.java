@@ -87,6 +87,13 @@ final class FieldValues {
 					components.add(field.getName() + " = " + this.describe(field.get(value), depth - 1));
 				}
 			}
+			if (nested) {
+				for (Class<?> supertype = type.getSuperclass(); supertype != Object.class; supertype = supertype.getSuperclass()) {
+					for (Field field : sortedFields(supertype)) {
+						components.add(supertype.getSimpleName() + "." + field.getName() + " = " + this.describe(field.get(value), depth - 1));
+					}
+				}
+			}
 			return type.getSimpleName() + " " + components;
 		}
 		// a lambda, method reference or anonymous class has a generated class name

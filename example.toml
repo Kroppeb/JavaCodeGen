@@ -103,6 +103,12 @@
 # "class" = 0.8
 # An inner class, which can use the instance of the outer class, rather than a static class.
 # "class.inner" = 1
+# A superclass for a nested class, one of the earlier ones.
+# "class.extends" = 1.5
+# An override of an inherited method, for each of them. Some return a narrower type.
+# "class.override" = 1.5
+# `abstract` for a nested class that another one extends, and for some of its methods.
+# "class.abstract" = 0.5
 # Another field of a nested class, up to 4.
 # "class.field" = 2
 # Another constructor of a nested class, up to 3. Some call an earlier one with `this(...)`.

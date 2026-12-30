@@ -2,6 +2,7 @@ package org.vineflower.javacodegen;
 
 import org.jetbrains.annotations.Nullable;
 import org.vineflower.javacodegen.types.BasicType;
+import org.vineflower.javacodegen.types.ClassType;
 import org.vineflower.javacodegen.types.EnumType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
@@ -32,6 +33,15 @@ record MethodInstance(Members.Method method, List<Type> typeArguments, List<Type
 			method.typeParameters().stream().map(values::get).toList(),
 			method.parameters().stream().map(parameter -> TypeVariable.substitute(parameter.type(), values)).toList(),
 			method.returnType() == null ? null : TypeVariable.substitute(method.returnType(), values));
+	}
+
+	/**
+	 * A constructor of this class.
+	 */
+	static MethodInstance of(Members.Method constructor, ClassType type) {
+		return of(constructor, type.values(), variable -> {
+			throw new IllegalStateException("No value for " + variable);
+		});
 	}
 
 	/**

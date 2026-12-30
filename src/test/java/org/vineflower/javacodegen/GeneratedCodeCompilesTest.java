@@ -48,7 +48,7 @@ class GeneratedCodeCompilesTest {
 			Arguments.of("records", defaults.withWeight(Feature.RECORD, 5).withWeight(Feature.RECORD_CONSTRUCTOR, 3).withWeight(Feature.RECORD_ACCESSOR, 1)
 				.withWeight(Feature.RECORD_METHOD, 1).withWeight(Feature.METHOD, 4).withWeight(Feature.METHOD_OVERLOAD, 1).withWeight(Feature.CALL, 2)
 				.withWeight(Feature.GENERIC, 0.5).withWeight(Feature.RECORD_GENERIC, 1).withWeight(Feature.FUNCTIONAL, 0.3).withWeight(Feature.SEALED, 1)),
-			Arguments.of("classes", defaults.withWeight(Feature.CLASS, 9).withWeight(Feature.CLASS_CONSTRUCTOR, 3).withWeight(Feature.CLASS_FIELD, 4)
+			Arguments.of("classes", defaults.withWeight(Feature.CLASS, 9).withWeight(Feature.CLASS_EXTENDS, 4).withWeight(Feature.CLASS_CONSTRUCTOR, 3).withWeight(Feature.CLASS_FIELD, 4)
 				.withWeight(Feature.CLASS_METHOD, 2).withWeight(Feature.GENERIC, 1).withWeight(Feature.CLASS_GENERIC, 2).withWeight(Feature.FUNCTIONAL, 0.5)
 				.withWeight(Feature.CALL, 2).withWeight(Feature.INSTANCEOF, 1).withWeight(Feature.VAR, 1).withWeight(Feature.FINAL, 1)),
 			Arguments.of("anonymous", defaults.withWeight(Feature.ANONYMOUS, 4).withWeight(Feature.ANONYMOUS_CALL, 0.4).withWeight(Feature.ANONYMOUS_METHOD, 1)

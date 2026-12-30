@@ -7,6 +7,7 @@ import org.vineflower.javacodegen.expression.FieldAccessExpression;
 import org.vineflower.javacodegen.expression.InstanceMethodInvocationExpression;
 import org.vineflower.javacodegen.expression.MethodReferenceExpression;
 import org.vineflower.javacodegen.expression.NewClassExpression;
+import org.vineflower.javacodegen.expression.SuperExpression;
 import org.vineflower.javacodegen.types.ClassType;
 import org.vineflower.javacodegen.types.FunctionalType;
 import org.vineflower.javacodegen.types.Type;
@@ -16,6 +17,7 @@ import org.vineflower.javacodegen.vars.Var;
 import org.vineflower.javacodegen.vars.VarsEntry;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -30,8 +32,10 @@ final class ClassExpressions {
 	private final FeatureSelector selector;
 	private final ExpressionCreator expressions;
 	private final Creator creator;
+	private final TypeCreator typeCreator;
 
-	ClassExpressions(Random random, FeatureSelector selector, ExpressionCreator expressions, Creator creator) {
+	ClassExpressions(Random random, FeatureSelector selector, TypeCreator typeCreator, ExpressionCreator expressions, Creator creator) {
+		this.typeCreator = typeCreator;
 		this.random = random;
 		this.selector = selector;
 		this.expressions = expressions;
@@ -46,7 +50,7 @@ final class ClassExpressions {
 	}
 
 	private boolean isCreatable(NestedClass declaration) {
-		return declaration.isCreatable() && (declaration.isStatic() || this.creator.hasOuterInstance());
+		return !declaration.isAbstract() && declaration.isInitializable() && (declaration.isStatic() || this.creator.hasOuterInstance());
 	}
 
 	/**
@@ -63,9 +67,7 @@ final class ClassExpressions {
 	List<MethodInstance> selectable(List<Members.Method> constructors, ClassType type, VarsEntry vars) {
 		return constructors.stream()
 			.filter(constructor -> ExpressionCreator.hasRandomFor(constructor, vars))
-			.map(constructor -> MethodInstance.of(constructor, type.values(), parameter -> {
-				throw new IllegalStateException("No value for " + parameter);
-			}))
+			.map(constructor -> MethodInstance.of(constructor, type))
 			.filter(instance -> Overloads.isSelectable(constructors, instance, type.typeArguments()))
 			.toList();
 	}
@@ -93,12 +95,37 @@ final class ClassExpressions {
 			&& parameters.stream().noneMatch(parameter -> !parameter.equals(variable) && TypeVariable.isIn(parameter, variable)));
 	}
 
+	/**
+	 * Instances of the subclasses of this type.
+	 */
+	List<Supplier<Expression>> subclasses(ClassType type, VarsEntry vars, int depth) {
+		List<Supplier<Expression>> out = new ArrayList<>();
+		for (ClassType created : this.creatable()) {
+			for (ClassType supertype = created.supertype(); supertype != null; supertype = supertype.supertype()) {
+				Map<TypeVariable, Type> values = new HashMap<>();
+				ClassType generic = supertype;
+				// the type can have a type variable of the code here with the same name
+				boolean isFixed = created.typeParameters().stream().noneMatch(parameter -> TypeVariable.isIn(generic, parameter));
+				if (isFixed ? supertype.equals(type) : TypeVariable.match(supertype, type, TypeCreator::isValueTypeArgument, values)) {
+					created.typeParameters().forEach(parameter -> values.computeIfAbsent(parameter, this.typeCreator::createTypeArgumentFor));
+					ClassType instance = (ClassType) TypeVariable.substitute(created, values);
+					List<MethodInstance> constructors = this.constructors(instance, vars);
+					if (!constructors.isEmpty()) {
+						out.add(() -> this.create(instance, constructors, vars, depth, false));
+					}
+					break;
+				}
+			}
+		}
+		return out;
+	}
+
 	private static List<Var> instances(VarsEntry vars) {
 		return ExpressionCreator.readable(vars, ClassType.class::isInstance);
 	}
 
 	/**
-	 * The fields of the instances in these variables.
+	 * The fields of the instances in these variables, and of {@code super}.
 	 *
 	 * @param assignable whether to leave out those that can't be assigned here
 	 */
@@ -116,11 +143,19 @@ final class ClassExpressions {
 				}
 			}
 		}
+		SuperExpression parent = this.creator.superclass();
+		if (parent != null) {
+			for (Var field : this.creator.declaration(parent.type()).fieldsOf(parent.type())) {
+				if (filter.test(field.type()) && !(assignable && field.finalType().isFinal())) {
+					out.add(() -> new FieldAccessExpression(parent, field.name(), field.type()));
+				}
+			}
+		}
 		return out;
 	}
 
 	/**
-	 * Calls of the methods of the instances in these variables.
+	 * Calls of the methods of the instances in these variables, and of {@code super}.
 	 *
 	 * @param filter for the return type, null for void
 	 */
@@ -129,15 +164,24 @@ final class ClassExpressions {
 		for (Var instance : instances(vars)) {
 			for (Members.Method method : this.callable(instance)) {
 				if (filter.test(method.returnType()) && ExpressionCreator.hasRandomFor(method, vars)) {
-					out.add(() -> {
-						Expression receiver = this.expressions.read(instance);
-						List<Expression> arguments = this.expressions.createArguments(List.of(method), MethodInstance.of(method, Map.of(), null), vars, depth);
-						return new InstanceMethodInvocationExpression(receiver, method.name(), arguments, method.returnType());
-					});
+					out.add(() -> this.call(this.expressions.read(instance), method, vars, depth));
+				}
+			}
+		}
+		SuperExpression parent = this.creator.superclass();
+		if (parent != null) {
+			for (Members.Method method : this.creator.declaration(parent.type()).callableBySuper(parent.type())) {
+				if (filter.test(method.returnType()) && ExpressionCreator.hasRandomFor(method, vars)) {
+					out.add(() -> this.call(parent, method, vars, depth));
 				}
 			}
 		}
 		return out;
+	}
+
+	private Expression call(Expression receiver, Members.Method method, VarsEntry vars, int depth) {
+		List<Expression> arguments = this.expressions.createArguments(List.of(method), MethodInstance.of(method, Map.of(), null), vars, depth);
+		return new InstanceMethodInvocationExpression(receiver, method.name(), arguments, method.returnType());
 	}
 
 	private List<Members.Method> callable(Var instance) {
@@ -151,6 +195,14 @@ final class ClassExpressions {
 			for (Members.Method method : this.callable(instance)) {
 				if (MethodReferences.fits(type, method)) {
 					out.add(() -> new MethodReferenceExpression(type, this.expressions.read(instance), null, method.name()));
+				}
+			}
+		}
+		SuperExpression parent = this.creator.superclass();
+		if (parent != null) {
+			for (Members.Method method : this.creator.declaration(parent.type()).callableBySuper(parent.type())) {
+				if (MethodReferences.fits(type, method)) {
+					out.add(() -> new MethodReferenceExpression(type, parent, null, method.name()));
 				}
 			}
 		}

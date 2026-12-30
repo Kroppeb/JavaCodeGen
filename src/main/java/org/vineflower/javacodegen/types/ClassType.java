@@ -1,5 +1,7 @@
 package org.vineflower.javacodegen.types;
 
+import org.jetbrains.annotations.Nullable;
+
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -10,14 +12,30 @@ import java.util.stream.Collectors;
  *
  * @param typeParameters empty for a class that isn't generic
  * @param typeArguments  the type parameters themselves for the declaration
+ * @param parent         what it extends, in terms of the type parameters, or null
  */
-public record ClassType(String name, List<TypeVariable> typeParameters, List<Type> typeArguments) implements Type {
+public record ClassType(String name, List<TypeVariable> typeParameters, List<Type> typeArguments, @Nullable ClassType parent) implements Type {
 	public boolean isGeneric() {
 		return !this.typeParameters.isEmpty();
 	}
 
 	public ClassType withTypeArguments(List<Type> arguments) {
-		return new ClassType(this.name, this.typeParameters, arguments);
+		return new ClassType(this.name, this.typeParameters, arguments, this.parent);
+	}
+
+	/**
+	 * What it extends, with its type arguments filled in, or null.
+	 */
+	public @Nullable ClassType supertype() {
+		return this.parent == null ? null : (ClassType) TypeVariable.substitute(this.parent, this.values());
+	}
+
+	/**
+	 * Whether this extends the other class, not necessarily directly.
+	 */
+	public boolean isSubclassOf(Type other) {
+		ClassType supertype = this.supertype();
+		return supertype != null && (supertype.equals(other) || supertype.isSubclassOf(other));
 	}
 
 	/**

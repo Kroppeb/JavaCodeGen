@@ -22,33 +22,64 @@ import java.util.Set;
  */
 final class NestedClass {
 	/**
-	 * @param explicitCall the arguments of the {@code this(...)} it starts with, or null
+	 * @param explicitCall the call of another constructor it starts with, or null
 	 */
-	record Constructor(@Nullable List<Expression> explicitCall, List<? extends Statement> body) {
+	record Constructor(@Nullable ConstructorCall explicitCall, List<? extends Statement> body) {
+	}
+
+	/**
+	 * @param keyword {@code this} or {@code super}
+	 */
+	record ConstructorCall(String keyword, List<Expression> arguments) {
 	}
 
 	private final ClassType type;
+	private final @Nullable NestedClass parent;
+	private final List<NestedClass> children = new ArrayList<>();
+	private boolean isAbstract = false;
+	private final Set<Members.Method> abstractMethods = new HashSet<>();
 	private final boolean isStatic;
 	private final List<Var> fields = new ArrayList<>();
 	private final Map<Var, Expression> initializers = new HashMap<>();
 	private @Nullable Scope initializerBlock;
 	private final List<Members.Method> constructors = new ArrayList<>();
 	private final Map<Members.Method, Constructor> constructorBodies = new HashMap<>();
-	private boolean creatable = false;
+	private boolean initializable = false;
 	private final List<Members.Method> methods = new ArrayList<>();
 	private final Map<Members.Method, Scope> methodBodies = new HashMap<>();
 	private final Set<Object> privateMembers = new HashSet<>();
 
 	/**
-	 * @param type with its type parameters as type arguments
+	 * @param type   with its type parameters as type arguments
+	 * @param parent what it extends, or null
 	 */
-	NestedClass(ClassType type, boolean isStatic) {
+	NestedClass(ClassType type, @Nullable NestedClass parent, boolean isStatic) {
 		this.type = type;
+		this.parent = parent;
+		if (parent != null) {
+			parent.children.add(this);
+		}
 		this.isStatic = isStatic;
 	}
 
 	ClassType type() {
 		return this.type;
+	}
+
+	@Nullable NestedClass parent() {
+		return this.parent;
+	}
+
+	List<NestedClass> children() {
+		return Collections.unmodifiableList(this.children);
+	}
+
+	boolean isAbstract() {
+		return this.isAbstract;
+	}
+
+	void setAbstract() {
+		this.isAbstract = true;
 	}
 
 	/**
@@ -107,17 +138,36 @@ final class NestedClass {
 	/**
 	 * Whether everything that runs when an instance is created has been generated.
 	 */
-	boolean isCreatable() {
-		return this.creatable;
+	boolean isInitializable() {
+		return this.initializable;
 	}
 
-	void setCreatable() {
-		this.creatable = true;
+	void setInitializable() {
+		this.initializable = true;
 	}
 
 	void addMethod(Members.Method method, boolean isPrivate) {
 		this.methods.add(method);
 		this.markPrivate(method, isPrivate);
+	}
+
+	void setAbstract(Members.Method method) {
+		this.abstractMethods.add(method);
+	}
+
+	boolean isAbstract(Members.Method method) {
+		return this.abstractMethods.contains(method);
+	}
+
+	/**
+	 * Whether it declares the method itself.
+	 */
+	boolean declaresMethod(String name) {
+		return this.methods.stream().anyMatch(method -> method.name().equals(name));
+	}
+
+	boolean isPrivate(Object member) {
+		return this.privateMembers.contains(member);
 	}
 
 	void define(Members.Method method, Scope body) {
@@ -142,35 +192,98 @@ final class NestedClass {
 	 * Whether a field of the outer class needs a qualifier here.
 	 */
 	boolean hidesField(String name) {
-		return this.fields.stream().anyMatch(field -> field.name().equals(name));
+		return this.fields.stream().anyMatch(field -> field.name().equals(name)) || this.parent != null && this.parent.hidesField(name);
 	}
 
 	boolean hidesMethod(String name) {
-		return this.methods.stream().anyMatch(method -> method.name().equals(name));
+		return this.declaresMethod(name) || this.parent != null && this.parent.hidesMethod(name);
 	}
 
 	/**
-	 * The fields of an instance of this type.
+	 * The fields of an instance of this type, also the inherited ones.
 	 */
 	List<Var> fieldsOf(ClassType instance) {
 		Map<TypeVariable, Type> values = instance.values();
-		return this.fields.stream()
-			.map(field -> values.isEmpty() ? field : new Var(field.name(), TypeVariable.substitute(field.type(), values), field.finalType(), field.kind())).toList();
+		List<Var> out = new ArrayList<>(this.fields.stream()
+			.map(field -> values.isEmpty() ? field : new Var(field.name(), TypeVariable.substitute(field.type(), values), field.finalType(), field.kind())).toList());
+		out.addAll(this.inheritedFields(instance));
+		return out;
+	}
+
+	List<Var> inheritedFields(ClassType instance) {
+		return this.parent == null ? List.of() : this.parent.fieldsOf(instance.supertype()).stream()
+			.filter(field -> this.fields.stream().noneMatch(own -> own.name().equals(field.name())) && !this.parent.isPrivateField(field.name())).toList();
+	}
+
+	private boolean isPrivateField(String name) {
+		return this.fields.stream().anyMatch(field -> field.name().equals(name) && this.isPrivate(field));
 	}
 
 	/**
-	 * The methods that can be called on an instance of this type: only those with a body, so there's no recursion.
+	 * The methods that a subclass of this type inherits.
+	 */
+	List<Members.Method> inheritableMethods(ClassType instance) {
+		Map<TypeVariable, Type> values = instance.values();
+		List<Members.Method> out = new ArrayList<>(this.methods.stream().filter(method -> !this.isPrivate(method)).map(method -> method.substitute(instance, values)).toList());
+		if (this.parent != null) {
+			this.parent.inheritableMethods(instance.supertype()).stream().filter(method -> !this.declaresMethod(method.name())).forEach(out::add);
+		}
+		return out;
+	}
+
+	/**
+	 * Whether every method that a call of this one can end up in has its body.
+	 */
+	private boolean isComplete(Members.Method method) {
+		return (this.methodBodies.containsKey(method) || this.isAbstract(method))
+			&& (this.isPrivate(method) || this.children.stream().allMatch(child -> child.isCompleteBelow(method.name())));
+	}
+
+	private boolean isCompleteBelow(String name) {
+		return this.methods.stream().filter(method -> method.name().equals(name)).allMatch(this::isComplete)
+			&& this.children.stream().allMatch(child -> child.isCompleteBelow(name));
+	}
+
+	/**
+	 * The methods that {@code super} can call in a subclass, which don't end up in an override.
+	 *
+	 * @param instance this type as the superclass
+	 */
+	List<Members.Method> callableBySuper(ClassType instance) {
+		return this.inheritableMethods(instance).stream().filter(method -> this.hasBody(method.name())).toList();
+	}
+
+	private boolean hasBody(String name) {
+		return this.declaresMethod(name)
+			? this.methodBodies.keySet().stream().anyMatch(method -> method.name().equals(name))
+			: this.parent != null && this.parent.hasBody(name);
+	}
+
+	/**
+	 * The methods that can be called on an instance of this type: only those with all of their bodies, so there's no recursion.
 	 */
 	List<Members.Method> callableOn(ClassType instance) {
 		Map<TypeVariable, Type> values = instance.values();
-		return this.methods.stream().filter(this.methodBodies::containsKey)
-			.map(method -> values.isEmpty() || instance.equals(this.type) ? method : method.substitute(instance, values)).toList();
+		List<Members.Method> out = new ArrayList<>(this.methods.stream().filter(this::isComplete)
+			.map(method -> values.isEmpty() || instance.equals(this.type) ? method : method.substitute(instance, values)).toList());
+		if (this.parent != null) {
+			this.parent.callableOn(instance.supertype()).stream()
+				.filter(method -> !this.declaresMethod(method.name()) && !this.parent.isPrivateMethod(method.name())).forEach(out::add);
+		}
+		return out;
+	}
+
+	private boolean isPrivateMethod(String name) {
+		return this.methods.stream().anyMatch(method -> method.name().equals(name) && this.isPrivate(method));
 	}
 
 	void javaLike(StringBuilder builder, String indentation) {
-		builder.append(indentation).append(this.isStatic ? "static class " : "class ").append(this.type.name());
+		builder.append(indentation).append(this.isStatic ? "static " : "").append(this.isAbstract ? "abstract " : "").append("class ").append(this.type.name());
 		if (this.type.isGeneric()) {
 			builder.append(TypeVariable.declaration(this.type.typeParameters()));
+		}
+		if (this.parent != null) {
+			builder.append(" extends ").append(this.type.supertype().toJava());
 		}
 		builder.append(" {\n");
 		String inner = indentation + "\t";
@@ -195,14 +308,20 @@ final class NestedClass {
 			constructor.parametersJavaLike(builder);
 			builder.append(" {\n");
 			if (body.explicitCall() != null) {
-				builder.append(inner).append("\tthis");
-				Expression.arguments(body.explicitCall(), builder);
+				builder.append(inner).append('\t').append(body.explicitCall().keyword());
+				Expression.arguments(body.explicitCall().arguments(), builder);
 				builder.append(";\n");
 			}
 			body.body().forEach(statement -> statement.javaLike(builder, inner + "\t"));
 			builder.append(inner).append("}\n\n");
 		}
-		this.methods.forEach(method -> method.javaLike(this.modifier(method), this.methodBodies.get(method).statements(), null, builder, inner));
+		for (Members.Method method : this.methods) {
+			if (this.isAbstract(method)) {
+				method.abstractJavaLike(builder, inner);
+			} else {
+				method.javaLike(this.modifier(method), this.methodBodies.get(method).statements(), null, builder, inner);
+			}
+		}
 		builder.append(indentation).append("}\n\n");
 	}
 }

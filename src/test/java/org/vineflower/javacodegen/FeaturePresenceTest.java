@@ -58,6 +58,10 @@ class FeaturePresenceTest {
 			Arguments.of(Feature.ARRAY_INITIALIZER, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.NEW_ARRAY).stream()
 				.anyMatch(p -> ((NewArrayTree) p.getLeaf()).getInitializers() != null)),
 			Arguments.of(Feature.CLASS, has(Tree.Kind.NEW_CLASS, "new Class\\d.*")),
+			Arguments.of(Feature.CLASS_EXTENDS, nestedClass(type -> type.getExtendsClause() != null)),
+			Arguments.of(Feature.CLASS_OVERRIDE, (Predicate<CompilationUnitTree>) FeaturePresenceTest::hasOverride),
+			Arguments.of(Feature.CLASS_ABSTRACT, nestedClass(type -> type.getMembers().stream()
+				.anyMatch(member -> member instanceof MethodTree method && method.getModifiers().getFlags().contains(Modifier.ABSTRACT)))),
 			Arguments.of(Feature.CLASS_INNER, nestedClass(type -> !type.getModifiers().getFlags().contains(Modifier.STATIC))),
 			// used by the code, rather than only declared
 			Arguments.of(Feature.CLASS_FIELD, has(Tree.Kind.MEMBER_SELECT, "(vvv|field)\\d+\\.field\\d")),
@@ -181,6 +185,9 @@ class FeaturePresenceTest {
 			config = config.withWeight(Feature.ANONYMOUS_CALL, 2).withWeight(Feature.CALL, 5);
 		} else if (feature.key().startsWith("class.")) {
 			config = config.withWeight(Feature.CLASS, 5);
+			if (feature == Feature.CLASS_OVERRIDE || feature == Feature.CLASS_ABSTRACT) {
+				config = config.withWeight(Feature.CLASS_EXTENDS, 5).withWeight(Feature.CLASS_METHOD, 3);
+			}
 		} else if (feature == Feature.METHOD_GENERIC || feature == Feature.METHOD_OVERLOAD) {
 			config = config.withWeight(Feature.METHOD, 5);
 		} else if (feature == Feature.GENERIC_BOUND) {
@@ -254,6 +261,20 @@ class FeaturePresenceTest {
 
 	private static Predicate<CompilationUnitTree> has(Tree.Kind kind) {
 		return unit -> !SourceTrees.find(unit, kind).isEmpty();
+	}
+
+	private static boolean hasOverride(CompilationUnitTree unit) {
+		Map<String, ClassTree> classes = SourceTrees.find(unit, Tree.Kind.CLASS).stream().map(p -> (ClassTree) p.getLeaf())
+			.filter(type -> !type.getSimpleName().isEmpty()).collect(Collectors.toMap(type -> type.getSimpleName().toString(), type -> type));
+		return classes.values().stream().filter(type -> type.getExtendsClause() != null).anyMatch(type -> {
+			Set<String> inherited = methodNames(classes.get(type.getExtendsClause().toString().replaceAll("<.*", "")));
+			return methodNames(type).stream().anyMatch(inherited::contains);
+		});
+	}
+
+	private static Set<String> methodNames(ClassTree type) {
+		return type.getMembers().stream().filter(MethodTree.class::isInstance).map(member -> ((MethodTree) member).getName().toString())
+			.filter(name -> name.startsWith("method")).collect(Collectors.toSet());
 	}
 
 	private static boolean hasInferredCall(CompilationUnitTree unit) {

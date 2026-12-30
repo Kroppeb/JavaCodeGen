@@ -100,6 +100,23 @@ public final class Members {
 		 * @param result returned after the body, or null
 		 */
 		public void javaLike(String modifiers, List<? extends Statement> body, @Nullable Expression result, StringBuilder builder, String indentation) {
+			this.signatureJavaLike(modifiers, builder, indentation);
+			builder.append(" {\n");
+			body.forEach(statement -> statement.javaLike(builder, indentation + "\t"));
+			if (result != null) {
+				builder.append(indentation).append("\treturn ");
+				result.javaLike(builder);
+				builder.append(";\n");
+			}
+			builder.append(indentation).append("}\n\n");
+		}
+
+		void abstractJavaLike(StringBuilder builder, String indentation) {
+			this.signatureJavaLike("abstract ", builder, indentation);
+			builder.append(";\n\n");
+		}
+
+		private void signatureJavaLike(String modifiers, StringBuilder builder, String indentation) {
 			builder.append(indentation).append(modifiers).append(this.isStatic ? "static " : "");
 			if (!this.typeParameters.isEmpty()) {
 				builder.append(TypeVariable.declaration(this.typeParameters)).append(' ');
@@ -111,14 +128,6 @@ public final class Members {
 			}
 			builder.append(' ').append(this.name);
 			this.parametersJavaLike(builder);
-			builder.append(" {\n");
-			body.forEach(statement -> statement.javaLike(builder, indentation + "\t"));
-			if (result != null) {
-				builder.append(indentation).append("\treturn ");
-				result.javaLike(builder);
-				builder.append(";\n");
-			}
-			builder.append(indentation).append("}\n\n");
 		}
 
 		void parametersJavaLike(StringBuilder builder) {
