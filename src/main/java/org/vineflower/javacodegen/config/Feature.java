@@ -28,6 +28,8 @@ public enum Feature {
 	EMPTY("empty", Group.SIMPLE_STATEMENT, 0.05),
 	VAR_DEF("varDef", Group.SIMPLE_STATEMENT, 0.33),
 	EXPRESSION_STATEMENT("expressionStatement", Group.SIMPLE_STATEMENT, 0.62),
+	// rare, as a failing one ends the run
+	ASSERT("assert", Group.SIMPLE_STATEMENT, 0.01),
 
 	// statements that don't complete normally
 	RETURN("return", Group.JUMP, 1),
@@ -111,6 +113,9 @@ public enum Feature {
 	ARRAY_INITIALIZER("arrayInitializer", Group.EXPRESSION, 1.5),
 	INSTANCEOF("instanceof", Group.EXPRESSION, 0.3),
 	INSTANCEOF_PATTERN("instanceof.pattern", Group.MAYBE, 1, 16),
+	// use a pattern's bindings wherever they're in scope, like after if (!(o instanceof Integer i)) return;
+	// not a choice of its own: 0 only uses them in a condition right after the test, o instanceof Integer i && i > 3
+	INSTANCEOF_SCOPE("instanceof.scope", Group.MAYBE, 1, 16),
 	// a numeric cast to a wider type, e.g. (float) of a byte, against one that isn't
 	CAST_WIDENING("cast.widening", Group.MAYBE, 1),
 	// a cast that boxes a primitive or String into an Object value; not a choice of its own, so its weight
@@ -129,6 +134,10 @@ public enum Feature {
 	SWITCH_GUARD("switch.guard", Group.MAYBE, 0.5, 21),
 	// the last catch clause catches Throwable, instead of Exception or RuntimeException
 	CATCH_THROWABLE("catch.throwable", Group.MAYBE, 0.3),
+	// var instead of the type of a local or, from Java 11, of lambda parameters
+	VAR("var", Group.MAYBE, 0.3, 10),
+	// final for a local, parameter or pattern binding; a local can get its value later
+	FINAL("final", Group.MAYBE, 0.25),
 	// a variable or array of a boxed type, Integer instead of int
 	BOXED("boxed", Group.MAYBE, 0.2),
 	// a cast of a primitive to its boxed type, (Integer) 3, where a primitive is needed

@@ -186,6 +186,7 @@ public final class Runner {
 		List<String> fields = List.of();
 		try (URLClassLoader loader = new URLClassLoader(new URL[]{dir.toUri().toURL()}, Runner.class.getClassLoader());
 			 PrintStream capture = new PrintStream(captured, true, StandardCharsets.UTF_8)) {
+			loader.setDefaultAssertionStatus(true);
 			Class<?> type = loader.loadClass(name);
 			Fuel.reset(budget, System.nanoTime() + runSeconds * 1_000_000_000L);
 			System.setOut(capture);
@@ -196,6 +197,9 @@ public final class Runner {
 				outcome = "return";
 			} catch (InvocationTargetException e) {
 				outcome = e.getCause().getClass().getName();
+				if (e.getCause() instanceof AssertionError assertion) {
+					outcome += ": " + assertion.getMessage();
+				}
 			} catch (ExceptionInInitializerError e) {
 				outcome = STATIC_INITIALIZER + e.getCause().getClass().getName();
 			} catch (FuelExhausted e) {

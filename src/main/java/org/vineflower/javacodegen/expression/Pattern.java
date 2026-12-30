@@ -17,6 +17,9 @@ public sealed interface Pattern {
 	record Binding(Var var, boolean inferred) implements Pattern {
 		@Override
 		public void javaLike(StringBuilder builder) {
+			if (this.var.finalType().isDeclared()) {
+				builder.append("final ");
+			}
 			if (this.inferred) {
 				builder.append("var");
 			} else {

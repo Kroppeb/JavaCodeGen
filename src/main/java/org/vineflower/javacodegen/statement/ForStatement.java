@@ -37,9 +37,7 @@ public record ForStatement(
 
 		builder.append(indentation).append("for (");
 		if (this.varDec != null) {
-			this.varDec.var().type().javaLike(builder);
-			builder.append(" ");
-			this.varDec.javaLike(builder);
+			this.varDec.declarationJavaLike(builder);
 		}
 		builder.append("; ");
 		if (this.condition != null) {

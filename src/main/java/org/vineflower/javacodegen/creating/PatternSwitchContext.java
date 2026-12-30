@@ -134,7 +134,7 @@ public class PatternSwitchContext implements SwitchContext {
 		} else if (unnamed) {
 			pattern = unnamed(type);
 		} else {
-			Var var = new Var(localInVars.nextName(), type, bindingsFinal);
+			Var var = new Var(localInVars.nextName(), type, expressionCreator.chooseFinal(bindingsFinal));
 			bindings.add(var);
 			pattern = new Pattern.Binding(var, false);
 		}

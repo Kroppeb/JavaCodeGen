@@ -28,7 +28,8 @@ public final class Boxing {
 	 * switch depends on each of its results, so it's ambiguous when only some are boxed.
 	 */
 	public static Expression overloadedArgument(PrimitiveTypes type, Expression argument) {
-		boolean ambiguous = argument instanceof SwitchExpression && hasBoxedResult(argument) || isChoice(argument) && hasGenericResult(argument);
+		boolean ambiguous = argument instanceof SwitchExpression && hasBoxedResult(argument) || isChoice(argument) && hasGenericResult(argument)
+			|| hasBinding(argument) && hasBoxedResult(argument);
 		if (!ambiguous) {
 			return argument;
 		}
@@ -50,6 +51,16 @@ public final class Boxing {
 	 */
 	public static boolean anyResult(Expression expression, Predicate<Expression> test) {
 		return isChoice(expression) ? results(expression).anyMatch(result -> anyResult(result, test)) : test.test(expression);
+	}
+
+	/**
+	 * Whether a result can read a pattern variable of the condition. javac doesn't know its type yet when it decides
+	 * whether the ternary is a primitive, so {@code o instanceof Integer i ? i : 1} isn't.
+	 */
+	private static boolean hasBinding(Expression expression) {
+		return isChoice(expression) && results(expression).anyMatch(Boxing::hasBinding)
+			|| expression instanceof TernaryExpression ternary
+			&& !(Bindings.when(true, ternary.condition()).isEmpty() && Bindings.when(false, ternary.condition()).isEmpty());
 	}
 
 	private static boolean hasBoxedResult(Expression expression) {

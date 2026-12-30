@@ -56,6 +56,7 @@ public class ExpressionCreator {
 	private final ListExpressions lists;
 	private Creator creator;
 	private int bodyNesting = 0;
+	private int assignedLocals = 0;
 	// For every lambda being generated, the variables it can see from outside.
 	private final List<Set<Var>> lambdaOuterVars = new ArrayList<>();
 
@@ -100,7 +101,31 @@ public class ExpressionCreator {
 		return var.canModify() && (var.isField() || this.lambdaOuterVars.stream().noneMatch(outer -> outer.contains(var)));
 	}
 
+	/**
+	 * @param otherwise when it isn't declared final
+	 */
+	public FinalType chooseFinal(FinalType otherwise) {
+		return this.selector.maybe(Feature.FINAL) ? FinalType.FINAL : otherwise;
+	}
+
+	/**
+	 * How many times the code generated so far assigns a local.
+	 */
+	public int assignedLocals() {
+		return this.assignedLocals;
+	}
+
+	/**
+	 * Adds the pattern variables that are in scope where the condition is known to have this result.
+	 */
+	public VarsEntry withBindings(VarsEntry vars, boolean result, Expression condition) {
+		return this.selector.canChoose(Feature.INSTANCEOF_SCOPE) ? vars.with(Bindings.when(result, condition)) : vars;
+	}
+
 	private Expression modify(Var var) {
+		if (!var.isField()) {
+			this.assignedLocals++;
+		}
 		var.markModified();
 		return new VariableExpression(var);
 	}
@@ -337,7 +362,12 @@ public class ExpressionCreator {
 					}
 					condition = other.get();
 				}
-				return new TernaryExpression(condition, this.createExpression(type, vars, depth - 1), this.createExpression(type, vars, depth - 1), type);
+				// javac doesn't know the binding yet when it looks up the receiver of a method reference: "class vvv1"
+				boolean function = type instanceof FunctionalType;
+				VarsEntry trueVars = function ? vars : this.withBindings(vars, true, condition);
+				VarsEntry falseVars = function ? vars : this.withBindings(vars, false, condition);
+				return new TernaryExpression(condition,
+					this.createExpression(type, trueVars, depth - 1), this.createExpression(type, falseVars, depth - 1), type);
 			});
 			this.inlineAssignOption(type, vars, depth, options);
 			if (this.canSwitchOn(type)) {
@@ -477,10 +507,14 @@ public class ExpressionCreator {
 				if (this.random.nextInt(5) == 0) {
 					return new UnaryOperatorExpression(this.createExpression(type, vars, depth - 1), UnaryOperatorExpression.Operator.NOT);
 				}
-				return new BooleanBinaryOperatorExpression(
-					this.createExpression(type, vars, depth - 1),
-					this.createExpression(type, vars, depth - 1),
-					this.pick(List.of(BooleanBinaryOperatorExpression.Operator.values())));
+				Expression left = this.createExpression(type, vars, depth - 1);
+				var op = this.pick(List.of(BooleanBinaryOperatorExpression.Operator.values()));
+				VarsEntry rightVars = switch (op) {
+					case ANDAND -> this.withBindings(vars, true, left);
+					case OROR -> this.withBindings(vars, false, left);
+					default -> vars;
+				};
+				return new BooleanBinaryOperatorExpression(left, this.createExpression(type, rightVars, depth - 1), op);
 			});
 			// without an Object variable the operand has to be a cast
 			if (!readable(vars, ExpressionCreator::canBeAnything).isEmpty() || this.selector.canChoose(Feature.INSTANCEOF_CAST)) {
@@ -659,7 +693,7 @@ public class ExpressionCreator {
 			}
 			VarsEntry inner = new VarsEntry(vars);
 			boolean unnamed = this.selector.maybe(Feature.UNNAMED);
-			Var binding = new Var(unnamed ? Var.UNNAMED : inner.nextName(), checked, FinalType.NOT_FINAL);
+			Var binding = new Var(unnamed ? Var.UNNAMED : inner.nextName(), checked, unnamed ? FinalType.NOT_FINAL : this.chooseFinal(FinalType.NOT_FINAL));
 			if (!unnamed) {
 				inner.create(binding, true);
 			}
@@ -685,10 +719,19 @@ public class ExpressionCreator {
 
 	private Expression createPatternTest(Expression operand, Type checked, Pattern pattern, VarsEntry inner, int depth) {
 		inner.freeze();
-		return new BooleanBinaryOperatorExpression(
-			new InstanceofExpression(operand, checked, pattern),
-			this.createExpression(PrimitiveTypes.BOOLEAN, inner, depth - 1),
-			BooleanBinaryOperatorExpression.Operator.ANDAND);
+		Expression test = new InstanceofExpression(operand, checked, pattern);
+		boolean negated = false;
+		if (this.selector.canChoose(Feature.INSTANCEOF_SCOPE)) {
+			negated = this.random.nextInt(3) == 0;
+			if (negated) {
+				test = new UnaryOperatorExpression(test, UnaryOperatorExpression.Operator.NOT);
+			}
+			if (this.random.nextBoolean()) {
+				return test;
+			}
+		}
+		return new BooleanBinaryOperatorExpression(test, this.createExpression(PrimitiveTypes.BOOLEAN, inner, depth - 1),
+			BooleanBinaryOperatorExpression.Operator.deciding(negated));
 	}
 
 	/**
@@ -807,7 +850,7 @@ public class ExpressionCreator {
 				Type narrower = component.type() == BasicType.OBJECT && this.random.nextBoolean()
 					? this.random.nextInt(4) == 0 ? BasicType.STRING : this.typeCreator.createPrimitiveType().box()
 					: null;
-				Var var = new Var(names.nextName(), narrower == null ? component.type() : narrower, bindingsFinal);
+				Var var = new Var(names.nextName(), narrower == null ? component.type() : narrower, this.chooseFinal(bindingsFinal));
 				bindings.add(var);
 				components.add(new Pattern.Binding(var, narrower == null && this.random.nextInt(3) == 0));
 			}
@@ -885,7 +928,7 @@ public class ExpressionCreator {
 				VarsEntry withTemporary = new VarsEntry(block.varsEntry());
 				Var temporary = new Var(withTemporary.nextName(), type, FinalType.NOT_FINAL);
 				withTemporary.create(temporary, true);
-				statements.add(new VarDefStatement(type, List.of(new VarDefStatement.VarDeclaration(temporary, 0, value)), withTemporary));
+				statements.add(new VarDefStatement(type, List.of(new VarDefStatement.VarDeclaration(temporary, 0, value, false)), withTemporary));
 				value = new VariableExpression(temporary);
 			}
 		}
@@ -1010,19 +1053,20 @@ public class ExpressionCreator {
 			parameters.add(parameter);
 		}
 		body.freeze();
+		boolean varParameters = !parameters.isEmpty() && this.javaVersion() >= 11 && this.selector.maybe(Feature.VAR);
 
 		this.lambdaOuterVars.add(outer);
 		try (var ignored = this.selector.enter(Frame.LAMBDA)) {
 			if (type.returnType() == null) {
 				Scope block = this.creator.createBody(this.random.nextInt(4) != 0, true, null, BODY_SIZE, body);
-				return new LambdaExpression(type, parameters, null, block.statements(), null);
+				return new LambdaExpression(type, parameters, varParameters, null, block.statements(), null);
 			} else if (this.random.nextBoolean()) {
-				return new LambdaExpression(type, parameters, this.createExpression(type.returnType(), body, depth - 1), null, null);
+				return new LambdaExpression(type, parameters, varParameters, this.createExpression(type.returnType(), body, depth - 1), null, null);
 			} else {
 				boolean completes = this.random.nextInt(4) != 0 || !this.selector.canChoose(Feature.THROW);
 				Scope block = this.creator.createBody(completes, true, type.returnType(), BODY_SIZE, body);
 				Expression result = completes ? this.createExpression(type.returnType(), block.varsEntry(), depth - 1) : null;
-				return new LambdaExpression(type, parameters, null, block.statements(), result);
+				return new LambdaExpression(type, parameters, varParameters, null, block.statements(), result);
 			}
 		} finally {
 			this.lambdaOuterVars.remove(this.lambdaOuterVars.size() - 1);
@@ -1049,6 +1093,10 @@ public class ExpressionCreator {
 					compoundable.add(var);
 				}
 			}
+			if (var.canInitialize(entry.getValue()) && this.typeCreator.isCreatable(var.type())) {
+				modifiable.add(var);
+				continue;
+			}
 			if (!this.canModify(var) || !this.typeCreator.isCreatable(var.type())) {
 				continue;
 			}
@@ -1071,7 +1119,7 @@ public class ExpressionCreator {
 			options.add(Feature.ASSIGN, () -> {
 				Var target = this.pick(modifiable);
 				// modify first, so a lambda in the value can't capture the target
-				Expression targetExpression = this.modify(target);
+				Expression targetExpression = target.finalType().isFinal() ? new VariableExpression(target) : this.modify(target);
 				Expression value = this.createAssigned(target.type(), vars);
 				vars.assign(target);
 				return new AssignExpression(targetExpression, null, value);
@@ -1177,13 +1225,18 @@ public class ExpressionCreator {
 				value = new TernaryExpression(new InstanceofExpression(value, BasicType.NUMBER, null), value, new LiteralExpression(BasicType.OBJECT, null), BasicType.OBJECT);
 			}
 		} else {
-			Type type = this.randomPrintablePrimitiveOrString();
-			value = this.createExpression(type, vars);
-			if (type instanceof PrimitiveTypes primitive) {
-				value = Boxing.overloadedArgument(primitive, value);
-			}
+			value = this.createPrintable(vars);
 		}
 		return createPrintExpression(value);
+	}
+
+	/**
+	 * An argument for {@code println}, or the detail of an assert: both are overloaded for primitives and Object.
+	 */
+	Expression createPrintable(VarsEntry vars) {
+		Type type = this.randomPrintablePrimitiveOrString();
+		Expression value = this.createExpression(type, vars);
+		return type instanceof PrimitiveTypes primitive ? Boxing.overloadedArgument(primitive, value) : value;
 	}
 
 	static Expression createPrintExpression(Expression expression) {

@@ -42,9 +42,10 @@ public class IfCreator {
 		VarsEntry inVars
 	) {
 		var condition = context.expressionCreator.buildCondition(inVars);
-		var ifBlock = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, inVars, Frame.IF);
+		var ifBlock = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, context.expressionCreator.withBindings(inVars, true, condition), Frame.IF);
 
 		return createIf(
+			context,
 			inVars,
 			condition,
 			ifBlock,
@@ -64,14 +65,15 @@ public class IfCreator {
 	) {
 		var condition = context.expressionCreator.buildCondition(inVars);
 
-		var ifBlock = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, inVars, ifCompletes, Frame.IF);
+		var ifBlock = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, context.expressionCreator.withBindings(inVars, true, condition), ifCompletes, Frame.IF);
 		context.applyBreakOuts(ifBlock.breakOuts());
 
-		var elseBlock = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, inVars, elseCompletes, Frame.ELSE);
+		var elseBlock = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, context.expressionCreator.withBindings(inVars, false, condition), elseCompletes, Frame.ELSE);
 
 		var breakOuts = mergeBreakOuts(ifBlock.breakOuts(), elseBlock.breakOuts());
 
 		return createIf(
+			context,
 			inVars,
 			condition,
 			ifBlock,
@@ -82,6 +84,7 @@ public class IfCreator {
 
 
 	public static IfStatement createIf(
+		Context context,
 		VarsEntry scopeVars,
 		Expression condition,
 		Statement ifTrue,
@@ -96,10 +99,12 @@ public class IfCreator {
 					ifTrue.varsEntry(),
 					ifFalse.varsEntry()
 				)) :
-				VarsEntry.merge(
-					VarsEntry.applyScopeTo(scopeVars,
-						ifTrue.varsEntry()
-					), scopeVars),
+				!ifTrue.completesNormally() ?
+					context.expressionCreator.withBindings(scopeVars, false, condition) :
+					VarsEntry.merge(
+						VarsEntry.applyScopeTo(scopeVars,
+							ifTrue.varsEntry()
+						), scopeVars),
 			applyScopesToBreakOut(scopeVars, breakOuts)
 		);
 	}

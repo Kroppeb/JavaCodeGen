@@ -39,6 +39,7 @@ public final class ForEachCreator {
 		VarsEntry vars = new VarsEntry(inVars);
 		Expression collection;
 		Type base;
+		Type elementType;
 
 		List<Var> lists = ExpressionCreator.readable(inVars, ListType.class::isInstance);
 		if (context.selector.canChoose(Feature.GENERIC) && context.selector.maybe(Feature.FOREACH_LIST)) {
@@ -52,23 +53,25 @@ public final class ForEachCreator {
 				collection = context.expressionCreator.read(var);
 			}
 			PrimitiveTypes primitive = PrimitiveTypes.unboxed(list.readType());
+			elementType = ((ListType) collection.type()).readType();
 			base = primitive != null && rng.nextBoolean() ? primitive : list.readType();
 		} else if (arrayTypes.isEmpty() || rng.nextInt(10) == 0) {
 			final ArrayType arrayType = context.typeCreator.createArrayType();
 			collection = new ArrayCreationExpression(arrayType, new LiteralExpression(PrimitiveTypes.INT, rng.nextInt(4)));
-			base = arrayType.componentType();
+			base = elementType = arrayType.componentType();
 		} else {
 			final Var var = arrayTypes.get(rng.nextInt(arrayTypes.size()));
 			collection = context.expressionCreator.read(var);
-			base = ((ArrayType) var.type()).componentType();
+			base = elementType = ((ArrayType) var.type()).componentType();
 		}
 
 		boolean unnamed = context.selector.maybe(Feature.UNNAMED);
-		final Var var = new Var(unnamed ? Var.UNNAMED : vars.nextName(), base, FinalType.NOT_FINAL);
+		final Var var = new Var(unnamed ? Var.UNNAMED : vars.nextName(), base, unnamed ? FinalType.NOT_FINAL : creator.chooseFinal());
 		if (!unnamed) {
 			vars.create(var, true);
 		}
 		vars.freeze();
+		boolean inferred = base.equals(elementType) && context.selector.maybe(Feature.VAR);
 
 		var body = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, vars, Frame.FOREACH);
 
@@ -78,7 +81,7 @@ public final class ForEachCreator {
 		return ForEachCreator.createForEach(
 			inVars,
 			collection,
-			new VarDefStatement.VarDeclaration(var, 0, null),
+			new VarDefStatement.VarDeclaration(var, 0, null, inferred),
 			body,
 			breakOuts[1],
 			breakOuts[2],

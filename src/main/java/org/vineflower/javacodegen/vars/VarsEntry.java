@@ -3,6 +3,7 @@ package org.vineflower.javacodegen.vars;
 import org.jetbrains.annotations.Contract;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -118,6 +119,40 @@ public final class VarsEntry {
 
 	public VarsEntry copy() {
 		return new VarsEntry(this);
+	}
+
+	/**
+	 * With these pattern variables, which always have a value.
+	 */
+	public VarsEntry with(List<Var> bindings) {
+		if (bindings.isEmpty()) {
+			return this;
+		}
+		VarsEntry out = this.copy();
+		bindings.forEach(binding -> out.create(binding, true));
+		return out.freeze();
+	}
+
+	/**
+	 * Before a finally block. A variable isn't definitely unassigned after it when it's assigned before it, even if
+	 * the try statement doesn't complete normally (JLS 16.2.15).
+	 */
+	public void closeAssigned() {
+		this.vars.forEach((var, state) -> {
+			if (!state.isDefiniteUnassigned()) {
+				var.markInitialized();
+			}
+		});
+	}
+
+	/**
+	 * For code that can run more than once, or be left halfway: no variable is definitely unassigned there,
+	 * so blank finals don't get their value in it.
+	 */
+	public VarsEntry withoutUnassigned() {
+		VarsEntry out = this.copy();
+		out.vars.replaceAll((var, state) -> state.isDefiniteUnassigned() ? state.mergeWith(VarState.ASSIGNED) : state);
+		return out.freeze();
 	}
 
 	public static void resetId() {

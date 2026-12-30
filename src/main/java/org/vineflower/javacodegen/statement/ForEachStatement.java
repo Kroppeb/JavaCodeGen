@@ -31,9 +31,7 @@ public record ForEachStatement(
 		this.addLabel(builder, indentation);
 
 		builder.append(indentation).append("for ( ");
-		this.varDec.var().type().javaLike(builder);
-		builder.append(" ");
-		this.varDec.javaLike(builder);
+		this.varDec.declarationJavaLike(builder);
 		builder.append(" : ");
 		this.col.javaLike(builder);
 		builder.append(" )\n");

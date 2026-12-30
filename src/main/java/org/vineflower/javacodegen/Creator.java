@@ -8,7 +8,9 @@ import org.vineflower.javacodegen.creating.*;
 import org.vineflower.javacodegen.expression.CaseLabels;
 import org.vineflower.javacodegen.expression.Expression;
 import org.vineflower.javacodegen.expression.NewExpression;
+import org.vineflower.javacodegen.expression.NewListExpression;
 import org.vineflower.javacodegen.expression.StaticMethodInvocationExpression;
+import org.vineflower.javacodegen.expression.StaticTypes;
 import org.vineflower.javacodegen.statement.*;
 import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.BasicType;
@@ -60,18 +62,36 @@ public class Creator {
 		return new ExpressionStatement(postVars, this.expressionCreator.createStandaloneExpression(postVars));
 	}
 
+	private AssertStatement createAssertStatement(VarsEntry vars) {
+		try (var ignored = this.selector.enter(Feature.ASSERT)) {
+			Expression condition = this.expressionCreator.buildCondition(vars);
+			Expression detail = this.random.nextBoolean() ? this.expressionCreator.createPrintable(vars) : null;
+			return new AssertStatement(condition, detail, vars);
+		}
+	}
+
 	VarDefStatement createVarDefStatement(VarsEntry inVars, int expectedVarCount) {
 		var outerType = this.typeCreator.createType();
 		var vars = new VarsEntry(inVars);
+		FinalType finalType = this.chooseFinal();
 		if (this.random.nextInt(5) != 0) {
 			// simple single postFinallyVars
-			Expression value = this.random.nextInt(3) == 0 ? null : this.createInitializer(outerType, inVars);
-			final Var var = new Var(vars.nextName(), outerType, FinalType.NOT_FINAL);
+			boolean initialized = this.random.nextInt(3) != 0;
+			boolean inferred = initialized && this.selector.maybe(Feature.VAR);
+			Expression value = initialized ? this.createInitializer(outerType, inVars, inferred) : null;
+			if (inferred) {
+				VarDefStatement.VarDeclaration declaration = this.inferType(vars.nextName(), value, finalType);
+				if (declaration != null) {
+					vars.create(declaration.var(), true);
+					return new VarDefStatement(declaration.var().type(), List.of(declaration), vars);
+				}
+			}
+			final Var var = new Var(vars.nextName(), outerType, withInitializer(finalType, outerType, value));
 			vars.create(var, value != null);
 			vars.freeze();
 			return new VarDefStatement(
 				outerType,
-				List.of(new VarDefStatement.VarDeclaration(var, 0, value)),
+				List.of(new VarDefStatement.VarDeclaration(var, 0, value, false)),
 				vars);
 		} else {
 			int varCount = this.poisson(expectedVarCount) + 1;
@@ -81,10 +101,10 @@ public class Creator {
 			for (int i = 0; i < varCount; i++) {
 				int depth = !Type.isParameterized(outerType) && this.random.nextInt(5) == 0 ? this.poisson(3) : 0;
 				Type innerType = ArrayType.ofDepth(outerType, depth);
-				Expression value = this.random.nextInt(3) == 0 ? null : this.createInitializer(innerType, inVars);
-				final Var var = new Var(vars.nextName(), innerType, FinalType.NOT_FINAL);
+				Expression value = this.random.nextInt(3) == 0 ? null : this.createInitializer(innerType, inVars, false);
+				final Var var = new Var(vars.nextName(), innerType, withInitializer(finalType, innerType, value));
 				vars.create(var, value != null);
-				varDeclarations.add(new VarDefStatement.VarDeclaration(var, depth, value));
+				varDeclarations.add(new VarDefStatement.VarDeclaration(var, depth, value, false));
 			}
 
 			vars.freeze();
@@ -94,20 +114,62 @@ public class Creator {
 
 	}
 
-	public Expression createInitializer(Type type, VarsEntry vars) {
+	/**
+	 * A {@code var} with the type of this value, which can be narrower than the one it was generated for.
+	 *
+	 * @return null when that type isn't known
+	 */
+	private VarDefStatement.VarDeclaration inferType(String name, Expression value, FinalType finalType) {
+		Var var;
+		if (value instanceof NewListExpression list && list.explicit()) {
+			// its type is ArrayList, so other lists can't be assigned to it
+			var = new Var(name, list.type(), FinalType.IMPLICIT_FINAL);
+		} else {
+			Type type = StaticTypes.ofInitializer(value);
+			if (type == null) {
+				return null;
+			}
+			var = new Var(name, type, withInitializer(finalType, type, value));
+		}
+		return new VarDefStatement.VarDeclaration(var, 0, value, true);
+	}
+
+	/**
+	 * A variable with an initializer, as {@code var} if that gives it the right type.
+	 */
+	public VarDefStatement.VarDeclaration declare(Var var, VarsEntry vars) {
+		boolean inferred = this.selector.maybe(Feature.VAR);
+		Expression value = this.createInitializer(var.type(), vars, inferred);
+		return new VarDefStatement.VarDeclaration(var, 0, value, inferred && var.type().equals(StaticTypes.ofInitializer(value)));
+	}
+
+	public FinalType chooseFinal() {
+		return this.expressionCreator.chooseFinal(FinalType.NOT_FINAL);
+	}
+
+	private static FinalType withInitializer(FinalType finalType, Type type, Expression value) {
+		boolean constant = value != null && value.isConstant() && (type instanceof PrimitiveTypes || type == BasicType.STRING);
+		return finalType == FinalType.FINAL && constant ? FinalType.CONSTANT : finalType;
+	}
+
+	/**
+	 * @param inferred whether it's for a {@code var}, so javac can't infer type arguments from the declaration
+	 */
+	private Expression createInitializer(Type type, VarsEntry vars, boolean inferred) {
 		try (var ignored = this.selector.enter(Frame.VAR_DEF)) {
-			return this.expressionCreator.createAssigned(type, vars);
+			return inferred ? this.expressionCreator.createExpression(type, vars) : this.expressionCreator.createAssigned(type, vars);
 		}
 	}
 
 	SimpleSingleCompletingStatement createSimpleSingleCompletingStatement(VarsEntry vars, boolean allowSingleVarDef) {
 		// Var def statements aren't statements in the spec, so they can't be the body of an if or loop.
 		Feature kind = allowSingleVarDef
-			? this.selector.choose(Feature.EMPTY, Feature.VAR_DEF, Feature.EXPRESSION_STATEMENT)
-			: this.selector.choose(Feature.EMPTY, Feature.EXPRESSION_STATEMENT);
+			? this.selector.choose(Feature.EMPTY, Feature.VAR_DEF, Feature.EXPRESSION_STATEMENT, Feature.ASSERT)
+			: this.selector.choose(Feature.EMPTY, Feature.EXPRESSION_STATEMENT, Feature.ASSERT);
 		return switch (kind) {
 			case EMPTY -> new EmptyStatement(vars);
 			case VAR_DEF -> this.createVarDefStatement(vars, 3);
+			case ASSERT -> this.createAssertStatement(vars);
 			default -> this.createExpressionStatement(vars);
 		};
 	}
@@ -433,7 +495,7 @@ public class Creator {
 			if (catchCount == 1) {
 				types = List.of(this.selector.maybe(Feature.CATCH_THROWABLE) ? BasicType.THROWABLE
 					: this.random.nextInt(3) == 0 ? BasicType.RUNTIME_EXCEPTION : BasicType.EXCEPTION);
-				var = new Var(name, types.get(0), FinalType.NOT_FINAL);
+				var = new Var(name, types.get(0), unnamed ? FinalType.NOT_FINAL : this.chooseFinal());
 			} else if (multi) {
 				int alternatives = Math.min(unrelated.size(), 2 + this.random.nextInt(2));
 				types = new ArrayList<>(unrelated.subList(0, alternatives));
@@ -442,7 +504,7 @@ public class Creator {
 				var = new Var(name, BasicType.RUNTIME_EXCEPTION, FinalType.IMPLICIT_FINAL);
 			} else {
 				types = List.of(unrelated.remove(0));
-				var = new Var(name, types.get(0), FinalType.NOT_FINAL);
+				var = new Var(name, types.get(0), unnamed ? FinalType.NOT_FINAL : this.chooseFinal());
 			}
 			if (!unnamed) {
 				entry.create(var, true);
@@ -526,7 +588,7 @@ public class Creator {
 			vars.freeze();
 
 			resource = new VarDefStatement.VarDeclaration(var, 0,
-				new NewExpression(BasicType.SCANNER, List.of(this.expressionCreator.createRandomString(3))));
+				new NewExpression(BasicType.SCANNER, List.of(this.expressionCreator.createRandomString(3))), this.selector.maybe(Feature.VAR));
 		}
 
 		Params sub = params.div(paramDiv);
@@ -534,7 +596,7 @@ public class Creator {
 
 		Scope tryStat;
 		try (var ignored = this.selector.enter(Frame.TRY_BLOCK)) {
-			tryStat = this.createScope(tryComplete, false, context, sub, vars);
+			tryStat = this.createScope(tryComplete, false, context, sub, vars.withoutUnassigned());
 		}
 
 		context.restore(preTryCache);
@@ -594,7 +656,9 @@ public class Creator {
 				.map(Statement::varsEntry)
 				.filter(Objects::nonNull)
 				.reduce(VarsEntry::merge).orElse(VarsEntry.never());
-			VarsEntry preFinally = VarsEntry.merge(postTryVars, mergedCatchBreakOutVars, mergedTryBreakOutsVars, postCatchVars).freeze();
+			VarsEntry assigned = VarsEntry.merge(postTryVars, mergedCatchBreakOutVars, mergedTryBreakOutsVars, postCatchVars);
+			assigned.closeAssigned();
+			VarsEntry preFinally = assigned.withoutUnassigned();
 			// catch vars are already gone cause of the merge with try
 
 			if (!finallyComplete) {
@@ -776,7 +840,7 @@ public class Creator {
 	public Scope createBody(boolean completesNormally, boolean returnAllowed, Type returnType, double size, VarsEntry vars) {
 		Params params = this.params(size);
 		Context context = new Context(this.typeCreator, this.expressionCreator, this.selector, params, returnAllowed, returnType);
-		Scope scope = this.createScope(completesNormally, false, context, params, vars.isFrozen() ? vars : vars.copy().freeze());
+		Scope scope = this.createScope(completesNormally, false, context, params, vars.withoutUnassigned());
 		assert !context.needsBreakOuts();
 		assert context.continueTargets == 0;
 		assert context.breakTargets == 0;
@@ -919,7 +983,7 @@ public class Creator {
 			VarsEntry names = new VarsEntry();
 			List<Var> parameters = types.stream().map(type -> type == BasicType.RANDOM
 				? new Var(RANDOM_PARAMETER, type, FinalType.IMPLICIT_FINAL)
-				: new Var(names.nextName(), type, FinalType.NOT_FINAL)).toList();
+				: new Var(names.nextName(), type, this.chooseFinal())).toList();
 			String name = overloaded == null ? "method" + (this.members.methodCount() + 1) : overloaded.name();
 			return new Members.Method(name, isStatic, typeParameters, parameters, varargs, returnType);
 		} finally {

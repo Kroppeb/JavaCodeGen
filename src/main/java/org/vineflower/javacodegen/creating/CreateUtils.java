@@ -31,7 +31,11 @@ public class CreateUtils {
 		// doesn't matter if the body completes or not
 		Statement body;
 		try (var ignored = context.selector.enter(frame)) {
-			body = creator.createMaybeScope(completes, false, context, params, inVars);
+			boolean loop = switch (frame) {
+				case WHILE, DO_WHILE, FOR, FOREACH -> true;
+				default -> false;
+			};
+			body = creator.createMaybeScope(completes, false, context, params, loop ? inVars.withoutUnassigned() : inVars);
 		}
 		context.restore(cache); // needed for split breakouts
 		return body;

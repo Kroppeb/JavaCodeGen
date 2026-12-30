@@ -28,6 +28,8 @@
 # "empty" = 0.05
 # "varDef" = 0.33
 # "expressionStatement" = 0.62
+# The classes run with assertions enabled.
+# "assert" = 0.01
 # -- statements that don't complete normally
 # "return" = 1
 # "throw" = 1
@@ -102,6 +104,10 @@
 # A pattern switch with only default.
 # "switch.defaultOnly" = 1
 # "instanceof.pattern" = 1  # Java 16+
+# Use the bindings of an instanceof pattern wherever they're in scope: in the body of an if, or after
+# `if (!(o instanceof Integer i)) return;`. Not a choice of its own: 0 only uses them in the rest of the
+# condition, `o instanceof Integer i && i > 3`.
+# "instanceof.scope" = 1  # Java 16+
 # A numeric cast to a wider type, e.g. (float) of a byte, rather than to a narrower or unrelated one.
 # "cast.widening" = 1
 # A cast of a primitive or String to Object as an Object value, `Object v = (Object) 0`. Not a choice of
@@ -121,6 +127,10 @@
 # "switch.multiPattern" = 0.5  # Java 22+
 # A guard on a pattern switch case, `case Integer x when x > 3`.
 # "switch.guard" = 0.5  # Java 21+
+# `var` instead of the type of a local variable, and from Java 11 of lambda parameters.
+# "var" = 0.3  # Java 10+
+# `final` for a local variable, parameter or pattern binding. A local without an initializer can get its value later.
+# "final" = 0.25
 # A variable or array of a boxed type, `Integer` instead of `int`, with values that are boxed and unboxed
 # implicitly, and sometimes null. 0 also stops pattern bindings like `case Integer x` from being unboxed.
 # "boxed" = 0.2

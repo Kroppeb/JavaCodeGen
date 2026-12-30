@@ -10,11 +10,13 @@ import java.util.List;
  * Either an expression body, or a block body that is followed by {@code return result;} when it
  * completes normally and the type returns a value.
  *
+ * @param varParameters whether to write the parameters as {@code (var x)} instead of {@code (x)}
  * @param result the returned value of a block body, null when the block doesn't complete normally or for void
  */
 public record LambdaExpression(
 	FunctionalType type,
 	List<Var> parameters,
+	boolean varParameters,
 	Expression expressionBody,
 	List<? extends Statement> blockBody,
 	Expression result
@@ -30,7 +32,7 @@ public record LambdaExpression(
 			if (i > 0) {
 				builder.append(", ");
 			}
-			builder.append(this.parameters.get(i).name());
+			builder.append(this.varParameters ? "var " : "").append(this.parameters.get(i).name());
 		}
 		builder.append(") -> ");
 		if (this.expressionBody != null) {

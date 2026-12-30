@@ -52,6 +52,9 @@ public final class Members {
 				if (i > 0) {
 					builder.append(", ");
 				}
+				if (parameter.finalType().isDeclared()) {
+					builder.append("final ");
+				}
 				if (this.varargs && i == this.parameters.size() - 1) {
 					((ArrayType) parameter.type()).componentType().javaLike(builder);
 					builder.append("...");

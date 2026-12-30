@@ -16,6 +16,7 @@ public final class Var {
 	private final Kind kind;
 	private boolean modified;
 	private boolean captured;
+	private boolean initialized;
 
 	/**
 	 * The name of an unnamed variable, which isn't added to the scope as it can't be read.
@@ -61,6 +62,20 @@ public final class Var {
 
 	public boolean canModify() {
 		return !this.finalType.isFinal() && !this.captured;
+	}
+
+	/**
+	 * Whether a statement can give this blank final its only value, after which it can still be captured.
+	 */
+	public boolean canInitialize(VarState state) {
+		return this.finalType == FinalType.FINAL && !this.initialized && state.isDefiniteUnassigned();
+	}
+
+	/**
+	 * For a blank final that no later code can assign, whatever its state there.
+	 */
+	void markInitialized() {
+		this.initialized = true;
 	}
 
 	public void markModified() {

@@ -29,5 +29,12 @@ public record BooleanBinaryOperatorExpression(Expression left, Expression right,
 		Operator(String symbol) {
 			this.symbol = symbol;
 		}
+
+		/**
+		 * The operator whose left operand decides the result, without the right one, when it has this value.
+		 */
+		public static Operator deciding(boolean left) {
+			return left ? OROR : ANDAND;
+		}
 	}
 }

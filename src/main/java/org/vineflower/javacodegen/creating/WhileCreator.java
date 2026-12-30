@@ -49,6 +49,8 @@ public class WhileCreator {
 			rng, body.breakOuts(), true, true, true);
 
 		return createWhile(
+			context,
+			context.expressionCreator.assignedLocals(),
 			doWhile,
 			inVars,
 			null,
@@ -68,16 +70,19 @@ public class WhileCreator {
 		VarsEntry inVars) {
 		// normal for
 		context.catchesUnlabeledBreaks().canBreak().canContinue();
+		int assignedBefore = context.expressionCreator.assignedLocals();
 
 
 		final Expression condition = context.expressionCreator.buildLoopCondition(inVars);
 
-		var body = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, inVars, Frame.WHILE);
+		var body = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, context.expressionCreator.withBindings(inVars, true, condition), Frame.WHILE);
 
 		List<? extends SimpleSingleNoFallThroughStatement>[] breakOuts = context.splitBreakOuts(
 			rng, body.breakOuts(), false, true, true);
 
 		return createWhile(
+			context,
+			assignedBefore,
 			false,
 			inVars,
 			condition,
@@ -109,6 +114,8 @@ public class WhileCreator {
 		context.restoreBreakGeneration(breakCache);
 
 		return createWhile(
+			context,
+			context.expressionCreator.assignedLocals(),
 			doWhile,
 			inVars,
 			null,
@@ -126,6 +133,7 @@ public class WhileCreator {
 		Creator.Params params,
 		VarsEntry inVars) {
 		context.catchesUnlabeledBreaks().canBreak().canContinue();
+		int assignedBefore = context.expressionCreator.assignedLocals();
 
 		// the body has to complete normally, or without a continue the condition is never reached
 		var body = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, inVars, true, Frame.DO_WHILE);
@@ -134,18 +142,34 @@ public class WhileCreator {
 			rng, body.breakOuts(), false, true, true);
 
 		VarsEntry atCondition = VarsEntry.applyScopeTo(inVars, VarsEntry.merge(body.varsEntry(), mergeBreakOutVars(breakOuts[2]))).freeze();
+		Expression condition = context.expressionCreator.buildLoopCondition(atCondition);
+		VarsEntry outVars = VarsEntry.applyScopeTo(inVars, VarsEntry.merge(mergeBreakOutVars(breakOuts[1]), atCondition)).freeze();
 		return new WhileStatement(
 			true,
-			context.expressionCreator.buildLoopCondition(atCondition),
+			condition,
 			body,
 			breakOuts[1],
 			breakOuts[2],
-			VarsEntry.applyScopeTo(inVars, VarsEntry.merge(mergeBreakOutVars(breakOuts[1]), atCondition)),
+			withBindingsAfter(context, outVars, condition, breakOuts[1], assignedBefore),
 			applyScopesToBreakOut(inVars, breakOuts[0])
 		);
 	}
 
+	/**
+	 * Pattern variables are in scope after a loop that only ends when its condition is false.
+	 *
+	 * @param assignedBefore how many locals were assigned before the loop: when it assigns one that had no value,
+	 *                       javac wrongly says that the pattern variables might not have been initialized
+	 */
+	private static VarsEntry withBindingsAfter(Context context, VarsEntry outVars, Expression condition,
+		List<? extends SimpleSingleNoFallThroughStatement> breaks, int assignedBefore) {
+		boolean inScope = breaks.isEmpty() && context.expressionCreator.assignedLocals() == assignedBefore;
+		return inScope ? context.expressionCreator.withBindings(outVars, false, condition) : outVars;
+	}
+
 	private static WhileStatement createWhile(
+		Context context,
+		int assignedBefore,
 		boolean doWhile,
 		VarsEntry scopeVars,
 		Expression condition,
@@ -161,7 +185,8 @@ public class WhileCreator {
 			outVars = VarsEntry.merge(
 				scopeVars,
 				VarsEntry.applyScopeTo(scopeVars, VarsEntry.merge(mergeBreakOutVars(breaks), body.varsEntry()))
-			);
+			).freeze();
+			outVars = withBindingsAfter(context, outVars, condition, breaks, assignedBefore);
 		}
 
 

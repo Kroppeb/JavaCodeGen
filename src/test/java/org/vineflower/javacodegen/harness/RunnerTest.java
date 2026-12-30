@@ -57,6 +57,7 @@ class RunnerTest {
 		pair("SlowAfterRecompiling", counting, slow + counting);
 		pair("Nondeterministic", "System.out.println(System.nanoTime());", "System.out.println(System.nanoTime());");
 		// javac compiles an enum switch to a synthetic switch map class; recompiled code may not have one
+		pair("OtherAssertDetail", "assert rnd == null : 1;", "assert rnd == null : 2;");
 		pair("SwitchMap", "switch (java.lang.annotation.ElementType.TYPE) { case FIELD: System.out.println(1); }",
 			"if (java.lang.annotation.ElementType.TYPE == java.lang.annotation.ElementType.FIELD) { System.out.println(1); }");
 	}
@@ -127,6 +128,13 @@ class RunnerTest {
 		Runner.Result result = result("OtherException");
 		assertEquals(Runner.Verdict.MISMATCH, result.verdict());
 		assertTrue(result.detail().contains("java.lang.ArithmeticException -> return"), result.detail());
+	}
+
+	@Test
+	void differentAssertDetailIsAMismatch() {
+		Runner.Result result = result("OtherAssertDetail");
+		assertEquals(Runner.Verdict.MISMATCH, result.verdict());
+		assertTrue(result.detail().contains("java.lang.AssertionError: 1 -> java.lang.AssertionError: 2"), result.detail());
 	}
 
 	@Test

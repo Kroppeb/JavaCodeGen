@@ -1,5 +1,7 @@
 package org.vineflower.javacodegen;
 
+import com.sun.source.tree.AssignmentTree;
+import com.sun.source.tree.BindingPatternTree;
 import com.sun.source.tree.CatchTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
@@ -22,6 +24,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.vineflower.javacodegen.config.Feature;
 import org.vineflower.javacodegen.config.GeneratorConfig;
 
+import javax.lang.model.element.Modifier;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
@@ -44,6 +47,11 @@ class FeaturePresenceTest {
 	static Stream<Arguments> features() {
 		return Stream.of(
 			Arguments.of(Feature.DO_WHILE, has(Tree.Kind.DO_WHILE_LOOP)),
+			Arguments.of(Feature.ASSERT, has(Tree.Kind.ASSERT)),
+			Arguments.of(Feature.VAR, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.VARIABLE).stream()
+				.anyMatch(p -> p.getParentPath().getLeaf().getKind() == Tree.Kind.BLOCK && ((VariableTree) p.getLeaf()).getType() == null)),
+			Arguments.of(Feature.FINAL, (Predicate<CompilationUnitTree>) FeaturePresenceTest::initializesFinalLater),
+			Arguments.of(Feature.INSTANCEOF_SCOPE, (Predicate<CompilationUnitTree>) FeaturePresenceTest::usesBindingInStatement),
 			Arguments.of(Feature.ARRAY_INITIALIZER, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.NEW_ARRAY).stream()
 				.anyMatch(p -> ((NewArrayTree) p.getLeaf()).getInitializers() != null)),
 			// used by the code, rather than only declared
@@ -59,7 +67,7 @@ class FeaturePresenceTest {
 			Arguments.of(Feature.RECORD_PATTERN, has(Tree.Kind.DECONSTRUCTION_PATTERN)),
 			Arguments.of(Feature.NUMBER, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.VARIABLE).stream()
 				.map(p -> (VariableTree) p.getLeaf())
-				.anyMatch(v -> v.getInitializer() != null && v.getType().toString().equals("Number"))),
+				.anyMatch(v -> v.getInitializer() != null && "Number".equals(String.valueOf(v.getType())))),
 			Arguments.of(Feature.TERNARY, has(Tree.Kind.CONDITIONAL_EXPRESSION)),
 			Arguments.of(Feature.CAST, has(Tree.Kind.TYPE_CAST)),
 			Arguments.of(Feature.INSTANCEOF, has(Tree.Kind.INSTANCE_OF)),
@@ -101,7 +109,7 @@ class FeaturePresenceTest {
 				.anyMatch(p -> ((CatchTree) p.getLeaf()).getParameter().getType().toString().equals("Throwable"))),
 			Arguments.of(Feature.BOXED, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.VARIABLE).stream()
 				.anyMatch(p -> p.getParentPath().getLeaf().getKind() == Tree.Kind.BLOCK
-					&& ((VariableTree) p.getLeaf()).getType().toString().equals("Integer")))
+					&& "Integer".equals(String.valueOf(((VariableTree) p.getLeaf()).getType()))))
 		);
 	}
 
@@ -112,6 +120,8 @@ class FeaturePresenceTest {
 		// features that depend on a parent feature need the parent too
 		if (feature == Feature.INSTANCEOF_PATTERN) {
 			config = config.withWeight(Feature.INSTANCEOF, 3);
+		} else if (feature == Feature.INSTANCEOF_SCOPE) {
+			config = config.withWeight(Feature.INSTANCEOF, 5).withWeight(Feature.INSTANCEOF_PATTERN, 20);
 		} else if (feature == Feature.SWITCH_EXPRESSION_BLOCK) {
 			config = config.withWeight(Feature.SWITCH_EXPRESSION, 2);
 		} else if (feature == Feature.RECORD_PATTERN) {
@@ -185,6 +195,29 @@ class FeaturePresenceTest {
 		return SourceTrees.find(unit, Tree.Kind.METHOD_INVOCATION).stream()
 			.map(p -> (MethodInvocationTree) p.getLeaf())
 			.anyMatch(call -> call.getTypeArguments().isEmpty() && generic.contains(call.getMethodSelect().toString()));
+	}
+
+	private static boolean initializesFinalLater(CompilationUnitTree unit) {
+		Set<String> blank = SourceTrees.find(unit, Tree.Kind.VARIABLE).stream()
+			.map(p -> (VariableTree) p.getLeaf())
+			.filter(v -> v.getInitializer() == null && v.getModifiers().getFlags().contains(Modifier.FINAL))
+			.map(v -> v.getName().toString())
+			.collect(Collectors.toSet());
+		return SourceTrees.find(unit, Tree.Kind.ASSIGNMENT).stream()
+			.anyMatch(p -> blank.contains(((AssignmentTree) p.getLeaf()).getVariable().toString()));
+	}
+
+	/**
+	 * A pattern variable that is used in another statement than the one that has the pattern in its condition.
+	 */
+	private static boolean usesBindingInStatement(CompilationUnitTree unit) {
+		Set<String> bindings = SourceTrees.find(unit, Tree.Kind.BINDING_PATTERN).stream()
+			.map(p -> ((BindingPatternTree) p.getLeaf()).getVariable().getName().toString())
+			.collect(Collectors.toSet());
+		return SourceTrees.find(unit, Tree.Kind.EXPRESSION_STATEMENT).stream()
+			.filter(p -> SourceTrees.findInside(unit, p.getLeaf(), Tree.Kind.BINDING_PATTERN).isEmpty())
+			.flatMap(p -> SourceTrees.findInside(unit, p.getLeaf(), Tree.Kind.IDENTIFIER).stream())
+			.anyMatch(identifier -> bindings.contains(identifier.toString()));
 	}
 
 	/**

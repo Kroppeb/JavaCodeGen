@@ -41,9 +41,7 @@ public record TryCatchStatement(
 
 		if (resource != null) {
 			builder.append(" (");
-			this.resource.var().type().javaLike(builder);
-			builder.append(" ");
-			this.resource.javaLike(builder);
+			this.resource.declarationJavaLike(builder);
 			builder.append(")");
 		} else {
 			builder.append(" ");
@@ -68,7 +66,8 @@ public record TryCatchStatement(
 		public void javaLike(StringBuilder builder, String indentation) {
 			builder
 				.append(indentation)
-				.append("catch (");
+				.append("catch (")
+				.append(this.catchVar.finalType().isDeclared() ? "final " : "");
 			for (int i = 0; i < this.types.size(); i++) {
 				if (i > 0) {
 					builder.append(" | ");

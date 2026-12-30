@@ -37,6 +37,9 @@ class GeneratedCodeCompilesTest {
 			Arguments.of("overloads", defaults.withWeight(Feature.METHOD_OVERLOAD, 4).withWeight(Feature.METHOD, 6).withWeight(Feature.CALL, 4)
 				.withWeight(Feature.GENERIC, 1).withWeight(Feature.METHOD_GENERIC, 1).withWeight(Feature.BOXED, 1)),
 			Arguments.of("generic-java8", defaults.withWeight(Feature.GENERIC, 2).withJavaVersion(8)),
+			Arguments.of("declarations-and-bindings", defaults.withWeight(Feature.VAR, 3).withWeight(Feature.FINAL, 1).withWeight(Feature.VAR_DEF, 0.6)
+				.withWeight(Feature.ASSERT, 0.3).withWeight(Feature.INSTANCEOF, 2).withWeight(Feature.INSTANCEOF_PATTERN, 4)
+				.withWeight(Feature.GENERIC, 1).withWeight(Feature.FUNCTIONAL, 0.5)),
 			Arguments.of("labels", defaults.withLabels(true)),
 			Arguments.of("swarm", defaults.withSwarm(SwarmConfig.enabledWithDefaults())),
 			Arguments.of("swarm-labels-java11", defaults.withJavaVersion(11).withLabels(true).withSwarm(SwarmConfig.enabledWithDefaults()))
