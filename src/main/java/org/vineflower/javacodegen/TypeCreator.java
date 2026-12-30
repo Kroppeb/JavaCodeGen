@@ -8,6 +8,7 @@ import org.vineflower.javacodegen.types.FunctionalType;
 import org.vineflower.javacodegen.types.ListType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
+import org.vineflower.javacodegen.types.SealedType;
 import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.types.TypeVariable;
 import org.vineflower.javacodegen.types.WildcardType;
@@ -149,6 +150,9 @@ public final class TypeCreator {
 		if (!this.typeVariables.isEmpty() && this.random.nextInt(3) == 0) {
 			return this.pick(this.typeVariables);
 		}
+		if (this.members.sealed() != null && this.random.nextInt(8) == 0) {
+			return this.members.sealed();
+		}
 		int kind = this.random.nextInt(11);
 		if (kind < 6 && this.selector.canChoose(Feature.BOXED)) {
 			return this.createPrimitiveType().box();
@@ -215,7 +219,24 @@ public final class TypeCreator {
 	 * The types of the class that an Object can be tested for.
 	 */
 	List<Type> testableTypes() {
-		return Stream.<Type>concat(this.plainRecords().stream(), this.members.enums().stream()).toList();
+		List<Type> out = new ArrayList<>(this.plainRecords());
+		out.addAll(this.members.enums());
+		if (this.members.sealed() != null) {
+			out.add(this.members.sealed());
+		}
+		return out;
+	}
+
+	/**
+	 * Some of the {@link #testableTypes}, none of them a subtype of another.
+	 */
+	List<Type> disjointTypes() {
+		List<Type> out = this.testableTypes();
+		SealedType sealed = this.members.sealed();
+		if (sealed != null) {
+			out.removeAll(this.random.nextBoolean() ? sealed.permitted() : List.of(sealed));
+		}
+		return out;
 	}
 
 	/**
@@ -280,6 +301,9 @@ public final class TypeCreator {
 	}
 
 	private Type createType(Supplier<Type> element) {
+		if (this.members.sealed() != null && this.random.nextInt(6) == 0) {
+			return this.members.sealed();
+		}
 		List<RecordType> plainRecords = this.plainRecords();
 		if (!plainRecords.isEmpty() && this.random.nextInt(6) == 0) {
 			return this.pick(plainRecords);
@@ -311,6 +335,7 @@ public final class TypeCreator {
 			|| type == BasicType.OBJECT
 			|| type == BasicType.NUMBER
 			|| EnumType.isEnum(type)
+			|| type instanceof SealedType
 			|| type instanceof BasicType basic && basic.isException();
 	}
 

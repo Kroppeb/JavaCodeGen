@@ -1,5 +1,7 @@
 package org.vineflower.javacodegen.types;
 
+import org.jetbrains.annotations.Nullable;
+
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -9,8 +11,9 @@ import java.util.stream.Collectors;
  * A record declared in the generated class.
  *
  * @param typeArguments the type parameters themselves for the declaration, empty for a record that isn't generic
+ * @param parent        the interface it implements, or null
  */
-public record RecordType(String name, List<Type> typeArguments, List<Component> components) implements Type {
+public record RecordType(String name, List<Type> typeArguments, List<Component> components, @Nullable SealedType parent) implements Type {
 	public record Component(String name, Type type) {
 	}
 
@@ -37,7 +40,10 @@ public record RecordType(String name, List<Type> typeArguments, List<Component> 
 		}
 	}
 
-	public void declarationJavaLike(StringBuilder builder, String indentation) {
+	/**
+	 * @param result what the method of its interface returns, null without one
+	 */
+	public void declarationJavaLike(@Nullable String result, StringBuilder builder, String indentation) {
 		builder.append(indentation).append("record ").append(this.name);
 		if (this.isGeneric()) {
 			builder.append(TypeVariable.declaration(this.typeArguments.stream().map(TypeVariable.class::cast).toList()));
@@ -51,6 +57,10 @@ public record RecordType(String name, List<Type> typeArguments, List<Component> 
 			component.type().javaLike(builder);
 			builder.append(' ').append(component.name());
 		}
-		builder.append(") {\n").append(indentation).append("}\n\n");
+		builder.append(')').append(SealedType.implementsClause(this.parent)).append(" {\n");
+		if (result != null) {
+			SealedType.implementationJavaLike(this.parent, result, builder, indentation + "\t");
+		}
+		builder.append(indentation).append("}\n\n");
 	}
 }

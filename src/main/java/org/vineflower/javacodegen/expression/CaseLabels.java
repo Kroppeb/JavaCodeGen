@@ -41,9 +41,9 @@ public final class CaseLabels {
 	}
 
 	/**
-	 * Several patterns in one case label, which can't have named bindings.
+	 * Several labels for one case. When those are patterns, they can't have named bindings.
 	 */
-	public record Patterns(List<Pattern> patterns) implements Expression {
+	public record Several(List<? extends Expression> labels) implements Expression {
 		@Override
 		public Type type() {
 			return null;
@@ -51,11 +51,31 @@ public final class CaseLabels {
 
 		@Override
 		public void javaLike(StringBuilder builder) {
-			for (int i = 0; i < this.patterns.size(); i++) {
+			for (int i = 0; i < this.labels.size(); i++) {
 				if (i > 0) {
 					builder.append(", ");
 				}
-				this.patterns.get(i).javaLike(builder);
+				this.labels.get(i).javaLike(builder);
+			}
+		}
+	}
+
+	/**
+	 * A condition as it is written after {@code when}.
+	 */
+	public record Guard(Expression condition) implements Expression {
+		@Override
+		public Type type() {
+			return this.condition.type();
+		}
+
+		@Override
+		public void javaLike(StringBuilder builder) {
+			// in `when a ? b : c -> {` and `when (Boolean) c -> {` c would be the parameter of a lambda
+			if (this.condition instanceof TernaryExpression || this.condition instanceof CastExpression) {
+				Expression.nested(this.condition, builder);
+			} else {
+				this.condition.javaLike(builder);
 			}
 		}
 	}
@@ -74,7 +94,7 @@ public final class CaseLabels {
 			this.pattern.javaLike(builder);
 			if (this.guard != null) {
 				builder.append(" when ");
-				this.guard.javaLike(builder);
+				new Guard(this.guard).javaLike(builder);
 			}
 		}
 	}

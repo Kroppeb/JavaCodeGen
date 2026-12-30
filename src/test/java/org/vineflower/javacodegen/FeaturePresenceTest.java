@@ -13,6 +13,7 @@ import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewArrayTree;
 import com.sun.source.tree.SwitchExpressionTree;
+import com.sun.source.tree.SwitchTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.TryTree;
 import com.sun.source.tree.TypeParameterTree;
@@ -72,6 +73,11 @@ class FeaturePresenceTest {
 			Arguments.of(Feature.SWITCH_EXPRESSION_EXHAUSTIVE, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.SWITCH_EXPRESSION).stream()
 				.anyMatch(p -> ((SwitchExpressionTree) p.getLeaf()).getCases().stream().noneMatch(c -> c.toString().startsWith("default")))),
 			Arguments.of(Feature.RECORD, has(Tree.Kind.RECORD)),
+			Arguments.of(Feature.SEALED, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.SWITCH).stream()
+				.anyMatch(p -> SourceTrees.find(unit, Tree.Kind.VARIABLE).stream().map(v -> (VariableTree) v.getLeaf())
+					.anyMatch(v -> "Sealed1".equals(String.valueOf(v.getType())) && ((SwitchTree) p.getLeaf()).getExpression().toString().equals("(" + v.getName() + ")")))),
+			Arguments.of(Feature.SEALED_METHOD, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.METHOD_INVOCATION).stream()
+				.anyMatch(p -> ((MethodInvocationTree) p.getLeaf()).getMethodSelect().toString().endsWith(".value"))),
 			Arguments.of(Feature.RECORD_PATTERN, has(Tree.Kind.DECONSTRUCTION_PATTERN)),
 			Arguments.of(Feature.NUMBER, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.VARIABLE).stream()
 				.map(p -> (VariableTree) p.getLeaf())
@@ -132,6 +138,10 @@ class FeaturePresenceTest {
 			config = config.withWeight(Feature.INSTANCEOF, 5).withWeight(Feature.INSTANCEOF_PATTERN, 20);
 		} else if (feature == Feature.SWITCH_EXPRESSION_BLOCK) {
 			config = config.withWeight(Feature.SWITCH_EXPRESSION, 2);
+		} else if (feature == Feature.SEALED) {
+			config = config.withWeight(Feature.SWITCH, 5).withWeight(Feature.SWITCH_PATTERN, 5);
+		} else if (feature == Feature.SEALED_METHOD) {
+			config = config.withWeight(Feature.SEALED, 5);
 		} else if (feature == Feature.ENUM_FIELD) {
 			config = config.withWeight(Feature.ENUM, 5);
 		} else if (feature == Feature.SWITCH_EXPRESSION_EXHAUSTIVE) {

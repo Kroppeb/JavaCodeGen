@@ -7,6 +7,7 @@ import org.vineflower.javacodegen.types.FunctionalType;
 import org.vineflower.javacodegen.types.ListType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
+import org.vineflower.javacodegen.types.SealedType;
 import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.types.TypeVariable;
 
@@ -48,7 +49,7 @@ final class MethodReferences {
 	 */
 	static List<Target> classMethods(Type owner) {
 		List<Target> out = new ArrayList<>();
-		if (owner == BasicType.STRING || owner instanceof RecordType || EnumType.isEnum(owner)) {
+		if (owner == BasicType.STRING || owner instanceof RecordType || owner instanceof SealedType || EnumType.isEnum(owner)) {
 			for (Target target : instanceMethods(owner)) {
 				List<Type> parameters = new ArrayList<>(List.of(owner));
 				parameters.addAll(target.parameters());
@@ -72,6 +73,15 @@ final class MethodReferences {
 	 * Methods to refer to on a value of this type, without an owner.
 	 */
 	static List<Target> instanceMethods(Type receiver) {
+		List<Target> out = new ArrayList<>(ownInstanceMethods(receiver));
+		SealedType sealed = receiver instanceof SealedType type ? type : SealedType.parentOf(receiver);
+		if (sealed != null && sealed.method() != null) {
+			out.add(bound(sealed.method().name(), sealed.method().returnType()));
+		}
+		return out;
+	}
+
+	private static List<Target> ownInstanceMethods(Type receiver) {
 		if (receiver == BasicType.STRING) {
 			return List.of(
 				bound("length", INT),

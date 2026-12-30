@@ -3,7 +3,6 @@ package org.vineflower.javacodegen.creating;
 import org.vineflower.javacodegen.ExpressionCreator;
 import org.vineflower.javacodegen.FeatureSelector;
 import org.vineflower.javacodegen.config.Feature;
-import org.vineflower.javacodegen.config.Frame;
 import org.vineflower.javacodegen.expression.Expression;
 import org.vineflower.javacodegen.expression.CaseLabels;
 import org.vineflower.javacodegen.expression.LiteralExpression;
@@ -35,10 +34,6 @@ public class PatternSwitchContext implements SwitchContext {
 		Type.NULL
 		// TODO: more types, array types generated on demand
 	);
-
-
-	// after a record pattern, javac 21 takes the > in `when (a > b)` for the end of type arguments; 25 doesn't
-	private static final java.util.regex.Pattern UNPARSABLE_GUARD = java.util.regex.Pattern.compile("^\\(.*>(?!=)");
 
 	private final List<Type> possible;
 	private final List<Type> usedTypes = new ArrayList<>();
@@ -109,20 +104,20 @@ public class PatternSwitchContext implements SwitchContext {
 		int spare = this.possible.size() - this.branches - this.extraPatterns;
 		List<Type> free = this.possible.stream().filter(t -> t != Type.NULL && !this.usedTypes.contains(t)).toList();
 		if (spare > 0 && !free.isEmpty() && this.selector.canChoose(Feature.UNNAMED) && this.selector.maybe(Feature.SWITCH_MULTI_PATTERN)) {
-			List<Pattern> patterns = new ArrayList<>();
-			patterns.add(unnamed(type));
+			List<Expression> patterns = new ArrayList<>();
+			patterns.add(new CaseLabels.GuardedPattern(Pattern.Binding.unnamed(type), null));
 			int extra = Math.min(1 + expressionCreator.getRandom().nextInt(2), Math.min(spare, free.size()));
 			List<Type> pool = new ArrayList<>(free);
 			for (int i = 0; i < extra; i++) {
 				Type other = pool.remove(expressionCreator.getRandom().nextInt(pool.size()));
 				this.usedTypes.add(other);
-				patterns.add(unnamed(other));
+				patterns.add(new CaseLabels.GuardedPattern(Pattern.Binding.unnamed(other), null));
 			}
 			this.extraPatterns += extra;
-			return new CaseLabels.Patterns(patterns);
+			return new CaseLabels.Several(patterns);
 		}
 
-		boolean deconstructed = type instanceof RecordType && this.selector.maybe(Feature.RECORD_PATTERN);
+		boolean deconstructed = type instanceof RecordType && expressionCreator.canSwitchOnRecordPatterns() && this.selector.maybe(Feature.RECORD_PATTERN);
 		boolean unnamed = !deconstructed && this.selector.maybe(Feature.UNNAMED);
 		boolean guarded = !unnamed && this.selector.maybe(Feature.SWITCH_GUARD);
 		// a guard can only read locals that are effectively final, its bindings too
@@ -132,7 +127,7 @@ public class PatternSwitchContext implements SwitchContext {
 		if (deconstructed) {
 			pattern = expressionCreator.createRecordPattern((RecordType) type, localInVars, bindingsFinal, bindings);
 		} else if (unnamed) {
-			pattern = unnamed(type);
+			pattern = Pattern.Binding.unnamed(type);
 		} else {
 			Var var = new Var(localInVars.nextName(), type, expressionCreator.chooseFinal(bindingsFinal));
 			bindings.add(var);
@@ -140,26 +135,8 @@ public class PatternSwitchContext implements SwitchContext {
 		}
 		bindings.forEach(var -> localInVars.create(var, true));
 
-		Expression guard = null;
-		if (guarded) {
-			// whether the other locals will stay effectively final isn't known yet, so the guard only reads its bindings and fields
-			VarsEntry guardVars = new VarsEntry();
-			localInVars.vars.keySet().stream().filter(Var::isField).forEach(field -> guardVars.create(field, true));
-			bindings.forEach(var -> guardVars.create(var, true));
-			guardVars.freeze();
-			// a guard that is the constant false doesn't compile
-			try (var ignored = this.selector.enter(Frame.GUARD)) {
-				guard = expressionCreator.buildLoopCondition(guardVars);
-			}
-			if (deconstructed && UNPARSABLE_GUARD.matcher(guard.toJava()).find()) {
-				guard = null;
-			}
-		}
+		Expression guard = guarded ? expressionCreator.createGuard(localInVars, bindings, deconstructed) : null;
 		return new CaseLabels.GuardedPattern(pattern, guard);
-	}
-
-	private static Pattern unnamed(Type type) {
-		return new Pattern.Binding(new Var(Var.UNNAMED, type, FinalType.NOT_FINAL), false);
 	}
 
 	@Override

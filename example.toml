@@ -84,6 +84,11 @@
 # "record" = 0.7  # Java 16+
 # A record pattern, `Record1(int x, var y)`, rather than `Record1 r`.
 # "record.pattern" = 1.5  # Java 21+
+# A sealed interface that some of the records and enums implement, used as a type like the others.
+# From Java 21 "switch.pattern" and "switchExpr" also switch over it, mostly without default.
+# "sealed" = 0.5  # Java 17+
+# A method in that interface, which each of them implements.
+# "sealed.method" = 1  # Java 17+
 # Another field in the class, up to 6. Statements and expressions use fields like local variables.
 # "field" = 1.5
 # Another method in the class, up to 3, with parameters and mostly a return value.
@@ -122,7 +127,7 @@
 # A primitive or String cast to Object as operand, rather than an Object variable.
 # "instanceof.cast" = 1
 # "switchExpr.block" = 0.7  # Java 14+
-# A switch expression over an enum of the class without default, but with a case for every constant.
+# A switch expression over an enum or sealed interface of the class without default, but with cases for every value.
 # "switchExpr.exhaustive" = 1.5  # Java 14+
 # A read of a block's own locals at its end, `Objects.hash(a, b)`, so javac gives each a
 # LocalVariableTable entry even when it's declared by the block's last statement.

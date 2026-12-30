@@ -4,6 +4,7 @@ import org.jetbrains.annotations.NotNull;
 import org.vineflower.javacodegen.config.Feature;
 import org.vineflower.javacodegen.config.Frame;
 import org.vineflower.javacodegen.config.GeneratorConfig;
+import org.jetbrains.annotations.Nullable;
 import org.vineflower.javacodegen.creating.*;
 import org.vineflower.javacodegen.expression.CaseLabels;
 import org.vineflower.javacodegen.expression.Expression;
@@ -18,6 +19,7 @@ import org.vineflower.javacodegen.types.EnumType;
 import org.vineflower.javacodegen.types.FunctionalType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
+import org.vineflower.javacodegen.types.SealedType;
 import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.types.TypeVariable;
 import org.vineflower.javacodegen.vars.FinalType;
@@ -39,6 +41,7 @@ public class Creator {
 	private static final int MAX_STATEMENT_DEPTH = 30;
 	private static final int MAX_ENUMS = 2;
 	private static final int MAX_ENUM_CONSTANTS = 5;
+	private static final int MIN_PERMITTED = 2;
 	private static final int MAX_RECORDS = 2;
 	private static final int MAX_FIELDS = 6;
 	private static final int MAX_METHODS = 3;
@@ -292,7 +295,9 @@ public class Creator {
 			case SWITCH_STRING -> new StringSwitchContext();
 			case SWITCH_INT -> new IntegralSwitchContext(this.selector.canChoose(Feature.BOXED));
 			case SWITCH_ENUM -> new EnumSwitchContext(this.expressionCreator, this.typeCreator.createEnumType());
-			case SWITCH_PATTERN -> new PatternSwitchContext(this.selector, this.typeCreator.testableTypes());
+			case SWITCH_PATTERN -> this.members.sealed() != null && this.random.nextBoolean()
+				? new SealedSwitchContext(this.members.sealed(), this.selector, this.expressionCreator)
+				: new PatternSwitchContext(this.selector, this.typeCreator.disjointTypes());
 			default -> throw new IllegalStateException();
 		};
 	}
@@ -881,11 +886,22 @@ public class Creator {
 		Params params = this.params(this.config.size());
 		Context context = new Context(this.typeCreator, this.expressionCreator, this.selector, params, true, null);
 
+		SealedType sealed = this.selector.maybe(Feature.SEALED) ? new SealedType("Sealed1", this.random.nextBoolean()) : null;
 		while (this.members.enums().size() < MAX_ENUMS && this.selector.maybe(Feature.ENUM)) {
-			this.members.add(this.createEnum());
+			this.members.add(this.createEnum(sealed));
 		}
+		// the arguments of an enum's constants can't use the interface: that has the constants themselves as its values
+		this.members.setSealed(sealed);
 		while (this.members.records().size() < MAX_RECORDS && this.selector.maybe(Feature.RECORD)) {
-			this.members.add(this.createRecord());
+			this.members.add(this.createRecord(false));
+		}
+		if (sealed != null) {
+			while (sealed.permitted().size() < MIN_PERMITTED) {
+				this.members.add(this.createRecord(true));
+			}
+			if (this.selector.maybe(Feature.SEALED_METHOD)) {
+				this.createSealedMethod(sealed);
+			}
 		}
 		while (this.members.fieldCount() < MAX_FIELDS && this.selector.maybe(Feature.FIELD)) {
 			this.members.add(this.createField());
@@ -914,7 +930,7 @@ public class Creator {
 		return new GeneratedMethod(this.members, scope, this.selector.swarmDescription());
 	}
 
-	private Members.Enum createEnum() {
+	private Members.Enum createEnum(@Nullable SealedType sealed) {
 		this.inStatic = true;
 		List<String> constants = List.of("A", "B", "C", "D", "E").subList(0, 1 + this.random.nextInt(MAX_ENUM_CONSTANTS));
 		List<RecordType.Component> fields = new ArrayList<>();
@@ -924,19 +940,56 @@ public class Creator {
 				fields.add(new RecordType.Component("value" + (fields.size() + 1), type));
 			}
 		}
-		EnumType type = new EnumType("Enum" + (this.members.enums().size() + 1), constants, fields, this.random.nextBoolean());
+		EnumType type = new EnumType("Enum" + (this.members.enums().size() + 1), constants, fields, this.random.nextBoolean(), this.isPermitted() ? sealed : null);
+		this.permit(type);
 		VarsEntry vars = new VarsEntry().freeze();
 		return new Members.Enum(type, constants.stream()
 			.map(constant -> fields.stream().map(field -> this.expressionCreator.createFieldInitializer(field.type(), vars)).toList())
 			.toList());
 	}
 
+	/**
+	 * Whether a type implements the sealed interface, if there is one.
+	 */
+	private boolean isPermitted() {
+		return this.random.nextInt(4) != 0;
+	}
+
+	private void permit(Type type) {
+		SealedType parent = SealedType.parentOf(type);
+		if (parent != null) {
+			parent.permit(type);
+		}
+	}
+
+	/**
+	 * Implements it everywhere before anything can call it, so it can't end up calling itself.
+	 */
+	private void createSealedMethod(SealedType sealed) {
+		this.inStatic = true;
+		Type returnType = this.random.nextInt(4) == 0 ? BasicType.STRING : this.typeCreator.createPrimitiveType();
+		for (Type type : sealed.permitted()) {
+			List<RecordType.Component> fields = type instanceof RecordType record ? record.components() : ((EnumType) type).fields();
+			VarsEntry vars = new VarsEntry();
+			fields.forEach(field -> vars.create(new Var(field.name(), field.type(), FinalType.IMPLICIT_FINAL), true));
+			this.members.implement(type, this.expressionCreator.createExpression(returnType, vars.freeze()));
+		}
+		sealed.setMethod(new SealedType.Method("value", returnType));
+	}
+
+	@Nullable SealedType sealed() {
+		return this.members.sealed();
+	}
+
 	List<EnumType> enums() {
 		return this.members.enums();
 	}
 
-	private RecordType createRecord() {
-		List<TypeVariable> typeParameters = this.createTypeParameters(Feature.RECORD_GENERIC);
+	/**
+	 * @param permitted whether it has to implement the sealed interface
+	 */
+	private RecordType createRecord(boolean permitted) {
+		List<TypeVariable> typeParameters = permitted ? List.of() : this.createTypeParameters(Feature.RECORD_GENERIC);
 		int count = 1 + this.random.nextInt(3);
 		List<Type> types = typeParameters.isEmpty()
 			? Stream.generate(this.typeCreator::createComponentType).limit(count).toList()
@@ -945,7 +998,10 @@ public class Creator {
 		for (Type type : types) {
 			components.add(new RecordType.Component("part" + (components.size() + 1), type));
 		}
-		return new RecordType("Record" + (this.members.records().size() + 1), List.copyOf(typeParameters), components);
+		SealedType parent = typeParameters.isEmpty() && (permitted || this.isPermitted()) ? this.members.sealed() : null;
+		RecordType type = new RecordType("Record" + (this.members.records().size() + 1), List.copyOf(typeParameters), components, parent);
+		this.permit(type);
+		return type;
 	}
 
 	private List<TypeVariable> createTypeParameters(Feature feature) {

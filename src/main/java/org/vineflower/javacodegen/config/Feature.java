@@ -50,6 +50,10 @@ public enum Feature {
 	RECORD("record", Group.MAYBE, 0.7, 16),
 	// Point(int x, var y) instead of Point p, also for a component that is a record
 	RECORD_PATTERN("record.pattern", Group.MAYBE, 1.5, 21),
+	// a sealed interface that some of the records and enums implement
+	SEALED("sealed", Group.MAYBE, 0.5, 17),
+	// a method in that interface
+	SEALED_METHOD("sealed.method", Group.MAYBE, 1),
 	// another field, up to six; 1.5 against 1 gives 1.4 on average
 	FIELD("field", Group.MAYBE, 1.5),
 
@@ -130,7 +134,7 @@ public enum Feature {
 	// a value cast to Object as operand, rather than an Object variable
 	INSTANCEOF_CAST("instanceof.cast", Group.MAYBE, 1),
 	SWITCH_EXPRESSION_BLOCK("switchExpr.block", Group.MAYBE, 0.7, 14),
-	// no default in a switch expression over an enum of the class, but a case for every constant
+	// no default in a switch expression over an enum or sealed interface of the class, but cases for every value
 	SWITCH_EXPRESSION_EXHAUSTIVE("switchExpr.exhaustive", Group.MAYBE, 1.5, 14),
 	// a catch parameter, for-each variable, lambda parameter or pattern binding named _, which can't be read
 	UNNAMED("unnamed", Group.MAYBE, 0.3, 22),

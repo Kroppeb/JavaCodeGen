@@ -1,10 +1,12 @@
 package org.vineflower.javacodegen;
 
+import org.jetbrains.annotations.Nullable;
 import org.vineflower.javacodegen.expression.Expression;
 import org.vineflower.javacodegen.statement.Scope;
 import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.EnumType;
 import org.vineflower.javacodegen.types.RecordType;
+import org.vineflower.javacodegen.types.SealedType;
 import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.types.TypeVariable;
 import org.vineflower.javacodegen.vars.Var;
@@ -25,19 +27,21 @@ public final class Members {
 	private final List<Field> fields = new ArrayList<>();
 	private final List<Method> methods = new ArrayList<>();
 	private final Map<Method, Scope> bodies = new HashMap<>();
+	private @Nullable SealedType sealed;
+	private final Map<Type, Expression> implementations = new HashMap<>();
 
 	/**
 	 * @param arguments for each constant, the values of the fields
 	 */
 	public record Enum(EnumType type, List<List<Expression>> arguments) {
-		private void javaLike(StringBuilder builder, String indentation) {
+		private void javaLike(@Nullable String result, StringBuilder builder, String indentation) {
 			this.type.declarationJavaLike(this.arguments.stream().map(values -> {
 				StringBuilder rendered = new StringBuilder();
 				if (!values.isEmpty()) {
 					Expression.arguments(values, rendered);
 				}
 				return rendered.toString();
-			}).toList(), builder, indentation);
+			}).toList(), result, builder, indentation);
 		}
 	}
 
@@ -108,6 +112,29 @@ public final class Members {
 		return this.enums.stream().map(Enum::type).toList();
 	}
 
+	void setSealed(@Nullable SealedType type) {
+		this.sealed = type;
+	}
+
+	/**
+	 * The sealed interface that some of the records and enums implement, or null.
+	 */
+	@Nullable SealedType sealed() {
+		return this.sealed;
+	}
+
+	/**
+	 * @param result what the method of the sealed interface returns for this record or enum
+	 */
+	void implement(Type type, Expression result) {
+		this.implementations.put(type, result);
+	}
+
+	private @Nullable String implementation(Type type) {
+		Expression result = this.implementations.get(type);
+		return result == null ? null : result.toJava();
+	}
+
 	int fieldCount() {
 		return this.fields.size();
 	}
@@ -168,8 +195,11 @@ public final class Members {
 	}
 
 	void javaLike(StringBuilder builder, String indentation) {
-		this.enums.forEach(type -> type.javaLike(builder, indentation));
-		this.records.forEach(type -> type.declarationJavaLike(builder, indentation));
+		if (this.sealed != null) {
+			this.sealed.declarationJavaLike(builder, indentation);
+		}
+		this.enums.forEach(declaration -> declaration.javaLike(this.implementation(declaration.type()), builder, indentation));
+		this.records.forEach(type -> type.declarationJavaLike(this.implementation(type), builder, indentation));
 		for (Field field : this.fields) {
 			builder.append(indentation);
 			if (field.var().kind() == Var.Kind.STATIC_FIELD) {

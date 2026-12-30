@@ -2,6 +2,7 @@ package org.vineflower.javacodegen.expression;
 
 import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.Type;
+import org.vineflower.javacodegen.vars.FinalType;
 import org.vineflower.javacodegen.vars.Var;
 
 import java.util.List;
@@ -15,6 +16,13 @@ public sealed interface Pattern {
 	 * @param inferred whether to write the type as {@code var}, which only a component of a record can
 	 */
 	record Binding(Var var, boolean inferred) implements Pattern {
+		/**
+		 * {@code Integer _}
+		 */
+		public static Binding unnamed(Type type) {
+			return new Binding(new Var(Var.UNNAMED, type, FinalType.NOT_FINAL), false);
+		}
+
 		@Override
 		public void javaLike(StringBuilder builder) {
 			if (this.var.finalType().isDeclared()) {

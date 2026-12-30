@@ -3,6 +3,7 @@ package org.vineflower.javacodegen;
 import org.jetbrains.annotations.Nullable;
 import org.vineflower.javacodegen.config.Feature;
 import org.vineflower.javacodegen.config.Frame;
+import org.vineflower.javacodegen.creating.SealedCases;
 import org.vineflower.javacodegen.expression.*;
 import org.vineflower.javacodegen.statement.Scope;
 import org.vineflower.javacodegen.statement.Statement;
@@ -14,6 +15,7 @@ import org.vineflower.javacodegen.types.FunctionalType;
 import org.vineflower.javacodegen.types.ListType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
+import org.vineflower.javacodegen.types.SealedType;
 import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.types.TypeVariable;
 import org.vineflower.javacodegen.types.WildcardType;
@@ -38,6 +40,8 @@ import java.util.function.Supplier;
 import java.util.stream.IntStream;
 
 public class ExpressionCreator {
+	// a component of a sealed interface can be a record with such a component again
+	private static final int MAX_NESTED_BINDINGS = 6;
 	private static final int DEFAULT_DEPTH = 3;
 	// Bodies of lambdas and switch expressions inside each other; deeper ones aren't generated.
 	private static final int MAX_BODY_NESTING = 2;
@@ -326,6 +330,17 @@ public class ExpressionCreator {
 			if (!generic.isEmpty()) {
 				options.add(1, () -> this.read(this.pick(generic)));
 			}
+		} else if (type instanceof SealedType sealed) {
+			// without room for more values in it, only those that don't need another one of the interface
+			List<Type> members = sealed.permitted().stream().filter(member -> depth > 0 || !sealed.isNeededFor(member)).toList();
+			if (!members.isEmpty()) {
+				options.add(2, () -> this.createExpression(this.pick(members), vars, depth - 1));
+			}
+			options.add(0.1, () -> new LiteralExpression(type, null));
+			List<Var> implementing = readable(vars, t -> type.equals(SealedType.parentOf(t)));
+			if (!implementing.isEmpty()) {
+				options.add(1, () -> this.read(this.pick(implementing)));
+			}
 		} else if (type instanceof RecordType record) {
 			options.add(2, () -> this.createRecord(record, vars, depth, true));
 			options.add(0.1, () -> new LiteralExpression(record, null));
@@ -351,6 +366,13 @@ public class ExpressionCreator {
 			.forEach(field -> enumProperties.add(() -> new FieldAccessExpression(this.createEnumConstant(declared), field.name(), type))));
 		if (!enumProperties.isEmpty()) {
 			options.add(0.5, () -> this.pick(enumProperties).get());
+		}
+		SealedType sealedType = this.creator.sealed();
+		if (sealedType != null && sealedType.method() != null && sealedType.method().returnType().equals(type)) {
+			List<Var> receivers = readable(vars, t -> t.equals(sealedType) || sealedType.equals(SealedType.parentOf(t)));
+			if (!receivers.isEmpty()) {
+				options.add(1, () -> new InstanceMethodInvocationExpression(this.read(this.pick(receivers)), sealedType.method().name(), List.of(), type));
+			}
 		}
 
 		List<Var> lists = readable(vars, t -> t instanceof ListType list && this.isUsableAs(list.readType(), type));
@@ -718,6 +740,12 @@ public class ExpressionCreator {
 			return this.createDeconstruction(this.read(var), (RecordType) var.type(), vars, depth);
 		}
 
+		List<Var> sealed = readable(vars, SealedType.class::isInstance);
+		if (!sealed.isEmpty() && this.random.nextInt(3) == 0) {
+			Var var = this.pick(sealed);
+			return this.createInstanceof(this.read(var), this.pick(((SealedType) var.type()).permitted()), vars, depth);
+		}
+
 		List<Var> objects = readable(vars, ExpressionCreator::canBeAnything);
 		boolean cast = objects.isEmpty() ? this.selector.canChoose(Feature.INSTANCEOF_CAST) : this.selector.maybe(Feature.INSTANCEOF_CAST);
 		if (cast && objects.isEmpty()) {
@@ -731,9 +759,12 @@ public class ExpressionCreator {
 			: this.read(this.pick(objects));
 		Type checked = declared != null ? declared
 			: this.random.nextInt(4) == 0 ? BasicType.STRING : this.typeCreator.createPrimitiveType().box();
+		return this.createInstanceof(operand, checked, vars, depth);
+	}
 
+	private Expression createInstanceof(Expression operand, Type checked, VarsEntry vars, int depth) {
 		if (this.selector.maybe(Feature.INSTANCEOF_PATTERN)) {
-			if (declared instanceof RecordType record && this.selector.maybe(Feature.RECORD_PATTERN)) {
+			if (checked instanceof RecordType record && this.selector.maybe(Feature.RECORD_PATTERN)) {
 				return this.createDeconstruction(operand, record, vars, depth);
 			}
 			VarsEntry inner = new VarsEntry(vars);
@@ -883,27 +914,67 @@ public class ExpressionCreator {
 	 * @param names    gives the bindings their names
 	 * @param bindings receives the variables the pattern declares
 	 */
-	public Pattern createRecordPattern(RecordType type, VarsEntry names, FinalType bindingsFinal, List<Var> bindings) {
+	public Pattern createRecordPattern(RecordType record, VarsEntry names, FinalType bindingsFinal, List<Var> bindings) {
 		List<Pattern> components = new ArrayList<>();
-		for (RecordType.Component component : type.components()) {
-			if (component.type() instanceof RecordType nested && this.selector.maybe(Feature.RECORD_PATTERN)) {
+		for (RecordType.Component component : record.components()) {
+			// a narrower type doesn't match every value
+			Type type = component.type() instanceof SealedType sealed && this.random.nextBoolean() ? this.pick(sealed.permitted()) : component.type();
+			if (type instanceof RecordType nested && bindings.size() < MAX_NESTED_BINDINGS && this.selector.maybe(Feature.RECORD_PATTERN)) {
 				components.add(this.createRecordPattern(nested, names, bindingsFinal, bindings));
 			} else if (this.selector.maybe(Feature.UNNAMED)) {
 				components.add(new Pattern.Unnamed());
 			} else {
-				// a narrower type doesn't match every value
-				Type narrower = component.type() == BasicType.OBJECT && this.random.nextBoolean()
-					? this.random.nextInt(4) == 0 ? BasicType.STRING : this.typeCreator.createPrimitiveType().box()
-					: null;
-				Var var = new Var(names.nextName(), narrower == null ? component.type() : narrower, this.chooseFinal(bindingsFinal));
+				if (type == BasicType.OBJECT && this.random.nextBoolean()) {
+					type = this.random.nextInt(4) == 0 ? BasicType.STRING : this.typeCreator.createPrimitiveType().box();
+				}
+				Var var = new Var(names.nextName(), type, this.chooseFinal(bindingsFinal));
 				bindings.add(var);
-				components.add(new Pattern.Binding(var, narrower == null && this.random.nextInt(3) == 0));
+				components.add(new Pattern.Binding(var, type == component.type() && this.random.nextInt(3) == 0));
 			}
 		}
-		return new Pattern.Deconstruction(type, components);
+		return new Pattern.Deconstruction(record, components);
+	}
+
+	// after a record pattern, javac 21 takes the > in `when (a > b)` for the end of type arguments; 25 doesn't
+	private static final java.util.regex.Pattern UNPARSABLE_GUARD = java.util.regex.Pattern.compile("^\\(.*>(?!=)");
+
+	/**
+	 * @param vars               what the case can read; whether its locals will stay effectively final isn't known yet, so
+	 *                           the guard only reads its fields and the bindings
+	 * @param afterRecordPattern whether the pattern is one
+	 * @return null when javac can't parse the guard
+	 */
+	public @Nullable Expression createGuard(VarsEntry vars, List<Var> bindings, boolean afterRecordPattern) {
+		VarsEntry guardVars = new VarsEntry();
+		vars.vars.keySet().stream().filter(Var::isField).forEach(field -> guardVars.create(field, true));
+		bindings.forEach(var -> guardVars.create(var, true));
+		guardVars.freeze();
+		// a guard that is the constant false doesn't compile
+		try (var ignored = this.selector.enter(Frame.GUARD)) {
+			Expression guard = this.buildLoopCondition(guardVars);
+			String text = new CaseLabels.Guard(guard).toJava();
+			return afterRecordPattern && UNPARSABLE_GUARD.matcher(text).find() ? null : guard;
+		}
 	}
 
 	// ---- expressions with statement bodies
+
+	/**
+	 * Whether a switch statement can have record patterns here. javac 21 can crash on those in the body of an expression,
+	 * in Flow.makePatternDescription: it checks whether they match everything before it knows their types. For a switch
+	 * expression it does so inside any other switch.
+	 */
+	public boolean canSwitchOnRecordPatterns() {
+		return !this.selector.isInside(Frame.SWITCH_EXPRESSION) && !this.selector.isInside(Frame.LAMBDA);
+	}
+
+	/**
+	 * A value to switch on, with exactly this type.
+	 */
+	public Expression createSelector(Type type, VarsEntry vars, int depth) {
+		Expression value = this.createExpression(type, vars, depth);
+		return type.equals(StaticTypes.ofInitializer(value)) ? value : new CastExpression(type, value);
+	}
 
 	private boolean canSwitchOn(Type type) {
 		return this.typeCreator.isCreatable(type);
@@ -913,19 +984,24 @@ public class ExpressionCreator {
 		// selector
 		Type selectorType;
 		Expression selector;
-		List<Var> candidates = readable(vars, t -> t == BasicType.STRING || EnumType.isEnum(t)
+		SealedType sealed = this.selector.canChoose(Feature.SWITCH_PATTERN) ? this.creator.sealed() : null;
+		List<Var> candidates = readable(vars, t -> t == BasicType.STRING || EnumType.isEnum(t) || t.equals(sealed)
 			|| this.usableAs(t) instanceof PrimitiveTypes p && p.promotesToInt());
 		if (!candidates.isEmpty() && this.random.nextInt(4) != 0) {
 			Var var = this.pick(candidates);
 			selectorType = var.type();
 			selector = this.read(var);
 		} else {
-			selectorType = this.pick(List.of(PrimitiveTypes.INT, PrimitiveTypes.CHAR, BasicType.STRING, this.typeCreator.createEnumType()));
-			Expression value = this.createExpression(selectorType, vars, depth - 1);
-			// a null has no enum to take the constants from
-			selector = EnumType.isEnum(selectorType) && StaticTypes.ofInitializer(value) == null ? new CastExpression(selectorType, value) : value;
+			List<Type> types = new ArrayList<>(List.of(PrimitiveTypes.INT, PrimitiveTypes.CHAR, BasicType.STRING, this.typeCreator.createEnumType()));
+			if (sealed != null) {
+				types.add(sealed);
+			}
+			selectorType = this.pick(types);
+			selector = EnumType.isEnum(selectorType) || selectorType.equals(sealed) ? this.createSelector(selectorType, vars, depth - 1)
+				: this.createExpression(selectorType, vars, depth - 1);
 		}
 
+		boolean recordPatterns = this.canSwitchOnRecordPatterns() && !this.selector.isInside(Frame.SWITCH);
 		VarsEntry frozen = vars.copy().freeze();
 		List<SwitchExpression.Case> cases = new ArrayList<>();
 		Set<Object> used = new HashSet<>();
@@ -933,6 +1009,9 @@ public class ExpressionCreator {
 		try (var ignored = this.selector.enter(Frame.SWITCH_EXPRESSION)) {
 			if (selectorType instanceof EnumType && this.selector.maybe(Feature.SWITCH_EXPRESSION_EXHAUSTIVE)) {
 				return new SwitchExpression(selector, this.createExhaustiveCases(selectorType, type, frozen, depth), type);
+			}
+			if (selectorType instanceof SealedType) {
+				return new SwitchExpression(selector, this.createSealedCases(sealed, type, frozen, depth, recordPatterns), type);
 			}
 			for (int i = 0; i < caseCount; i++) {
 				List<Expression> labels = new ArrayList<>();
@@ -966,6 +1045,26 @@ public class ExpressionCreator {
 			// a switch expression needs at least one result
 			cases.add(this.createSwitchExpressionCase(List.copyOf(labels), type, vars, depth, !cases.isEmpty()));
 			labels.clear();
+		}
+		return cases;
+	}
+
+	/**
+	 * @param recordPatterns whether the patterns can be record patterns
+	 */
+	private List<SwitchExpression.Case> createSealedCases(SealedType sealed, Type type, VarsEntry vars, int depth, boolean recordPatterns) {
+		SealedCases labels = new SealedCases(sealed, !this.selector.maybe(Feature.SWITCH_EXPRESSION_EXHAUSTIVE), recordPatterns, !this.isFunctionInCall(type), this.selector, this);
+		List<SwitchExpression.Case> cases = new ArrayList<>();
+		for (int i = 0; i < labels.size(); i++) {
+			VarsEntry caseVars = new VarsEntry(vars);
+			Expression label = labels.next(caseVars);
+			// a switch expression needs at least one result
+			// javac doesn't know the bindings yet when it looks up the receiver of a method reference, like in a ternary
+			VarsEntry valueVars = type instanceof FunctionalType ? vars : caseVars.freeze();
+			cases.add(this.createSwitchExpressionCase(List.of(label), type, valueVars, depth, i > 0));
+		}
+		if (labels.hasDefault()) {
+			cases.add(this.createSwitchExpressionCase(List.of(), type, vars, depth, true));
 		}
 		return cases;
 	}
@@ -1015,7 +1114,7 @@ public class ExpressionCreator {
 
 	/**
 	 * When an argument is a ternary or switch with a lambda as one of its results, javac crashes on a method
-	 * reference elsewhere in it: in an assignment, or in the block of a switch case.
+	 * reference elsewhere in it: in an assignment, in the block of a switch case, or in a guard.
 	 */
 	private boolean isFunctionInCall(Type type) {
 		return type instanceof FunctionalType && (this.selector.isInside(Feature.CALL) || this.selector.isInside(Feature.LIST_CALL));

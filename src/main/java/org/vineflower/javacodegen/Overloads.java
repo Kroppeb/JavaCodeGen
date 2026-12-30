@@ -15,6 +15,7 @@ import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.types.EnumType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
+import org.vineflower.javacodegen.types.SealedType;
 import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.types.TypeVariable;
 
@@ -37,7 +38,7 @@ final class Overloads {
 	 */
 	static boolean isSupported(Type parameter) {
 		Type base = parameter instanceof ArrayType array ? array.base() : parameter;
-		return base instanceof PrimitiveTypes || base instanceof PrimitiveTypes.Boxed || base instanceof BasicType || base instanceof EnumType
+		return base instanceof PrimitiveTypes || base instanceof PrimitiveTypes.Boxed || base instanceof BasicType || base instanceof EnumType || base instanceof SealedType
 			|| base instanceof RecordType record && !record.isGeneric()
 			|| parameter instanceof TypeVariable;
 	}
