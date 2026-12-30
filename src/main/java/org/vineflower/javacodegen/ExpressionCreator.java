@@ -963,10 +963,12 @@ public class ExpressionCreator {
 		List<Var> variables = readable(vars, type::equals);
 		// the result of a ternary with two captured types can lose the bound
 		if (variables.size() > 1 && !WildcardType.isIn(type) && this.selector.canChoose(Feature.TERNARY) && this.random.nextInt(3) == 0) {
-			Optional<Expression> condition = this.nonConstantCondition(vars, depth);
-			if (condition.isPresent()) {
-				this.selector.record(Feature.TERNARY);
-				return new TernaryExpression(condition.get(), this.read(this.pick(variables)), this.read(this.pick(variables)), type);
+			try (var ignored = this.selector.enter(Feature.TERNARY)) {
+				Optional<Expression> condition = this.nonConstantCondition(vars, depth);
+				if (condition.isPresent()) {
+					this.selector.record(Feature.TERNARY);
+					return new TernaryExpression(condition.get(), this.read(this.pick(variables)), this.read(this.pick(variables)), type);
+				}
 			}
 		}
 		return this.read(this.pick(variables));
