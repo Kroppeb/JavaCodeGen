@@ -1,6 +1,7 @@
 package org.vineflower.javacodegen.expression;
 
 import org.vineflower.javacodegen.types.PrimitiveTypes;
+import org.vineflower.javacodegen.types.Type;
 
 import java.util.Objects;
 import java.util.function.Predicate;
@@ -36,6 +37,13 @@ public final class Boxing {
 		// javac doesn't cast a switch with only null as its results to a primitive
 		boolean isNull = !anyResult(argument, result -> !(result instanceof LiteralExpression literal && literal.value() == null));
 		return new CastExpression(isNull ? type.box() : type, argument);
+	}
+
+	/**
+	 * For an argument of this type for the overload with Object. A ternary with a pattern variable can fit a primitive one too.
+	 */
+	public static Expression objectArgument(Type type, Expression argument) {
+		return hasBinding(argument) ? new CastExpression(type, argument) : argument;
 	}
 
 	/**

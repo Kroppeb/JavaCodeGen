@@ -120,7 +120,7 @@ final class ListExpressions {
 			options.add(() -> this.call(list, "set", List.of(this.expressions.createIndex(vars), this.element(list, vars, depth)), element));
 		}
 		// by index or by value, depending on the type of the argument
-		options.add(() -> this.call(list, "remove", List.of(this.element(list, vars, depth)), PrimitiveTypes.BOOLEAN));
+		options.add(() -> this.call(list, "remove", List.of(Boxing.objectArgument(element, this.element(list, vars, depth))), PrimitiveTypes.BOOLEAN));
 		options.add(() -> this.call(list, "remove", List.of(Boxing.overloadedArgument(PrimitiveTypes.INT, this.expressions.createIndex(vars))), element));
 		if (this.selector.canChoose(Feature.LAMBDA_VALUE, Feature.METHOD_REFERENCE)) {
 			options.add(() -> this.call(list, "forEach", List.of(this.function(type, FunctionalType.consumer(element), vars, depth)), null));
