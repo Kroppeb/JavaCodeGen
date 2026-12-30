@@ -12,6 +12,7 @@ import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewArrayTree;
+import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.SwitchExpressionTree;
 import com.sun.source.tree.SwitchTree;
 import com.sun.source.tree.Tree;
@@ -96,6 +97,15 @@ class FeaturePresenceTest {
 			Arguments.of(Feature.LAMBDA_VALUE, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.LAMBDA_EXPRESSION).stream()
 				.anyMatch(p -> p.getParentPath().getLeaf().getKind() == Tree.Kind.VARIABLE)),
 			Arguments.of(Feature.METHOD_REFERENCE, has(Tree.Kind.MEMBER_REFERENCE)),
+			Arguments.of(Feature.ANONYMOUS, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.NEW_CLASS).stream()
+				.anyMatch(p -> isAnonymous(p) && p.getParentPath().getLeaf().getKind() == Tree.Kind.VARIABLE)),
+			Arguments.of(Feature.ANONYMOUS_CALL, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.NEW_CLASS).stream()
+				.anyMatch(p -> isAnonymous(p) && p.getParentPath().getParentPath().getLeaf().getKind() == Tree.Kind.MEMBER_SELECT)),
+			Arguments.of(Feature.ANONYMOUS_FIELD, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.NEW_CLASS).stream()
+				.anyMatch(p -> isAnonymous(p) && ((NewClassTree) p.getLeaf()).getClassBody().getMembers().stream().anyMatch(VariableTree.class::isInstance))),
+			// used by the code, rather than only declared
+			Arguments.of(Feature.ANONYMOUS_METHOD, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.METHOD_INVOCATION).stream()
+				.anyMatch(p -> ((MethodInvocationTree) p.getLeaf()).getMethodSelect().toString().startsWith("own"))),
 			Arguments.of(Feature.GENERIC, has(Tree.Kind.PARAMETERIZED_TYPE)),
 			Arguments.of(Feature.METHOD_GENERIC, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.METHOD).stream()
 				.anyMatch(p -> !((MethodTree) p.getLeaf()).getTypeParameters().isEmpty())),
@@ -152,6 +162,10 @@ class FeaturePresenceTest {
 			config = config.withWeight(Feature.METHOD, 5);
 		} else if (feature == Feature.LAMBDA_VALUE || feature == Feature.METHOD_REFERENCE) {
 			config = config.withWeight(Feature.FUNCTIONAL, 1);
+		} else if (feature == Feature.ANONYMOUS) {
+			config = config.withWeight(Feature.FUNCTIONAL, 1);
+		} else if (feature == Feature.ANONYMOUS_FIELD || feature == Feature.ANONYMOUS_METHOD) {
+			config = config.withWeight(Feature.ANONYMOUS_CALL, 2).withWeight(Feature.CALL, 5);
 		} else if (feature == Feature.METHOD_GENERIC || feature == Feature.METHOD_OVERLOAD) {
 			config = config.withWeight(Feature.METHOD, 5);
 		} else if (feature == Feature.GENERIC_BOUND) {
@@ -188,6 +202,10 @@ class FeaturePresenceTest {
 				.forEach(path -> seen.add(path.getLeaf().getKind()));
 		}
 		assertEquals(compound, seen);
+	}
+
+	private static boolean isAnonymous(TreePath path) {
+		return ((NewClassTree) path.getLeaf()).getClassBody() != null;
 	}
 
 	private static GeneratorConfig boosted(Feature feature) {

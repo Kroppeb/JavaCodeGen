@@ -31,6 +31,13 @@ public record FunctionalType(String name, List<Type> typeArguments, String metho
 
 	public static final List<FunctionalType> ALL = Stream.concat(Stream.of(RUNNABLE), VALUE_TYPES.stream()).toList();
 
+	/**
+	 * An Object with a method of its own, which only an anonymous class can have.
+	 */
+	public static FunctionalType object(String method, List<Type> parameters, Type returnType) {
+		return new FunctionalType("Object", method, parameters, returnType);
+	}
+
 	public static FunctionalType supplier(Type result) {
 		return new FunctionalType("Supplier", List.of(result), "get", List.of(), bound(result));
 	}

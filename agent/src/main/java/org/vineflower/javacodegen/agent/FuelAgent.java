@@ -59,6 +59,7 @@ public final class FuelAgent {
 			private String owner;
 			private boolean syntheticClass;
 			private boolean enumClass;
+			private boolean anonymousClass;
 
 			@Override
 			public void visit(int version, int access, String name, String signature, String superName, String[] interfaces) {
@@ -69,6 +70,14 @@ public final class FuelAgent {
 			}
 
 			@Override
+			public void visitInnerClass(String name, String outerName, String innerName, int access) {
+				if (name.equals(this.owner) && innerName == null) {
+					this.anonymousClass = true;
+				}
+				super.visitInnerClass(name, outerName, innerName, access);
+			}
+
+			@Override
 			public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions) {
 				MethodVisitor next = super.visitMethod(access, name, descriptor, signature, exceptions);
 				// compiler-generated code (lambda bodies, switch maps, static initializers) may legitimately differ after recompiling
@@ -76,8 +85,12 @@ public final class FuelAgent {
 					&& (access & (Opcodes.ACC_SYNTHETIC | Opcodes.ACC_BRIDGE)) == 0
 					&& !name.equals("<clinit>")
 					// called by the static initializer and by switch maps
+					// has the captured variables as its parameters, in any order
+					&& !(this.anonymousClass && name.equals("<init>"))
 					&& !(this.enumClass && Set.of("values", "valueOf", "<init>").contains(name));
-				return new FuelMethodVisitor(next, traced ? this.owner + "." + name + descriptor : null);
+				// compilers number anonymous classes differently
+				String owner = this.anonymousClass ? this.owner.replaceAll("(?<=\\$)\\d+", "anonymous") : this.owner;
+				return new FuelMethodVisitor(next, traced ? owner + "." + name + descriptor : null);
 			}
 		}, 0);
 		return writer.toByteArray();

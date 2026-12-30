@@ -67,6 +67,10 @@
 # "lambda" = 0.2
 # A lambda or method reference as the value of a variable, argument, ... of a functional interface.
 # "lambda.value" = 1
+# The same as an anonymous class, `new IntSupplier() { ... }`.
+# "anonymous" = 0.5
+# An anonymous class whose method is called right away, also one of Object with a method of its own.
+# "anonymous.call" = 0.1
 # A call of a variable of a functional interface, `vvv1.getAsInt()`, also as a statement of its own.
 # "functional.call" = 3
 # "methodReference" = 1
@@ -91,6 +95,10 @@
 # "sealed.method" = 1  # Java 17+
 # Another field in the class, up to 6. Statements and expressions use fields like local variables.
 # "field" = 1.5
+# Another field of an anonymous class, up to 2.
+# "anonymous.field" = 0.7
+# Another method of an anonymous class for its own use, up to 2.
+# "anonymous.method" = 0.4
 # Another method in the class, up to 3, with parameters and mostly a return value.
 # "method" = 1.5
 # "method.varargs" = 0.3
@@ -172,7 +180,7 @@
 # "finally > try & try.resource" a try-with-resources inside a finally.
 #
 # A construct is a frame: label, if, else, while, doWhile, for, foreach, switch (the case bodies),
-# fallthrough (a case that falls into the next), tryBlock, catch, finally, sync, lambda, switchExpr,
+# fallthrough (a case that falls into the next), tryBlock, catch, finally, sync, lambda, anonymous, switchExpr,
 # varDef (a local's initializer, also of a for), guard (the condition after when). Some chosen features
 # are constructs too, with their options:
 # - method, a method other than the test method, with method.varargs and method.overload

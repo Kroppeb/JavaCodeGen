@@ -469,7 +469,7 @@ public class Creator {
 			st = this.createScope(completesNormally, false, context, params, vars);
 		}
 
-		return new MonitorStatement(this.inStatic, st);
+		return new MonitorStatement(this.inStatic && !this.expressionCreator.isInAnonymousClass(), st);
 	}
 
 	private List<TryCatchStatement.CatchClause> makeCatches(

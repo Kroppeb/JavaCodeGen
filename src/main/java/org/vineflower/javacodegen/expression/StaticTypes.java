@@ -33,7 +33,7 @@ public final class StaticTypes {
 	}
 
 	private static @Nullable Type of(Expression expression) {
-		if (expression instanceof LambdaExpression || expression instanceof MethodReferenceExpression) {
+		if (expression instanceof LambdaExpression || expression instanceof AnonymousClassExpression || expression instanceof MethodReferenceExpression) {
 			return null;
 		} else if (expression instanceof LiteralExpression literal) {
 			return literal.value() == null ? null : literal.type();

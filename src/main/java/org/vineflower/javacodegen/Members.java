@@ -3,6 +3,7 @@ package org.vineflower.javacodegen;
 import org.jetbrains.annotations.Nullable;
 import org.vineflower.javacodegen.expression.Expression;
 import org.vineflower.javacodegen.statement.Scope;
+import org.vineflower.javacodegen.statement.Statement;
 import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.EnumType;
 import org.vineflower.javacodegen.types.RecordType;
@@ -49,6 +50,19 @@ public final class Members {
 	 * @param initializer null for the default value
 	 */
 	public record Field(Var var, Expression initializer) {
+		public void javaLike(StringBuilder builder, String indentation) {
+			builder.append(indentation);
+			if (this.var.kind() == Var.Kind.STATIC_FIELD) {
+				builder.append("static ");
+			}
+			this.var.type().javaLike(builder);
+			builder.append(' ').append(this.var.name());
+			if (this.initializer != null) {
+				builder.append(" = ");
+				this.initializer.javaLike(builder);
+			}
+			builder.append(";\n");
+		}
 	}
 
 	/**
@@ -57,8 +71,11 @@ public final class Members {
 	 * @param returnType null for void
 	 */
 	public record Method(String name, boolean isStatic, List<TypeVariable> typeParameters, List<Var> parameters, boolean varargs, Type returnType) {
-		private void javaLike(Scope body, StringBuilder builder, String indentation) {
-			builder.append(indentation).append(this.isStatic ? "static " : "");
+		/**
+		 * @param result returned after the body, or null
+		 */
+		public void javaLike(String modifiers, List<? extends Statement> body, @Nullable Expression result, StringBuilder builder, String indentation) {
+			builder.append(indentation).append(modifiers).append(this.isStatic ? "static " : "");
 			if (!this.typeParameters.isEmpty()) {
 				builder.append(TypeVariable.declaration(this.typeParameters)).append(' ');
 			}
@@ -85,7 +102,12 @@ public final class Members {
 				builder.append(' ').append(parameter.name());
 			}
 			builder.append(") {\n");
-			body.statements().forEach(statement -> statement.javaLike(builder, indentation + "\t"));
+			body.forEach(statement -> statement.javaLike(builder, indentation + "\t"));
+			if (result != null) {
+				builder.append(indentation).append("\treturn ");
+				result.javaLike(builder);
+				builder.append(";\n");
+			}
 			builder.append(indentation).append("}\n\n");
 		}
 	}
@@ -200,22 +222,10 @@ public final class Members {
 		}
 		this.enums.forEach(declaration -> declaration.javaLike(this.implementation(declaration.type()), builder, indentation));
 		this.records.forEach(type -> type.declarationJavaLike(this.implementation(type), builder, indentation));
-		for (Field field : this.fields) {
-			builder.append(indentation);
-			if (field.var().kind() == Var.Kind.STATIC_FIELD) {
-				builder.append("static ");
-			}
-			field.var().type().javaLike(builder);
-			builder.append(' ').append(field.var().name());
-			if (field.initializer() != null) {
-				builder.append(" = ");
-				field.initializer().javaLike(builder);
-			}
-			builder.append(";\n");
-		}
+		this.fields.forEach(field -> field.javaLike(builder, indentation));
 		if (!this.fields.isEmpty()) {
 			builder.append('\n');
 		}
-		this.methods.forEach(method -> method.javaLike(this.bodies.get(method), builder, indentation));
+		this.methods.forEach(method -> method.javaLike("", this.bodies.get(method).statements(), null, builder, indentation));
 	}
 }

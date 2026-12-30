@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Predicate;
 
 /**
@@ -19,6 +20,10 @@ import java.util.function.Predicate;
  */
 final class SourceTrees {
 	private static final JavaCompiler COMPILER = ToolProvider.getSystemJavaCompiler();
+	/**
+	 * A class in an expression is always an anonymous one.
+	 */
+	private static final Set<Tree.Kind> FUNCTIONS = Set.of(Tree.Kind.LAMBDA_EXPRESSION, Tree.Kind.CLASS);
 
 	private SourceTrees() {
 	}
@@ -62,15 +67,15 @@ final class SourceTrees {
 	}
 
 	/**
-	 * @param skipLambdas don't look inside lambda bodies, which javac compiles to separate methods
+	 * @param skipFunctions don't look inside lambda and anonymous class bodies, which javac compiles to separate methods
 	 */
-	static List<Tree> findInside(CompilationUnitTree unit, Tree root, boolean skipLambdas, Tree.Kind... kinds) {
+	static List<Tree> findInside(CompilationUnitTree unit, Tree root, boolean skipFunctions, Tree.Kind... kinds) {
 		List<Tree.Kind> list = List.of(kinds);
 		List<Tree> out = new ArrayList<>();
 		new TreePathScanner<Void, Void>() {
 			@Override
 			public Void scan(Tree tree, Void unused) {
-				if (tree == null || skipLambdas && tree.getKind() == Tree.Kind.LAMBDA_EXPRESSION) {
+				if (tree == null || skipFunctions && FUNCTIONS.contains(tree.getKind())) {
 					return null;
 				}
 				if (list.contains(tree.getKind())) {

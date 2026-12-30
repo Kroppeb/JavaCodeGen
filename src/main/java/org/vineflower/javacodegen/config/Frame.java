@@ -25,6 +25,7 @@ public enum Frame {
 	FINALLY("finally"),
 	SYNC("sync"),
 	LAMBDA("lambda"),
+	ANONYMOUS("anonymous"),
 	SWITCH_EXPRESSION("switchExpr"),
 	// the initializer of a local variable
 	VAR_DEF("varDef"),

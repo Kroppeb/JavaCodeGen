@@ -117,6 +117,14 @@ public enum Feature {
 	// a value of a functional interface, as a lambda or as a method reference
 	LAMBDA_VALUE("lambda.value", Group.EXPRESSION, 1),
 	METHOD_REFERENCE("methodReference", Group.EXPRESSION, 1),
+	// such a value as an anonymous class, new IntSupplier() { ... }
+	ANONYMOUS("anonymous", Group.EXPRESSION, 0.5),
+	// new IntSupplier() { ... }.getAsInt(), or of an Object with a method of its own
+	ANONYMOUS_CALL("anonymous.call", Group.EXPRESSION, 0.1),
+	// another field of an anonymous class, up to two
+	ANONYMOUS_FIELD("anonymous.field", Group.MAYBE, 0.7),
+	// another method of an anonymous class that its own code can call, up to two
+	ANONYMOUS_METHOD("anonymous.method", Group.MAYBE, 0.4),
 	// new int[]{1, 2}, against new int[2]
 	ARRAY_INITIALIZER("arrayInitializer", Group.EXPRESSION, 1.5),
 	INSTANCEOF("instanceof", Group.EXPRESSION, 0.3),
