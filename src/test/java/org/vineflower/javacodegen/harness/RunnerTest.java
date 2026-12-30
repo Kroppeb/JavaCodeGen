@@ -181,7 +181,9 @@ class RunnerTest {
 		Map<Runner.Verdict, Integer> verdicts = new LinkedHashMap<>();
 		launch.completed().values().forEach(r -> {
 			verdicts.merge(r.verdict(), 1, Integer::sum);
-			assertTrue(r.verdict() == Runner.Verdict.MATCH || r.verdict() == Runner.Verdict.SKIPPED, r.className() + ": " + r.verdict() + "\n" + r.detail());
+			// javac 21 writes wrong stack maps for some valid code
+			boolean unverifiable = r.verdict() == Runner.Verdict.ERROR && r.detail().startsWith("original: load failure: java.lang.VerifyError");
+			assertTrue(r.verdict() == Runner.Verdict.MATCH || r.verdict() == Runner.Verdict.SKIPPED || unverifiable, r.className() + ": " + r.verdict() + "\n" + r.detail());
 		});
 		System.out.println("generated classes run against themselves: " + verdicts);
 		assertTrue(verdicts.getOrDefault(Runner.Verdict.MATCH, 0) > generated.size() / 2, verdicts.toString());
