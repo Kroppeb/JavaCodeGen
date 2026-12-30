@@ -99,6 +99,8 @@ public enum Feature {
 	NUMBER("number", Group.EXPRESSION, 1),
 	// a call of a generated method, as an expression of its return type or as a statement
 	CALL("call", Group.EXPRESSION, 1),
+	// a call of a variable of a functional interface, as an expression of its return type or as a statement
+	FUNCTIONAL_CALL("functional.call", Group.EXPRESSION, 3),
 	SWITCH_EXPRESSION("switchExpr", Group.EXPRESSION, 0.2, 14),
 	// ((IntSupplier) () -> 3).getAsInt()
 	LAMBDA("lambda", Group.EXPRESSION, 0.2),

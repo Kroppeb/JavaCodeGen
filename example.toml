@@ -65,6 +65,8 @@
 # "lambda" = 0.2
 # A lambda or method reference as the value of a variable, argument, ... of a functional interface.
 # "lambda.value" = 1
+# A call of a variable of a functional interface, `vvv1.getAsInt()`, also as a statement of its own.
+# "functional.call" = 3
 # "methodReference" = 1
 # "instanceof" = 0.3
 # A cast of a primitive to its boxed type, `(Integer) 3`, where a primitive is needed; only with "boxed".

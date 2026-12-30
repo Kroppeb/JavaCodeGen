@@ -319,7 +319,7 @@ public class ExpressionCreator {
 		if (depth > 0) {
 			List<Var> functions = readable(vars, t -> t instanceof FunctionalType f && this.isUsableAs(f.returnType(), type));
 			if (!functions.isEmpty()) {
-				options.add(1, () -> this.callFunction(this.pick(functions), vars, depth));
+				options.add(Feature.FUNCTIONAL_CALL, () -> this.callFunction(this.pick(functions), vars, depth));
 			}
 			List<MethodInstance> methods = this.callableFor(type, vars);
 			if (!methods.isEmpty()) {
@@ -942,9 +942,16 @@ public class ExpressionCreator {
 			}
 		}
 		Set<Type> receivers = new LinkedHashSet<>(List.of(BasicType.STRING));
-		readable(vars, t -> true).forEach(var -> receivers.add(var.type()));
+		readable(vars, t -> true).forEach(var -> {
+			receivers.add(var.type());
+			if (var.type() instanceof ArrayType array) {
+				receivers.add(array.componentType());
+			}
+		});
 		for (Type receiver : receivers) {
-			for (MethodReferences.Target target : MethodReferences.instanceMethods(receiver)) {
+			List<MethodReferences.Target> targets = new ArrayList<>(MethodReferences.instanceMethods(receiver));
+			targets.addAll(MethodReferences.varargsMethods(receiver, this.javaVersion()));
+			for (MethodReferences.Target target : targets) {
 				if (MethodReferences.fits(type, target)) {
 					out.add(() -> new MethodReferenceExpression(type, this.createReceiver(receiver, vars, depth - 1), null, target.name()));
 				}
@@ -957,10 +964,19 @@ public class ExpressionCreator {
 	 * Has exactly this static type, where an expression for a boxed type can be a primitive one.
 	 */
 	private Expression createReceiver(Type type, VarsEntry vars, int depth) {
+		if (this.random.nextInt(40) == 0) {
+			// the reference throws, rather than the call
+			return new CastExpression(type, new LiteralExpression(type, null));
+		}
+		List<Var> variables = readable(vars, type::equals);
+		List<Var> arrays = readable(vars, t -> t instanceof ArrayType array && array.componentType().equals(type));
+		boolean needsArray = variables.isEmpty() && type != BasicType.STRING;
+		if (!arrays.isEmpty() && (needsArray || this.random.nextInt(4) == 0)) {
+			return new ArrayAccessExpression(this.read(this.pick(arrays)), this.createIndex(vars));
+		}
 		if (type == BasicType.STRING) {
 			return this.createExpression(type, vars, depth);
 		}
-		List<Var> variables = readable(vars, type::equals);
 		// the result of a ternary with two captured types can lose the bound
 		if (variables.size() > 1 && !WildcardType.isIn(type) && this.selector.canChoose(Feature.TERNARY) && this.random.nextInt(3) == 0) {
 			try (var ignored = this.selector.enter(Feature.TERNARY)) {
@@ -1086,7 +1102,7 @@ public class ExpressionCreator {
 		}
 		List<Var> functions = readable(vars, FunctionalType.class::isInstance);
 		if (!functions.isEmpty()) {
-			options.add(1, () -> this.callFunction(this.pick(functions), vars, DEFAULT_DEPTH));
+			options.add(Feature.FUNCTIONAL_CALL, () -> this.callFunction(this.pick(functions), vars, DEFAULT_DEPTH));
 		}
 		options.addBody(Feature.RUN_LAMBDA, () -> new InstanceMethodInvocationExpression(
 			new CastExpression(FunctionalType.RUNNABLE, this.createLambda(FunctionalType.RUNNABLE, vars, DEFAULT_DEPTH)),

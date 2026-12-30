@@ -111,6 +111,16 @@ final class MethodReferences {
 		return List.of();
 	}
 
+	/**
+	 * Varargs methods of a value of this type. Not for a reference by class name: there {@code String::formatted} is
+	 * ambiguous, as the receiver can also be the first of the varargs.
+	 */
+	static List<Target> varargsMethods(Type receiver, int javaVersion) {
+		return receiver == BasicType.STRING && javaVersion >= 15
+			? List.of(bound("formatted", BasicType.STRING), new Target(null, "formatted", List.of(BasicType.OBJECT), BasicType.STRING))
+			: List.of();
+	}
+
 	private static Target bound(String name, Type returnType) {
 		return new Target(null, name, List.of(), returnType);
 	}
