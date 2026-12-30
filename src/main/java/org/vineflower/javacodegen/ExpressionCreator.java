@@ -102,8 +102,14 @@ public class ExpressionCreator {
 	 * concatenates it to a String.
 	 */
 	private static Expression leftOperand(Expression string) {
-		return Boxing.anyResult(string, result -> result instanceof InstanceMethodInvocationExpression call && WildcardType.isIn(call.instance().type()))
-			? new CastExpression(BasicType.STRING, string) : string;
+		return hasCapturedType(string) ? new CastExpression(BasicType.STRING, string) : string;
+	}
+
+	/**
+	 * Whether it can be an element of a list like {@code List<? extends String>}.
+	 */
+	private static boolean hasCapturedType(Expression value) {
+		return Boxing.anyResult(value, result -> result instanceof InstanceMethodInvocationExpression call && WildcardType.isIn(call.instance().type()));
 	}
 
 	/**
@@ -1150,7 +1156,7 @@ public class ExpressionCreator {
 	 */
 	public Expression createSelector(Type type, VarsEntry vars, int depth) {
 		Expression value = this.createExpression(type, vars, depth);
-		return type.equals(StaticTypes.ofInitializer(value)) ? value : new CastExpression(type, value);
+		return type.equals(StaticTypes.ofInitializer(value)) && !hasCapturedType(value) ? value : new CastExpression(type, value);
 	}
 
 	private boolean canSwitchOn(Type type) {
