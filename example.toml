@@ -171,6 +171,8 @@
 # "switchExpr.block" = 0.7  # Java 14+
 # A switch expression over an enum or sealed interface of the class without default, but with cases for every value.
 # "switchExpr.exhaustive" = 1.5  # Java 14+
+# An instance of a local class at the end of its block, `new Class3(...);`, when no other code creates one.
+# "local.class.created" = 9
 # A read of a block's own locals at its end, `Objects.hash(a, b)`, so javac gives each a
 # LocalVariableTable entry even when it's declared by the block's last statement.
 # "readLocals" = 0

@@ -50,7 +50,7 @@ final class ClassExpressions {
 	}
 
 	private boolean isCreatable(NestedClass declaration) {
-		return !declaration.isAbstract() && declaration.isInitializable() && !this.creator.isIsolated() && !this.creator.isUncreatable(declaration)
+		return !declaration.isAbstract() && declaration.isInitializable() && !this.creator.isIsolatedFrom(declaration) && !this.creator.isUncreatable(declaration)
 			&& (declaration.isStatic() || this.creator.hasOuterInstance());
 	}
 
@@ -82,6 +82,7 @@ final class ClassExpressions {
 		List<Expression> arguments = this.expressions.createArguments(declaration.constructors(), constructor, vars, depth - 1);
 		boolean diamond = typed && type.isGeneric() && declaration.constructors().size() == 1 && allowsDiamond(constructor.method())
 			&& type.typeArguments().stream().noneMatch(WildcardType::isIn) && ExpressionCreator.areInferable(constructor.method(), arguments) && this.random.nextInt(3) != 0;
+		this.creator.markCreated(declaration);
 		String outer = !declaration.isStatic() && !declaration.isLocal() && this.random.nextInt(4) == 0 ? this.creator.outerInstance() : null;
 		return new NewClassExpression(type, outer, diamond, arguments);
 	}
@@ -218,7 +219,10 @@ final class ClassExpressions {
 			if (this.isCreatable(declaration)) {
 				for (Members.Method constructor : declaration.constructors()) {
 					if (MethodReferences.fits(type, constructor) && Overloads.selects(declaration.constructors(), constructor, List.of(), type.parameters())) {
-						out.add(() -> new MethodReferenceExpression(type, null, name, "new"));
+						out.add(() -> {
+							this.creator.markCreated(declaration);
+							return new MethodReferenceExpression(type, null, name, "new");
+						});
 					}
 				}
 			}

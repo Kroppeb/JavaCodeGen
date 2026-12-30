@@ -68,8 +68,8 @@ public class Creator {
 	private boolean inCompactConstructor = false;
 	// the innermost class around a local record or enum, whose members hide those of the generated class; nested is null there
 	private @Nullable NestedClass around;
-	// whether it can't call any generated code
-	private boolean isolated = false;
+	// identifies the code being generated that can't call any generated code from outside itself, or null
+	private @Nullable Object isolation;
 	// local classes that the code being generated can't extend or create an instance of
 	private Set<NestedClass> uncreatable = Set.of();
 	// the enum of the constant whose body it is in, also in a local class in that
@@ -86,7 +86,7 @@ public class Creator {
 		this.expressionCreator = new ExpressionCreator(new Random(this.random.nextLong()), this.selector, this.typeCreator);
 		this.expressionCreator.setCreator(this);
 		this.enumCreator = new EnumCreator(new Random(this.random.nextLong()), this.selector, this.typeCreator, this);
-		this.localTypes = new LocalTypeCreator(new Random(this.random.nextLong()), this.selector, this.members, this.expressionCreator, this.enumCreator, this);
+		this.localTypes = new LocalTypeCreator(new Random(this.random.nextLong()), this.selector, this.members, this.typeCreator, this.expressionCreator, this.enumCreator, this);
 	}
 
 	SimpleSingleCompletingStatement createExpressionStatement(VarsEntry vars) {
@@ -802,6 +802,7 @@ public class Creator {
 			return new Scope(List.of(), inVars, List.of());
 		}
 
+		int classCount = this.members.classes().size();
 		List<Statement> statements = new ArrayList<>();
 		VarsEntry vars = inVars;
 
@@ -844,9 +845,12 @@ public class Creator {
 			if (declaresTypes) {
 				statements.addAll(this.localTypes.maybeDeclare(vars));
 			}
+			VarsEntry before = vars;
 			Statement statement = this.createStatement(completesNormally, true, context, sub, vars);
 			statements.add(statement);
 			vars = statement.varsEntry();
+			List<Statement> created = this.localTypes.createUnused(classCount, vars == null ? before : vars);
+			statements.addAll(vars == null ? statements.size() - 1 : statements.size(), created);
 
 			assert vars == null || vars.isFrozen();
 			assert context.breakTargets > 0 || statement.breakOuts().stream().noneMatch(s -> WrappedBreakOutStatement.base(s) instanceof Break);
@@ -1420,7 +1424,7 @@ public class Creator {
 	NestedClass.Surroundings surroundings(VarsEntry vars) {
 		boolean inGenericRecord = this.nested == null && !this.typeCreator.typeVariables().isEmpty();
 		boolean inGenericClass = this.nestedInstances().stream().anyMatch(declaration -> !declaration.isReifiable());
-		return new NestedClass.Surroundings(this.nested, this.innermostClass(), vars, this.typeCreator.typeVariables(), !inGenericRecord && !inGenericClass, this.expressionCreator.lambda());
+		return new NestedClass.Surroundings(this.nested, this.innermostClass(), vars, this.typeCreator.typeVariables(), !inGenericRecord && !inGenericClass, this.expressionCreator.lambda(), this.isolation);
 	}
 
 	private @Nullable NestedClass innermostClass() {
@@ -1439,17 +1443,33 @@ public class Creator {
 	 * Generates code that can't call any methods or constructors that have been generated.
 	 */
 	void isolate(Runnable generation) {
-		boolean previous = this.isolated;
-		this.isolated = true;
+		Object previous = this.isolation;
+		this.isolation = new Object();
 		try {
 			generation.run();
 		} finally {
-			this.isolated = previous;
+			this.isolation = previous;
 		}
 	}
 
 	boolean isIsolated() {
-		return this.isolated;
+		return this.isolation != null;
+	}
+
+	/**
+	 * Whether the code being generated is isolated from this class.
+	 */
+	boolean isIsolatedFrom(NestedClass declaration) {
+		return this.isIsolated() && !(declaration.isLocal() && declaration.surroundings().isolation() == this.isolation);
+	}
+
+	/**
+	 * Remembers that the code being generated creates an instance of this class.
+	 */
+	void markCreated(NestedClass declaration) {
+		if (Stream.iterate(this.innermostClass(), Objects::nonNull, NestedClass::around).noneMatch(around -> around == declaration)) {
+			declaration.markCreated();
+		}
 	}
 
 	boolean isUncreatable(NestedClass declaration) {
@@ -1777,7 +1797,7 @@ public class Creator {
 	 * The methods that the code being generated can call.
 	 */
 	List<Members.Method> callableMethods() {
-		if (this.isolated) {
+		if (this.isIsolated()) {
 			return List.of();
 		}
 		List<Members.Method> out = new ArrayList<>(this.members.callable(!this.hasOuterInstance()));

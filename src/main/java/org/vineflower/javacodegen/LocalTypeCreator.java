@@ -2,6 +2,8 @@ package org.vineflower.javacodegen;
 
 import org.vineflower.javacodegen.config.Feature;
 import org.vineflower.javacodegen.config.Frame;
+import org.vineflower.javacodegen.expression.Expression;
+import org.vineflower.javacodegen.statement.ExpressionStatement;
 import org.vineflower.javacodegen.statement.LocalTypeStatement;
 import org.vineflower.javacodegen.statement.Statement;
 import org.vineflower.javacodegen.types.RecordType;
@@ -27,16 +29,18 @@ final class LocalTypeCreator {
 	private final Random random;
 	private final FeatureSelector selector;
 	private final Members members;
+	private final TypeCreator types;
 	private final ExpressionCreator expressions;
 	private final Creator creator;
 	private final EnumCreator enums;
 	private int nesting = 0;
 	private int count = 0;
 
-	LocalTypeCreator(Random random, FeatureSelector selector, Members members, ExpressionCreator expressions, EnumCreator enums, Creator creator) {
+	LocalTypeCreator(Random random, FeatureSelector selector, Members members, TypeCreator types, ExpressionCreator expressions, EnumCreator enums, Creator creator) {
 		this.random = random;
 		this.selector = selector;
 		this.members = members;
+		this.types = types;
 		this.expressions = expressions;
 		this.enums = enums;
 		this.creator = creator;
@@ -58,6 +62,26 @@ final class LocalTypeCreator {
 			}
 			if (this.mayDeclare(Feature.LOCAL_CLASS)) {
 				out.add(this.declare(() -> this.declareClass(vars), vars));
+			}
+		}
+		return out;
+	}
+
+	/**
+	 * Creates instances of the classes of a block that nothing in it creates, at its end. Vineflower only knows what a
+	 * local class captures when it is created.
+	 *
+	 * @param first the index of the first one that the block can have declared
+	 */
+	List<Statement> createUnused(int first, VarsEntry vars) {
+		List<Statement> out = new ArrayList<>();
+		List<NestedClass> classes = this.members.classes();
+		for (NestedClass declaration : List.copyOf(classes.subList(Math.min(first, classes.size()), classes.size()))) {
+			if (declaration.isLocal() && !declaration.isCreated() && this.selector.maybe(Feature.LOCAL_CLASS_CREATED)) {
+				Expression instance = this.expressions.createInstance(this.types.withTypeArguments(declaration.type()), vars);
+				if (instance != null) {
+					out.add(new ExpressionStatement(vars, instance));
+				}
 			}
 		}
 		return out;

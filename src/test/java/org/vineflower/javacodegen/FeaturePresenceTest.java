@@ -2,6 +2,7 @@ package org.vineflower.javacodegen;
 
 import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.BindingPatternTree;
+import com.sun.source.tree.BlockTree;
 import com.sun.source.tree.CatchTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
@@ -71,6 +72,9 @@ class FeaturePresenceTest {
 				.anyMatch(member -> member instanceof MethodTree method && method.getModifiers().getFlags().contains(Modifier.PRIVATE)))),
 			Arguments.of(Feature.CLASS_GENERIC, nestedClass(type -> !type.getTypeParameters().isEmpty())),
 			Arguments.of(Feature.LOCAL_CLASS, isLocal(Tree.Kind.CLASS)),
+			Arguments.of(Feature.LOCAL_CLASS_CREATED, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.CLASS).stream()
+				.anyMatch(p -> p.getParentPath().getLeaf() instanceof BlockTree block && block.getStatements().stream()
+					.anyMatch(statement -> statement.toString().startsWith("new " + ((ClassTree) p.getLeaf()).getSimpleName())))),
 			Arguments.of(Feature.LOCAL_RECORD, isLocal(Tree.Kind.RECORD)),
 			Arguments.of(Feature.LOCAL_ENUM, isLocal(Tree.Kind.ENUM)),
 			// used by the code, rather than only declared
@@ -178,6 +182,8 @@ class FeaturePresenceTest {
 			config = config.withWeight(Feature.SEALED, 5);
 		} else if (feature == Feature.ENUM_FIELD || feature == Feature.ENUM_METHOD || feature == Feature.ENUM_BODY) {
 			config = config.withWeight(Feature.ENUM, 5);
+		} else if (feature == Feature.LOCAL_CLASS_CREATED) {
+			config = config.withWeight(Feature.LOCAL_CLASS, 0.5);
 		} else if (feature == Feature.SWITCH_EXPRESSION_EXHAUSTIVE) {
 			config = config.withWeight(Feature.ENUM, 5).withWeight(Feature.SWITCH_EXPRESSION, 2);
 		} else if (feature == Feature.RECORD_PATTERN) {

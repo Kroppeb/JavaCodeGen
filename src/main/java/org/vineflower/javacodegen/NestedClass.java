@@ -44,8 +44,10 @@ final class NestedClass {
 	 * @param typeVariables those of the class and method around it
 	 * @param reifiable     whether a value can be tested for it, not when it's in an instance of a generic class
 	 * @param lambda        identifies the lambda directly around it, or null
+	 * @param isolation     identifies the isolated code it's in, or null
 	 */
-	record Surroundings(@Nullable NestedClass instance, @Nullable NestedClass around, VarsEntry vars, List<TypeVariable> typeVariables, boolean reifiable, @Nullable Object lambda) {
+	record Surroundings(@Nullable NestedClass instance, @Nullable NestedClass around, VarsEntry vars, List<TypeVariable> typeVariables, boolean reifiable, @Nullable Object lambda,
+		@Nullable Object isolation) {
 	}
 
 	private final ClassType type;
@@ -53,6 +55,7 @@ final class NestedClass {
 	private final @Nullable NestedClass parent;
 	private final List<NestedClass> children = new ArrayList<>();
 	private boolean isAbstract = false;
+	private boolean created = false;
 	private final Set<Members.Method> abstractMethods = new HashSet<>();
 	private final boolean isStatic;
 	private final List<Var> fields = new ArrayList<>();
@@ -86,6 +89,17 @@ final class NestedClass {
 
 	@Nullable Surroundings surroundings() {
 		return this.surroundings;
+	}
+
+	/**
+	 * Whether code outside it creates an instance of it.
+	 */
+	boolean isCreated() {
+		return this.created;
+	}
+
+	void markCreated() {
+		this.created = true;
 	}
 
 	boolean isLocal() {

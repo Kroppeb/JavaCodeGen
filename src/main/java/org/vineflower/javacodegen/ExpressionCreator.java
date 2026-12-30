@@ -1428,6 +1428,14 @@ public class ExpressionCreator {
 		}
 	}
 
+	/**
+	 * @return null when no constructor can be called here
+	 */
+	@Nullable Expression createInstance(ClassType type, VarsEntry vars) {
+		List<MethodInstance> constructors = this.classes.constructors(type, vars);
+		return constructors.isEmpty() ? null : this.classes.create(type, constructors, vars, DEFAULT_DEPTH, false);
+	}
+
 	@Nullable Object lambda() {
 		return this.lambda;
 	}

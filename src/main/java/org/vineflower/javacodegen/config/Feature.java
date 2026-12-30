@@ -109,6 +109,8 @@ public enum Feature {
 	// a switch whose only label is default, instead of giving it a second branch; only decided for
 	// kinds with one label per branch (pattern switches), the others get more labels by chance
 	SWITCH_DEFAULT_ONLY("switch.defaultOnly", Group.MAYBE, 1),
+	// creates an instance of a local class at the end of its block when nothing else has
+	LOCAL_CLASS_CREATED("local.class.created", Group.MAYBE, 9),
 	// reads a block's own locals at its end, so each gets a LocalVariableTable entry: javac drops the
 	// entry of a local declared by the last code of its block, and Vineflower then guesses its type
 	// and name; 1 against 1 reads them in every other block that completes normally
