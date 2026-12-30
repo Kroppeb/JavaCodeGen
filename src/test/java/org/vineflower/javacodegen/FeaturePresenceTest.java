@@ -57,6 +57,15 @@ class FeaturePresenceTest {
 			Arguments.of(Feature.INSTANCEOF_SCOPE, (Predicate<CompilationUnitTree>) FeaturePresenceTest::usesBindingInStatement),
 			Arguments.of(Feature.ARRAY_INITIALIZER, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.NEW_ARRAY).stream()
 				.anyMatch(p -> ((NewArrayTree) p.getLeaf()).getInitializers() != null)),
+			Arguments.of(Feature.CLASS, has(Tree.Kind.NEW_CLASS, "new Class\\d.*")),
+			Arguments.of(Feature.CLASS_INNER, nestedClass(type -> !type.getModifiers().getFlags().contains(Modifier.STATIC))),
+			// used by the code, rather than only declared
+			Arguments.of(Feature.CLASS_FIELD, has(Tree.Kind.MEMBER_SELECT, "(vvv|field)\\d+\\.field\\d")),
+			Arguments.of(Feature.CLASS_CONSTRUCTOR, has(Tree.Kind.METHOD_INVOCATION, "this\\(.*")),
+			Arguments.of(Feature.CLASS_METHOD, has(Tree.Kind.METHOD_INVOCATION, "(?s)(vvv|field)\\d+\\.method\\d.*")),
+			Arguments.of(Feature.CLASS_PRIVATE, nestedClass(type -> type.getMembers().stream()
+				.anyMatch(member -> member instanceof MethodTree method && method.getModifiers().getFlags().contains(Modifier.PRIVATE)))),
+			Arguments.of(Feature.CLASS_GENERIC, nestedClass(type -> !type.getTypeParameters().isEmpty())),
 			// used by the code, rather than only declared
 			Arguments.of(Feature.FIELD, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.IDENTIFIER).stream()
 				.anyMatch(p -> p.getLeaf().toString().startsWith("field"))),
@@ -170,6 +179,8 @@ class FeaturePresenceTest {
 			config = config.withWeight(Feature.FUNCTIONAL, 1);
 		} else if (feature == Feature.ANONYMOUS_FIELD || feature == Feature.ANONYMOUS_METHOD) {
 			config = config.withWeight(Feature.ANONYMOUS_CALL, 2).withWeight(Feature.CALL, 5);
+		} else if (feature.key().startsWith("class.")) {
+			config = config.withWeight(Feature.CLASS, 5);
 		} else if (feature == Feature.METHOD_GENERIC || feature == Feature.METHOD_OVERLOAD) {
 			config = config.withWeight(Feature.METHOD, 5);
 		} else if (feature == Feature.GENERIC_BOUND) {
@@ -206,6 +217,15 @@ class FeaturePresenceTest {
 				.forEach(path -> seen.add(path.getLeaf().getKind()));
 		}
 		assertEquals(compound, seen);
+	}
+
+	private static Predicate<CompilationUnitTree> has(Tree.Kind kind, String text) {
+		return unit -> SourceTrees.find(unit, kind).stream().anyMatch(p -> p.getLeaf().toString().matches(text));
+	}
+
+	private static Predicate<CompilationUnitTree> nestedClass(Predicate<ClassTree> filter) {
+		return unit -> SourceTrees.find(unit, Tree.Kind.CLASS).stream().map(p -> (ClassTree) p.getLeaf())
+			.anyMatch(type -> type.getSimpleName().toString().startsWith("Class") && filter.test(type));
 	}
 
 	private static Predicate<CompilationUnitTree> recordWith(Predicate<MethodTree> filter) {

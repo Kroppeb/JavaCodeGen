@@ -3,6 +3,7 @@ package org.vineflower.javacodegen;
 import org.vineflower.javacodegen.config.Feature;
 import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.BasicType;
+import org.vineflower.javacodegen.types.ClassType;
 import org.vineflower.javacodegen.types.EnumType;
 import org.vineflower.javacodegen.types.FunctionalType;
 import org.vineflower.javacodegen.types.ListType;
@@ -22,7 +23,7 @@ import java.util.stream.Stream;
 
 public final class TypeCreator {
 	// each level can double the size of a value, and javac's time to infer the types in it grows faster than that
-	private static final int MAX_RECORD_NESTING = 1;
+	private static final int MAX_NESTING = 1;
 
 	private final Random random;
 	private final FeatureSelector selector;
@@ -51,6 +52,10 @@ public final class TypeCreator {
 			List<RecordType> generic = this.records.stream().filter(RecordType::isGeneric).toList();
 			if (!generic.isEmpty() && this.random.nextInt(3) == 0) {
 				return this.withTypeArguments(this.pick(generic));
+			}
+			List<ClassType> genericClasses = this.classes().filter(ClassType::isGeneric).toList();
+			if (!genericClasses.isEmpty() && this.random.nextInt(3) == 0) {
+				return this.withTypeArguments(this.pick(genericClasses));
 			}
 			boolean functions = this.selector.canChoose(Feature.LAMBDA_VALUE, Feature.METHOD_REFERENCE) && this.selector.canChoose(Feature.FUNCTIONAL);
 			return functions && this.random.nextInt(3) == 0 ? this.createGenericFunctionalType() : this.createListType();
@@ -140,11 +145,11 @@ public final class TypeCreator {
 	 * Also without lists: a type argument of a record or method can end up in an Object, see {@link #createComponentType}.
 	 */
 	Type createValueTypeArgument() {
-		return this.createValueTypeArgument(MAX_RECORD_NESTING);
+		return this.createValueTypeArgument(MAX_NESTING);
 	}
 
 	/**
-	 * @param nesting how many generic records can still be nested in each other
+	 * @param nesting how many generic records and classes can still be nested in each other
 	 */
 	private Type createValueTypeArgument(int nesting) {
 		if (!this.typeVariables.isEmpty() && this.random.nextInt(3) == 0) {
@@ -152,6 +157,10 @@ public final class TypeCreator {
 		}
 		if (this.members.sealed() != null && this.random.nextInt(8) == 0) {
 			return this.members.sealed();
+		}
+		List<ClassType> classes = this.classes().filter(type -> nesting > 0 || !type.isGeneric()).toList();
+		if (!classes.isEmpty() && this.random.nextInt(8) == 0) {
+			return this.withTypeArguments(this.pick(classes), nesting - 1);
 		}
 		int kind = this.random.nextInt(11);
 		if (kind < 6 && this.selector.canChoose(Feature.BOXED)) {
@@ -173,7 +182,7 @@ public final class TypeCreator {
 	 * A type argument for this type parameter, within its bound.
 	 */
 	Type createTypeArgumentFor(TypeVariable parameter) {
-		return this.createTypeArgumentFor(parameter, MAX_RECORD_NESTING);
+		return this.createTypeArgumentFor(parameter, MAX_NESTING);
 	}
 
 	private Type createTypeArgumentFor(TypeVariable parameter, int nesting) {
@@ -201,13 +210,32 @@ public final class TypeCreator {
 	 * A generic record with random type arguments, any other as it is.
 	 */
 	RecordType withTypeArguments(RecordType declaration) {
-		return this.withTypeArguments(declaration, MAX_RECORD_NESTING);
+		return this.withTypeArguments(declaration, MAX_NESTING);
 	}
 
 	private RecordType withTypeArguments(RecordType declaration, int nesting) {
 		return declaration.isGeneric()
 			? declaration.withTypeArguments(declaration.typeArguments().stream().map(parameter -> this.createTypeArgumentFor((TypeVariable) parameter, nesting)).toList())
 			: declaration;
+	}
+
+	ClassType withTypeArguments(ClassType declaration) {
+		return this.withTypeArguments(declaration, MAX_NESTING);
+	}
+
+	private ClassType withTypeArguments(ClassType declaration, int nesting) {
+		return declaration.withTypeArguments(declaration.typeParameters().stream().map(parameter -> this.createTypeArgumentFor(parameter, nesting)).toList());
+	}
+
+	private Stream<ClassType> classes() {
+		return this.members.classes().stream().map(NestedClass::type);
+	}
+
+	/**
+	 * The classes that aren't generic, see {@link #plainRecords}.
+	 */
+	private List<ClassType> plainClasses() {
+		return this.classes().filter(type -> !type.isGeneric()).toList();
 	}
 
 	public Type createEnumType() {
@@ -221,6 +249,7 @@ public final class TypeCreator {
 	List<Type> testableTypes() {
 		List<Type> out = new ArrayList<>(this.plainRecords());
 		out.addAll(this.members.enums());
+		out.addAll(this.plainClasses());
 		if (this.members.sealed() != null) {
 			out.add(this.members.sealed());
 		}
@@ -308,6 +337,10 @@ public final class TypeCreator {
 		if (!plainRecords.isEmpty() && this.random.nextInt(6) == 0) {
 			return this.pick(plainRecords);
 		}
+		List<ClassType> plainClasses = this.plainClasses();
+		if (!plainClasses.isEmpty() && this.random.nextInt(5) == 0) {
+			return this.pick(plainClasses);
+		}
 		return switch (this.random.nextInt(23)) {
 			case 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 -> this.maybeBox(this.createPrimitiveType());
 			case 11, 12 -> this.createArrayType(element.get());
@@ -328,6 +361,7 @@ public final class TypeCreator {
 		return type instanceof PrimitiveTypes
 			|| type instanceof PrimitiveTypes.Boxed
 			|| type instanceof RecordType
+			|| type instanceof ClassType
 			|| type instanceof FunctionalType
 			|| type instanceof ListType
 			|| type instanceof TypeVariable

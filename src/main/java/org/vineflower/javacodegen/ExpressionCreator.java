@@ -10,6 +10,7 @@ import org.vineflower.javacodegen.statement.Statement;
 import org.vineflower.javacodegen.statement.VarDefStatement;
 import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.BasicType;
+import org.vineflower.javacodegen.types.ClassType;
 import org.vineflower.javacodegen.types.EnumType;
 import org.vineflower.javacodegen.types.FunctionalType;
 import org.vineflower.javacodegen.types.ListType;
@@ -62,8 +63,11 @@ public class ExpressionCreator {
 	private final TypeCreator typeCreator;
 	private final ListExpressions lists;
 	private Creator creator;
+	private ClassExpressions classes;
 	private int bodyNesting = 0;
 	private int assignedLocals = 0;
+	// how many calls of generated methods and constructors the code being generated is an argument of
+	private int callNesting = 0;
 	// For every lambda and anonymous class being generated, the variables it can see from outside.
 	private final List<Set<Var>> lambdaOuterVars = new ArrayList<>();
 	// For every anonymous class being generated, its methods so far besides the one it implements.
@@ -78,6 +82,7 @@ public class ExpressionCreator {
 
 	void setCreator(Creator creator) {
 		this.creator = creator;
+		this.classes = new ClassExpressions(this.random, this.selector, this, creator);
 	}
 
 	public Random getRandom() {
@@ -309,6 +314,14 @@ public class ExpressionCreator {
 					return record.isGeneric() ? this.createRecord(record, vars, depth - 1, false) : this.createExpression(record, vars, depth - 1);
 				});
 			}
+			List<ClassType> creatable = this.classes.creatable();
+			if (depth > 0 && !creatable.isEmpty()) {
+				options.add(1, () -> {
+					ClassType created = this.typeCreator.withTypeArguments(this.pick(creatable));
+					List<MethodInstance> constructors = this.classes.constructors(created, vars);
+					return constructors.isEmpty() ? new LiteralExpression(type, null) : this.classes.create(created, constructors, vars, depth - 1, false);
+				});
+			}
 			if (!this.creator.enums().isEmpty()) {
 				options.add(0.5, () -> this.createEnumConstant(this.pick(this.creator.enums())));
 			}
@@ -351,6 +364,16 @@ public class ExpressionCreator {
 		} else if (type instanceof RecordType record) {
 			options.add(2, () -> this.createRecord(record, vars, depth, true));
 			options.add(0.1, () -> new LiteralExpression(record, null));
+		} else if (type instanceof ClassType declared) {
+			List<MethodInstance> constructors = this.classes.constructors(declared, vars);
+			if (!constructors.isEmpty()) {
+				options.add(depth > 0 ? 2 : 0.5, () -> this.classes.create(declared, constructors, vars, depth, true));
+			}
+			ThisExpression self = this.creator.self();
+			if (self != null && self.type().equals(type)) {
+				options.add(0.5, () -> self);
+			}
+			options.add(0.1, () -> new LiteralExpression(type, null));
 		} else if (type instanceof FunctionalType functional) {
 			this.functionOptions(functional, vars, depth, options, assigned);
 		} else if (type instanceof ListType list) {
@@ -382,6 +405,11 @@ public class ExpressionCreator {
 			}
 		}
 
+		List<Supplier<Expression>> memberFields = this.classes.fields(vars, t -> this.isUsableAs(t, type), false);
+		if (!memberFields.isEmpty()) {
+			options.add(1, () -> this.pick(memberFields).get());
+		}
+
 		List<Var> lists = readable(vars, t -> t instanceof ListType list && this.isUsableAs(list.readType(), type));
 		if (!lists.isEmpty()) {
 			options.add(0.5, () -> this.lists.get(this.pick(lists), vars));
@@ -398,6 +426,10 @@ public class ExpressionCreator {
 					MethodInstance method = this.pick(methods);
 					return this.createCall(method, vars, depth - 1, assigned && method.isInferredFrom(type) && this.selector.maybe(Feature.CALL_INFERRED));
 				});
+			}
+			List<Supplier<Expression>> memberCalls = this.classes.calls(vars, returned -> this.isUsableAs(returned, type), depth - 1);
+			if (!memberCalls.isEmpty()) {
+				options.add(Feature.CALL, () -> this.pick(memberCalls).get());
 			}
 			options.add(Feature.TERNARY, () -> {
 				Expression condition = this.createExpression(PrimitiveTypes.BOOLEAN, vars, depth - 1);
@@ -486,12 +518,14 @@ public class ExpressionCreator {
 			}
 		}
 		List<Var> arrays = readable(vars, t -> t instanceof ArrayType a && a.componentType().equals(type) && !FunctionalType.isIn(t));
-		if (!this.typeCreator.isCreatable(type) || this.isFunctionInCall(type) || targets.isEmpty() && arrays.isEmpty()) {
+		List<Supplier<Expression>> parts = this.classes.fields(vars, type::equals, true);
+		arrays.forEach(array -> parts.add(() -> new ArrayAccessExpression(this.read(array), this.createIndex(vars))));
+		if (!this.typeCreator.isCreatable(type) || this.isFunctionInCall(type) || targets.isEmpty() && parts.isEmpty()) {
 			return;
 		}
 		options.add(Feature.INLINE_ASSIGN, () -> {
-			if (targets.isEmpty() || !arrays.isEmpty() && this.random.nextInt(4) == 0) {
-				Expression element = new ArrayAccessExpression(this.read(this.pick(arrays)), this.createIndex(vars));
+			if (targets.isEmpty() || !parts.isEmpty() && this.random.nextInt(4) == 0) {
+				Expression element = this.pick(parts).get();
 				return new AssignExpression(element, null, this.createExpression(type, vars, depth - 1));
 			}
 			Var target = this.pick(targets);
@@ -859,10 +893,14 @@ public class ExpressionCreator {
 	}
 
 	private List<Members.Method> callable(VarsEntry vars) {
-		boolean hasRandom = !readable(vars, BasicType.RANDOM::equals).isEmpty();
-		return this.callableMethods().stream()
-			.filter(method -> hasRandom || method.parameters().stream().noneMatch(parameter -> parameter.type() == BasicType.RANDOM))
-			.toList();
+		return this.callableMethods().stream().filter(method -> hasRandomFor(method, vars)).toList();
+	}
+
+	/**
+	 * Whether there's a Random to pass on if the method takes one.
+	 */
+	static boolean hasRandomFor(Members.Method method, VarsEntry vars) {
+		return method.parameters().stream().noneMatch(parameter -> parameter.type() == BasicType.RANDOM) || !readable(vars, BasicType.RANDOM::equals).isEmpty();
 	}
 
 	/**
@@ -871,10 +909,50 @@ public class ExpressionCreator {
 	private Expression createCall(MethodInstance instance, VarsEntry vars, int depth, boolean inferred) {
 		Members.Method method = instance.method();
 		List<Expression> arguments = new ArrayList<>();
+		boolean separate = this.createArguments(instance, arguments, vars, depth);
+		List<Members.Method> overloads = this.overloads(method);
+		inferred &= areInferable(method, arguments) && Overloads.isSelectable(overloads, instance, List.of());
+		if (overloads.size() > 1) {
+			this.selectOverload(overloads, instance, inferred ? List.of() : instance.typeArguments(), arguments, separate);
+		}
+		return new MethodCallExpression(this.owner(method), this.isQualified(method), inferred ? List.of() : instance.typeArguments(), method.name(), arguments,
+			instance.returnType(), method.returnType() instanceof TypeVariable);
+	}
+
+	List<MethodInstance> selectableConstructors(NestedClass declaration, VarsEntry vars) {
+		return this.classes.selectable(declaration.constructors(), declaration.type(), vars);
+	}
+
+	/**
+	 * Arguments for which a call with the type arguments of the instance selects it.
+	 */
+	List<Expression> createArguments(List<Members.Method> overloads, MethodInstance instance, VarsEntry vars, int depth) {
+		List<Expression> arguments = new ArrayList<>();
+		boolean separate = this.createArguments(instance, arguments, vars, depth);
+		if (overloads.size() > 1) {
+			this.selectOverload(overloads, instance, instance.typeArguments(), arguments, separate);
+		}
+		return arguments;
+	}
+
+	/**
+	 * @param arguments receives them
+	 * @return whether the varargs parameter gets separate arguments rather than an array
+	 */
+	private boolean createArguments(MethodInstance instance, List<Expression> arguments, VarsEntry vars, int depth) {
+		this.callNesting++;
+		try {
+			return this.createNestedArguments(instance, arguments, vars, depth);
+		} finally {
+			this.callNesting--;
+		}
+	}
+
+	private boolean createNestedArguments(MethodInstance instance, List<Expression> arguments, VarsEntry vars, int depth) {
 		boolean separate = false;
 		for (int parameter = 0; parameter < instance.parameters().size(); parameter++) {
 			Type type = instance.parameters().get(parameter);
-			boolean variable = method.varargs() && parameter == instance.parameters().size() - 1;
+			boolean variable = instance.method().varargs() && parameter == instance.parameters().size() - 1;
 			if (type == BasicType.RANDOM) {
 				arguments.add(this.read(this.pick(readable(vars, BasicType.RANDOM::equals))));
 			} else if (variable && !this.selector.maybe(Feature.METHOD_VARARGS_ARRAY)) {
@@ -886,20 +964,22 @@ public class ExpressionCreator {
 				arguments.add(this.createExpression(type, vars, depth));
 			}
 		}
-		for (int i = 0; i < arguments.size() && i < instance.parameters().size(); i++) {
+		return separate;
+	}
+
+	/**
+	 * Whether javac can infer the type arguments of the call from these, or from where its result goes.
+	 */
+	static boolean areInferable(Members.Method method, List<Expression> arguments) {
+		for (int i = 0; i < arguments.size() && i < method.parameters().size(); i++) {
 			// javac infers from the parameters of the method referred to, which can be wider: Integer for list::get with a Character
 			boolean reference = method.parameters().get(i).type() instanceof FunctionalType
 				&& Boxing.anyResult(arguments.get(i), MethodReferenceExpression.class::isInstance);
-			inferred &= !reference;
+			if (reference) {
+				return false;
+			}
 		}
-		List<Members.Method> overloads = this.overloads(method);
-		inferred &= Overloads.isSelectable(overloads, instance, List.of());
-		inferred &= !hasNull(arguments) || method.typeParameters().stream().noneMatch(parameter -> parameter.bound().isComparable());
-		if (overloads.size() > 1) {
-			this.selectOverload(overloads, instance, inferred ? List.of() : instance.typeArguments(), arguments, separate);
-		}
-		return new MethodCallExpression(this.owner(method), method.owner() != null, inferred ? List.of() : instance.typeArguments(), method.name(), arguments,
-			instance.returnType(), method.returnType() instanceof TypeVariable);
+		return !hasNull(arguments) || method.typeParameters().stream().noneMatch(parameter -> parameter.bound().isComparable());
 	}
 
 	/**
@@ -927,13 +1007,24 @@ public class ExpressionCreator {
 	}
 
 	private String owner(Members.Method method) {
-		if (method.owner() != null) {
-			return method.owner().name();
-		}
-		if (method.isStatic()) {
+		if (method.owner() instanceof RecordType record) {
+			return record.name();
+		} else if (method.isStatic()) {
 			return this.creator.className();
+		} else if (this.ownMethods().contains(method)) {
+			return "this";
+		} else if (method.owner() instanceof ClassType) {
+			return this.creator.self().toJava();
 		}
-		return this.isInAnonymousClass() && !this.ownMethods().contains(method) ? this.creator.className() + ".this" : "this";
+		return this.creator.outerInstance();
+	}
+
+	/**
+	 * Whether a call needs the owner, or gets it anyway.
+	 */
+	private boolean isQualified(Members.Method method) {
+		return method.owner() instanceof RecordType || !this.ownMethods().contains(method)
+			&& (method.owner() == null && this.creator.isMethodHidden(method.name()) || this.random.nextInt(6) == 0);
 	}
 
 	boolean isInAnonymousClass() {
@@ -952,7 +1043,7 @@ public class ExpressionCreator {
 	}
 
 	private List<Members.Method> overloads(Members.Method method) {
-		return this.ownMethods().contains(method) ? List.of(method) : this.creator.overloads(method);
+		return this.ownMethods().contains(method) || method.owner() instanceof ClassType ? List.of(method) : this.creator.overloads(method);
 	}
 
 	/**
@@ -1162,7 +1253,7 @@ public class ExpressionCreator {
 	 * reference elsewhere in it: in an assignment, in the block of a switch case, or in a guard.
 	 */
 	private boolean isFunctionInCall(Type type) {
-		return type instanceof FunctionalType && (this.selector.isInside(Feature.CALL) || this.selector.isInside(Feature.LIST_CALL));
+		return type instanceof FunctionalType && (this.callNesting > 0 || this.selector.isInside(Feature.LIST_CALL));
 	}
 
 	private Expression callFunction(Var function, VarsEntry vars, int depth) {
@@ -1179,6 +1270,7 @@ public class ExpressionCreator {
 				out.add(() -> new MethodReferenceExpression(type, null, this.owner(method), method.name()));
 			}
 		}
+		out.addAll(this.classes.references(type, vars));
 		for (MethodReferences.Target target : MethodReferences.LIBRARY_METHODS) {
 			if (MethodReferences.fitsExactly(type, target)) {
 				out.add(() -> new MethodReferenceExpression(type, null, target.owner(), target.name()));
@@ -1402,8 +1494,13 @@ public class ExpressionCreator {
 
 		Options options = new Options();
 		options.add(Feature.PRINT, () -> this.createPrint(vars));
-		if (!modifiable.isEmpty()) {
+		List<Supplier<Expression>> memberFields = this.classes.fields(vars, this.typeCreator::isCreatable, true);
+		if (!modifiable.isEmpty() || !memberFields.isEmpty()) {
 			options.add(Feature.ASSIGN, () -> {
+				if (modifiable.isEmpty() || !memberFields.isEmpty() && this.random.nextInt(3) == 0) {
+					Expression field = this.pick(memberFields).get();
+					return new AssignExpression(field, null, this.createAssigned(field.type(), vars));
+				}
 				Var target = this.pick(modifiable);
 				// modify first, so a lambda in the value can't capture the target
 				Expression targetExpression = target.finalType().isFinal() ? new VariableExpression(target) : this.modify(target);
@@ -1412,13 +1509,22 @@ public class ExpressionCreator {
 				return new AssignExpression(targetExpression, null, value);
 			});
 		}
-		if (!compoundable.isEmpty()) {
-			options.add(Feature.COMPOUND_ASSIGN, () -> this.createCompoundAssign(this.pick(compoundable), vars, DEFAULT_DEPTH));
+		List<Supplier<Expression>> compoundableFields = this.classes.fields(vars, t -> t == BasicType.STRING || this.usableAs(t) != null && isCompoundable(t), true);
+		if (!compoundable.isEmpty() || !compoundableFields.isEmpty()) {
+			options.add(Feature.COMPOUND_ASSIGN, () -> compoundable.isEmpty() || !compoundableFields.isEmpty() && this.random.nextInt(3) == 0
+				? this.createCompoundAssign(this.pick(compoundableFields).get(), vars, DEFAULT_DEPTH)
+				: this.createCompoundAssign(this.pick(compoundable), vars, DEFAULT_DEPTH));
 		}
-		if (!numeric.isEmpty()) {
+		List<Supplier<Expression>> numericFields = this.classes.fields(vars, t -> this.usableAs(t) instanceof PrimitiveTypes p && p.isNumeric(), true);
+		if (!numeric.isEmpty() || !numericFields.isEmpty()) {
 			options.add(Feature.INCREMENT, () -> {
-				Var var = this.pick(numeric);
-				Expression target = var.type() instanceof ArrayType ? this.elementOf(var, vars) : this.modify(var);
+				Expression target;
+				if (numeric.isEmpty() || !numericFields.isEmpty() && this.random.nextInt(3) == 0) {
+					target = this.pick(numericFields).get();
+				} else {
+					Var var = this.pick(numeric);
+					target = var.type() instanceof ArrayType ? this.elementOf(var, vars) : this.modify(var);
+				}
 				return new UnaryOperatorExpression(target, this.pick(List.of(
 					UnaryOperatorExpression.Operator.PRE_INCREMENT, UnaryOperatorExpression.Operator.PRE_DECREMENT,
 					UnaryOperatorExpression.Operator.POST_INCREMENT, UnaryOperatorExpression.Operator.POST_DECREMENT)));
@@ -1430,6 +1536,10 @@ public class ExpressionCreator {
 			.toList();
 		if (!methods.isEmpty()) {
 			options.add(Feature.CALL, () -> this.createCall(this.pick(methods), vars, DEFAULT_DEPTH - 1, false));
+		}
+		List<Supplier<Expression>> memberCalls = this.classes.calls(vars, returned -> true, DEFAULT_DEPTH - 1);
+		if (!memberCalls.isEmpty()) {
+			options.add(Feature.CALL, () -> this.pick(memberCalls).get());
 		}
 		List<Var> lists = readable(vars, ListType.class::isInstance);
 		if (!lists.isEmpty()) {
@@ -1455,21 +1565,16 @@ public class ExpressionCreator {
 	}
 
 	private Expression createCompoundAssign(Var var, VarsEntry vars, int depth) {
-		Expression target;
-		PrimitiveTypes type;
-		if (var.type() instanceof ArrayType array) {
-			target = this.elementOf(var, vars);
-			type = PrimitiveTypes.unboxed(array.base());
-		} else if (var.type() == BasicType.STRING) {
-			target = this.modify(var);
+		// modify first, so a lambda in the value can't capture the target
+		return this.createCompoundAssign(var.type() instanceof ArrayType ? this.elementOf(var, vars) : this.modify(var), vars, depth);
+	}
+
+	private Expression createCompoundAssign(Expression target, VarsEntry vars, int depth) {
+		if (target.type() == BasicType.STRING) {
 			return new AssignExpression(target, BinaryOperatorExpression.Operator.ADD,
 				this.createExpression(this.randomPrintablePrimitiveOrString(), vars, depth));
-		} else {
-			// modify first, so a lambda in the value can't capture the target
-			target = this.modify(var);
-			type = PrimitiveTypes.unboxed(var.type());
 		}
-
+		PrimitiveTypes type = PrimitiveTypes.unboxed(target.type());
 		boolean boxed = target.type() instanceof PrimitiveTypes.Boxed;
 		BinaryOperatorExpression.Operator op;
 		PrimitiveTypes valueType;

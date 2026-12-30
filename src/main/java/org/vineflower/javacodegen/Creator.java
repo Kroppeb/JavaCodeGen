@@ -6,15 +6,19 @@ import org.vineflower.javacodegen.config.Frame;
 import org.vineflower.javacodegen.config.GeneratorConfig;
 import org.jetbrains.annotations.Nullable;
 import org.vineflower.javacodegen.creating.*;
+import org.vineflower.javacodegen.expression.AssignExpression;
 import org.vineflower.javacodegen.expression.CaseLabels;
 import org.vineflower.javacodegen.expression.Expression;
 import org.vineflower.javacodegen.expression.NewExpression;
 import org.vineflower.javacodegen.expression.NewListExpression;
 import org.vineflower.javacodegen.expression.StaticMethodInvocationExpression;
 import org.vineflower.javacodegen.expression.StaticTypes;
+import org.vineflower.javacodegen.expression.ThisExpression;
+import org.vineflower.javacodegen.expression.VariableExpression;
 import org.vineflower.javacodegen.statement.*;
 import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.BasicType;
+import org.vineflower.javacodegen.types.ClassType;
 import org.vineflower.javacodegen.types.EnumType;
 import org.vineflower.javacodegen.types.FunctionalType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
@@ -43,14 +47,21 @@ public class Creator {
 	private static final int MAX_ENUM_CONSTANTS = 5;
 	private static final int MIN_PERMITTED = 2;
 	private static final int MAX_RECORDS = 2;
+	private static final int MAX_CLASSES = 3;
+	private static final int MAX_CLASS_FIELDS = 4;
+	private static final int MAX_CLASS_CONSTRUCTORS = 3;
+	private static final int MAX_CLASS_METHODS = 3;
 	private static final int MAX_FIELDS = 6;
 	private static final int MAX_METHODS = 3;
 	// a call can be in a loop in another method, so big methods would often run out of fuel
 	private static final double METHOD_SIZE = 0.5;
 	private static final double RECORD_MEMBER_SIZE = 0.15;
+	private static final double CLASS_MEMBER_SIZE = 0.2;
 	private final String className;
 	private int statementDepth = 0;
-	// whether the member being generated is static
+	// the nested class that the code being generated is in, null for the class itself, its records and enums
+	private @Nullable NestedClass nested;
+	// whether the code being generated has no this, because the member is static or its constructor calls another one first
 	private boolean inStatic = false;
 	private boolean inCompactConstructor = false;
 
@@ -911,6 +922,9 @@ public class Creator {
 		if (sealed != null && this.selector.maybe(Feature.SEALED_METHOD)) {
 			this.createSealedMethod(sealed);
 		}
+		while (this.members.classes().size() < MAX_CLASSES && this.selector.maybe(Feature.CLASS)) {
+			this.members.add(this.declareClass());
+		}
 		while (this.members.fieldCount() < MAX_FIELDS && this.selector.maybe(Feature.FIELD)) {
 			this.members.add(this.createField());
 		}
@@ -918,9 +932,7 @@ public class Creator {
 		while (this.members.methodCount() < MAX_METHODS && this.selector.maybe(Feature.METHOD)) {
 			this.members.declare(this.declareMethod());
 		}
-		for (Members.Method method : this.members.methods()) {
-			this.members.define(method, this.createBody(method));
-		}
+		this.createBodies();
 
 		this.inStatic = false;
 		VarsEntry root = this.members.visibleFields(false);
@@ -936,6 +948,22 @@ public class Creator {
 			return base instanceof Return || base instanceof Throw;
 		});
 		return new GeneratedMethod(this.members, scope, this.selector.swarmDescription());
+	}
+
+	/**
+	 * The code of the methods and nested classes, which can only call what comes before it here: so there's no recursion.
+	 */
+	private void createBodies() {
+		Deque<Members.Method> methods = new ArrayDeque<>(this.members.methods());
+		Deque<NestedClass> classes = new ArrayDeque<>(this.members.classes());
+		while (!methods.isEmpty() || !classes.isEmpty()) {
+			if (methods.isEmpty() || !classes.isEmpty() && this.random.nextInt(3) != 0) {
+				this.createClassBodies(classes.remove());
+			} else {
+				Members.Method method = methods.remove();
+				this.members.define(method, this.createBody(method));
+			}
+		}
 	}
 
 	private Members.Enum createEnum(@Nullable SealedType sealed) {
@@ -1081,6 +1109,219 @@ public class Creator {
 		return this.members.records();
 	}
 
+	/**
+	 * A nested class without any code.
+	 */
+	private NestedClass declareClass() {
+		List<TypeVariable> typeParameters = this.createTypeParameters(Feature.CLASS_GENERIC);
+		ClassType type = new ClassType("Class" + (this.members.classes().size() + 1), typeParameters, List.copyOf(typeParameters));
+		NestedClass out = new NestedClass(type, !this.selector.maybe(Feature.CLASS_INNER));
+		this.typeCreator.setTypeVariables(typeParameters);
+		try {
+			while (out.fields().size() < MAX_CLASS_FIELDS && this.selector.maybe(Feature.CLASS_FIELD)) {
+				this.declareClassField(out);
+			}
+			int constructors = 0;
+			while (constructors < MAX_CLASS_CONSTRUCTORS && this.selector.maybe(Feature.CLASS_CONSTRUCTOR)) {
+				constructors++;
+			}
+			if (constructors == 0 && !blankFields(out).isEmpty()) {
+				constructors = 1;
+			}
+			for (int i = 0; i < constructors; i++) {
+				this.declareConstructor(out, constructors > 1);
+			}
+			while (out.methods().size() < MAX_CLASS_METHODS && this.selector.maybe(Feature.CLASS_METHOD)) {
+				List<Type> types = this.createParameterTypes(List.of());
+				boolean varargs = this.maybeAddVarargs(types);
+				Type returnType = this.random.nextInt(4) == 0 ? null : this.typeCreator.createType();
+				out.addMethod(new Members.Method(type, "method" + (out.methods().size() + 1), false, List.of(), this.createParameters(types), varargs, returnType),
+					this.selector.maybe(Feature.CLASS_PRIVATE));
+			}
+		} finally {
+			this.typeCreator.setTypeVariables(List.of());
+		}
+		return out;
+	}
+
+	private void declareClassField(NestedClass owner) {
+		// a function in it could end up calling itself
+		Type type = this.random.nextInt(8) == 0 ? owner.type()
+			: Stream.generate(this.typeCreator::createType).filter(candidate -> !FunctionalType.isIn(candidate)).findFirst().orElseThrow();
+		boolean isFinal = this.selector.maybe(Feature.FINAL);
+		boolean constant = isFinal && this.random.nextInt(3) == 0 && (type instanceof PrimitiveTypes || type == BasicType.STRING);
+		Var field = new Var("field" + (owner.fields().size() + 1), type,
+			constant ? FinalType.CONSTANT : isFinal ? FinalType.FINAL : FinalType.NOT_FINAL, Var.Kind.FIELD);
+		owner.addField(field, this.selector.maybe(Feature.CLASS_PRIVATE));
+		if (constant) {
+			owner.initialize(field, type instanceof PrimitiveTypes primitive
+				? this.expressionCreator.createPrimitiveConstantExpression(primitive) : this.expressionCreator.createRandomString(3));
+		}
+	}
+
+	/**
+	 * The final fields that every constructor has to give a value.
+	 */
+	private static List<Var> blankFields(NestedClass owner) {
+		return owner.fields().stream().filter(field -> field.finalType() == FinalType.FINAL).toList();
+	}
+
+	/**
+	 * @param overloaded whether the class has several
+	 */
+	private void declareConstructor(NestedClass owner, boolean overloaded) {
+		List<Type> types;
+		if (!overloaded) {
+			types = this.createParameterTypes(List.of());
+		} else if (owner.constructors().get(0).parameters().isEmpty() || this.random.nextBoolean()) {
+			types = new ArrayList<>(this.createParameterTypes(List.of()).stream().filter(Overloads::isSupported).toList());
+		} else {
+			types = this.createOverload(owner.constructors().get(0), List.of(), List.of());
+		}
+		if (overloaded && owner.hasConstructors()) {
+			this.avoidClash(types, owner.constructors());
+		}
+		boolean varargs = overloaded
+			? !types.isEmpty() && types.get(types.size() - 1) instanceof ArrayType && this.selector.maybe(Feature.METHOD_VARARGS)
+			: this.maybeAddVarargs(types);
+		owner.addConstructor(new Members.Method(owner.type(), owner.type().name(), false, owner.type().typeParameters(), this.createParameters(types), varargs, owner.type()),
+			this.selector.maybe(Feature.CLASS_PRIVATE));
+	}
+
+	private void createClassBodies(NestedClass declaration) {
+		this.nested = declaration;
+		this.typeCreator.setTypeVariables(declaration.type().typeParameters());
+		try (var ignored = this.selector.enter(Feature.METHOD)) {
+			int before = this.random.nextInt(declaration.methods().size() + 1);
+			for (int i = 0; i <= declaration.methods().size(); i++) {
+				if (i == before) {
+					this.createInitialization(declaration);
+				}
+				if (i < declaration.methods().size()) {
+					Members.Method method = declaration.methods().get(i);
+					declaration.define(method, this.createClassMember(method.returnType() == null && this.random.nextBoolean(), method.returnType(),
+						this.classVars(declaration, declaration.fields(), method)));
+				}
+			}
+		} finally {
+			this.nested = null;
+			this.inStatic = false;
+			this.typeCreator.setTypeVariables(List.of());
+		}
+	}
+
+	/**
+	 * Everything that runs when an instance is created.
+	 */
+	private void createInitialization(NestedClass declaration) {
+		List<Var> blank = blankFields(declaration);
+		List<Var> assigned = new ArrayList<>();
+		this.inStatic = false;
+		for (Var field : declaration.fields()) {
+			if (blank.contains(field)) {
+				continue;
+			}
+			if (!declaration.isInitialized(field) && this.random.nextInt(3) != 0) {
+				declaration.initialize(field, this.expressionCreator.createFieldInitializer(field.type(), this.classVars(declaration, assigned, null)));
+			}
+			assigned.add(field);
+		}
+		if (this.random.nextInt(5) == 0) {
+			declaration.setInitializerBlock(this.createBody(true, false, null, this.config.size() * CLASS_MEMBER_SIZE, this.classVars(declaration, assigned, null)));
+		}
+
+		List<Members.Method> constructors = declaration.hasConstructors() ? declaration.constructors() : List.of();
+		for (int i = 0; i < constructors.size(); i++) {
+			Members.Method constructor = constructors.get(i);
+			List<Expression> call = i > 0 && this.random.nextInt(3) == 0 ? this.createConstructorCall(declaration, constructors.subList(0, i), constructor) : null;
+			List<Statement> body = new ArrayList<>();
+			if (call == null) {
+				VarsEntry vars = this.classVars(declaration, assigned, constructor);
+				for (Var field : blank) {
+					body.add(new ExpressionStatement(vars, new AssignExpression(new VariableExpression(field), null, this.expressionCreator.createAssigned(field.type(), vars))));
+				}
+			}
+			body.addAll(this.createClassMember(this.random.nextInt(4) != 0, null, this.classVars(declaration, declaration.fields(), constructor)).statements());
+			declaration.define(constructor, new NestedClass.Constructor(call, body));
+		}
+		declaration.setCreatable();
+	}
+
+	/**
+	 * The arguments of a call of one of these constructors, null when there are none that it can select.
+	 *
+	 * @param caller the constructor that starts with it
+	 */
+	private @Nullable List<Expression> createConstructorCall(NestedClass declaration, List<Members.Method> targets, Members.Method caller) {
+		this.inStatic = true;
+		try {
+			VarsEntry vars = this.classVars(declaration, List.of(), caller);
+			List<MethodInstance> selectable = this.expressionCreator.selectableConstructors(declaration, vars).stream()
+				.filter(instance -> targets.contains(instance.method())).toList();
+			return selectable.isEmpty() ? null
+				: this.expressionCreator.createArguments(declaration.constructors(), selectable.get(this.random.nextInt(selectable.size())), vars, 2);
+		} finally {
+			this.inStatic = false;
+		}
+	}
+
+	private Scope createClassMember(boolean completesNormally, @Nullable Type returnType, VarsEntry vars) {
+		return this.createBody(completesNormally, true, returnType, this.config.size() * CLASS_MEMBER_SIZE, vars);
+	}
+
+	/**
+	 * What code in a nested class can use.
+	 *
+	 * @param fields its own fields that have a value
+	 * @param method for its parameters, or null
+	 */
+	private VarsEntry classVars(NestedClass declaration, List<Var> fields, @Nullable Members.Method method) {
+		VarsEntry out = this.members.visibleFields(!this.hasOuterInstance(), field -> declaration.hidesField(field.name())
+			? new Var((field.kind() == Var.Kind.STATIC_FIELD ? this.className : this.className + ".this") + "." + field.name(), field.type(), field.finalType(), field.kind())
+			: field);
+		fields.forEach(field -> out.create(field, true));
+		if (method != null) {
+			method.parameters().forEach(parameter -> out.create(parameter, true));
+		}
+		return out.freeze();
+	}
+
+	List<NestedClass> classes() {
+		return this.members.classes();
+	}
+
+	NestedClass declaration(ClassType type) {
+		return this.members.declaration(type);
+	}
+
+	/**
+	 * Whether the code being generated has an instance of the generated class itself.
+	 */
+	boolean hasOuterInstance() {
+		return this.nested == null ? !this.inStatic : !this.nested.isStatic();
+	}
+
+	/**
+	 * How the code being generated refers to that instance.
+	 */
+	String outerInstance() {
+		return this.nested == null && !this.expressionCreator.isInAnonymousClass() ? "this" : this.className + ".this";
+	}
+
+	/**
+	 * The instance of the nested class that the code being generated is in, null without one.
+	 */
+	@Nullable ThisExpression self() {
+		return this.nested == null || this.inStatic ? null : new ThisExpression(this.nested.type(), this.expressionCreator.isInAnonymousClass());
+	}
+
+	/**
+	 * Whether a nested class around the code being generated has a method with the same name as one of the generated class.
+	 */
+	boolean isMethodHidden(String name) {
+		return this.nested != null && this.nested.hidesMethod(name);
+	}
+
 	private Members.Field createField() {
 		boolean isStatic = this.random.nextInt(3) == 0;
 		this.inStatic = isStatic;
@@ -1106,28 +1347,40 @@ public class Creator {
 			List<Members.Method> similar = this.members.methods().stream()
 				.filter(method -> Objects.equals(method.owner(), owner) && this.members.overloads(method.name()).stream().allMatch(Overloads::isSupported)).toList();
 			Members.Method overloaded = !similar.isEmpty() && this.selector.maybe(Feature.METHOD_OVERLOAD) ? similar.get(this.random.nextInt(similar.size())) : null;
-			List<Type> types = overloaded == null ? this.createParameterTypes(typeParameters) : this.createOverload(overloaded, typeParameters);
+			List<Type> types = overloaded == null ? this.createParameterTypes(typeParameters) : this.createOverload(overloaded, this.members.overloads(overloaded.name()), typeParameters);
 			boolean varargs;
 			if (overloaded == null) {
-				varargs = this.selector.maybe(Feature.METHOD_VARARGS);
-				if (varargs) {
-					types.add(ArrayType.ofDepth(this.typeCreator.createElementType(), 1));
-				}
+				varargs = this.maybeAddVarargs(types);
 			} else {
 				varargs = !types.isEmpty() && types.get(types.size() - 1) instanceof ArrayType && this.selector.maybe(Feature.METHOD_VARARGS);
 			}
 			Type returnType = this.random.nextInt(4) == 0 ? null
 				: !typeParameters.isEmpty() && this.random.nextInt(3) == 0 ? typeParameters.get(this.random.nextInt(typeParameters.size()))
 				: this.typeCreator.createType();
-			VarsEntry names = new VarsEntry();
-			List<Var> parameters = types.stream().map(type -> type == BasicType.RANDOM
-				? new Var(RANDOM_PARAMETER, type, FinalType.IMPLICIT_FINAL)
-				: new Var(names.nextName(), type, this.chooseFinal())).toList();
+			List<Var> parameters = this.createParameters(types);
 			String name = overloaded == null ? "method" + (this.members.methodCount() + 1) : overloaded.name();
 			return new Members.Method(owner, name, isStatic, typeParameters, parameters, varargs, returnType);
 		} finally {
 			this.typeCreator.setTypeVariables(List.of());
 		}
+	}
+
+	/**
+	 * @return whether it added a last parameter for them
+	 */
+	private boolean maybeAddVarargs(List<Type> types) {
+		boolean varargs = this.selector.maybe(Feature.METHOD_VARARGS);
+		if (varargs) {
+			types.add(ArrayType.ofDepth(this.typeCreator.createElementType(), 1));
+		}
+		return varargs;
+	}
+
+	private List<Var> createParameters(List<Type> types) {
+		VarsEntry names = new VarsEntry();
+		return types.stream().map(type -> type == BasicType.RANDOM
+			? new Var(RANDOM_PARAMETER, type, FinalType.IMPLICIT_FINAL)
+			: new Var(names.nextName(), type, this.chooseFinal())).toList();
 	}
 
 	private List<Type> createParameterTypes(List<TypeVariable> typeParameters) {
@@ -1144,8 +1397,10 @@ public class Creator {
 
 	/**
 	 * The parameters of a method with some of them changed, so that calls of either can be close to selecting the other.
+	 *
+	 * @param others the methods it can't clash with
 	 */
-	private List<Type> createOverload(Members.Method overloaded, List<TypeVariable> typeParameters) {
+	private List<Type> createOverload(Members.Method overloaded, List<Members.Method> others, List<TypeVariable> typeParameters) {
 		List<Type> out = new ArrayList<>();
 		for (Var parameter : overloaded.parameters()) {
 			// a type variable of the other method doesn't exist here
@@ -1160,11 +1415,14 @@ public class Creator {
 				out.add(typeParameters.get(i));
 			}
 		}
-		List<Members.Method> others = this.members.overloads(overloaded.name());
-		while (others.stream().anyMatch(other -> Overloads.clash(out, other.parameters().stream().map(Var::type).toList()))) {
-			out.add(this.typeCreator.createOverloadedType());
-		}
+		this.avoidClash(out, others);
 		return out;
+	}
+
+	private void avoidClash(List<Type> types, List<Members.Method> others) {
+		while (others.stream().anyMatch(other -> Overloads.clash(types, other.parameters().stream().map(Var::type).toList()))) {
+			types.add(this.typeCreator.createOverloadedType());
+		}
 	}
 
 	private Scope createBody(Members.Method method) {
@@ -1194,7 +1452,8 @@ public class Creator {
 	 * The methods that the code being generated can call.
 	 */
 	List<Members.Method> callableMethods() {
-		return this.members.callable(this.inStatic);
+		List<Members.Method> outer = this.members.callable(!this.hasOuterInstance());
+		return this.nested == null || this.inStatic ? outer : Stream.concat(outer.stream(), this.nested.callableOn(this.nested.type()).stream()).toList();
 	}
 
 	List<Members.Method> overloads(Members.Method method) {

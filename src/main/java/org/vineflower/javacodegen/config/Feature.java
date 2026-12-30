@@ -54,6 +54,20 @@ public enum Feature {
 	SEALED("sealed", Group.MAYBE, 0.5, 17),
 	// a method in that interface
 	SEALED_METHOD("sealed.method", Group.MAYBE, 1),
+	// another nested class, up to three
+	CLASS("class", Group.MAYBE, 0.8),
+	// an inner class, which has an instance of the outer one, against a static class
+	CLASS_INNER("class.inner", Group.MAYBE, 1),
+	// another field of a nested class, up to four
+	CLASS_FIELD("class.field", Group.MAYBE, 2),
+	// another constructor of a nested class, up to three
+	CLASS_CONSTRUCTOR("class.constructor", Group.MAYBE, 1),
+	// another method of a nested class, up to three
+	CLASS_METHOD("class.method", Group.MAYBE, 1),
+	// private for a field, constructor or method of a nested class
+	CLASS_PRIVATE("class.private", Group.MAYBE, 0.3),
+	// type parameters for a nested class; only with generic
+	CLASS_GENERIC("class.generic", Group.MAYBE, 0.3),
 	// another field, up to six; 1.5 against 1 gives 1.4 on average
 	FIELD("field", Group.MAYBE, 1.5),
 

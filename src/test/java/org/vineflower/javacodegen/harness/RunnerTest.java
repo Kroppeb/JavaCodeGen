@@ -45,6 +45,8 @@ class RunnerTest {
 		pair("OtherException", "System.out.println(1 / (rnd.nextInt(1) + 0));", "System.out.println(1);");
 		pair("ExtraLoop", counting, counting + "while (rnd != null) { }");
 		pair("LostFieldWrite", "field = rnd; numbers[0] = 1;", "field = rnd; numbers[1] = 1;");
+		String nested = "Nested nested = new Nested(); nested.value = %d; field = nested; } static class Nested { int value; Nested self = this; } void other() {";
+		pair("LostNestedFieldWrite", nested.formatted(1), nested.formatted(0));
 		pair("NeverEnds", "while (rnd != null) { System.out.println(1); }", "while (rnd != null) { System.out.println(1); }");
 		// the fuel error is swallowed by the finally, but the run still counts as not terminating
 		pair("SwallowedFuel", "try { while (rnd != null) { } } finally { return; }", "try { while (rnd != null) { } } finally { return; }");
@@ -151,6 +153,12 @@ class RunnerTest {
 		Runner.Result result = result("LostFieldWrite");
 		assertEquals(Runner.Verdict.MISMATCH, result.verdict());
 		assertTrue(result.detail().contains("numbers = int[] [Integer 1, Integer 0]] -> "), result.detail());
+	}
+
+	@Test
+	void differentFieldsOfANestedObjectAreAMismatch() {
+		Runner.Result result = result("LostNestedFieldWrite");
+		assertEquals(Runner.Verdict.MISMATCH, result.verdict());
 	}
 
 	@Test

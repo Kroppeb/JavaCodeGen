@@ -7,7 +7,7 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
- * A type parameter of a generated method or record.
+ * A type parameter of a generated method, record or class.
  */
 public record TypeVariable(String name, Bound bound) implements Type {
 	public enum Bound {
@@ -87,6 +87,8 @@ public record TypeVariable(String name, Bound bound) implements Type {
 		} else if (type instanceof RecordType record && record.isGeneric()) {
 			return new RecordType(record.name(), substitute(record.typeArguments(), values), record.components().stream()
 				.map(component -> new RecordType.Component(component.name(), substitute(component.type(), values))).toList(), record.parent());
+		} else if (type instanceof ClassType declared && declared.isGeneric()) {
+			return declared.withTypeArguments(substitute(declared.typeArguments(), values));
 		} else if (type instanceof FunctionalType function && !function.typeArguments().isEmpty()) {
 			return new FunctionalType(function.name(), substitute(function.typeArguments(), values), function.method(),
 				substitute(function.parameters(), values), function.returnType() == null ? null : substitute(function.returnType(), values));
@@ -136,6 +138,8 @@ public record TypeVariable(String name, Bound bound) implements Type {
 			return List.of(list.element());
 		} else if (type instanceof RecordType record) {
 			return record.typeArguments();
+		} else if (type instanceof ClassType declared) {
+			return declared.typeArguments();
 		} else if (type instanceof WildcardType wildcard) {
 			return wildcard.bound() == null ? List.of() : List.of(wildcard.bound());
 		}
@@ -145,6 +149,8 @@ public record TypeVariable(String name, Bound bound) implements Type {
 	private static String erasedName(Type type) {
 		if (type instanceof RecordType record) {
 			return record.name();
+		} else if (type instanceof ClassType declared) {
+			return declared.name();
 		} else if (type instanceof WildcardType wildcard) {
 			return wildcard.kind().name();
 		}

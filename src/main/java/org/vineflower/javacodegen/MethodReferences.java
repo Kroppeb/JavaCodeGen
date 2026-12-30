@@ -155,6 +155,15 @@ final class MethodReferences {
 		return fits(type, method.parameters().stream().map(parameter -> parameter.type()).toList(), method.varargs(), method.returnType());
 	}
 
+	/**
+	 * Whether a reference by class name does, with the receiver as the first argument.
+	 */
+	static boolean fitsUnbound(FunctionalType type, Type receiver, Members.Method method) {
+		List<Type> parameters = new ArrayList<>(List.of(receiver));
+		method.parameters().forEach(parameter -> parameters.add(parameter.type()));
+		return fits(type, parameters, method.varargs(), method.returnType());
+	}
+
 	private static boolean fits(FunctionalType type, List<Type> parameters, boolean varargs, Type returnType) {
 		// any result can be discarded
 		return (type.returnType() == null || returnType != null && converts(returnType, type.returnType()))

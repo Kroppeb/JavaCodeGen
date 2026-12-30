@@ -5,6 +5,7 @@ import org.vineflower.javacodegen.expression.Expression;
 import org.vineflower.javacodegen.statement.Scope;
 import org.vineflower.javacodegen.statement.Statement;
 import org.vineflower.javacodegen.types.ArrayType;
+import org.vineflower.javacodegen.types.ClassType;
 import org.vineflower.javacodegen.types.EnumType;
 import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.SealedType;
@@ -19,6 +20,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.UnaryOperator;
 
 /**
  * What the class being generated has besides its test method, in the order of declaration.
@@ -26,6 +28,7 @@ import java.util.Objects;
 public final class Members {
 	private final List<RecordType> records = new ArrayList<>();
 	private final List<Enum> enums = new ArrayList<>();
+	private final List<NestedClass> classes = new ArrayList<>();
 	private final List<Field> fields = new ArrayList<>();
 	private final List<Method> methods = new ArrayList<>();
 	private final Map<Method, Scope> bodies = new HashMap<>();
@@ -85,12 +88,14 @@ public final class Members {
 	}
 
 	/**
-	 * @param owner      the record it's declared in, null for the class itself
+	 * Also a constructor of a class, which returns that class and has its type parameters.
+	 *
+	 * @param owner      the record or class it's declared in, null for the generated class itself
 	 * @param typeParameters empty for a method that isn't generic
 	 * @param varargs    whether the last parameter, an array, is declared as {@code T...}
 	 * @param returnType null for void
 	 */
-	public record Method(@Nullable RecordType owner, String name, boolean isStatic, List<TypeVariable> typeParameters, List<Var> parameters, boolean varargs, Type returnType) {
+	public record Method(@Nullable Type owner, String name, boolean isStatic, List<TypeVariable> typeParameters, List<Var> parameters, boolean varargs, Type returnType) {
 		/**
 		 * @param result returned after the body, or null
 		 */
@@ -104,7 +109,20 @@ public final class Members {
 			} else {
 				this.returnType.javaLike(builder);
 			}
-			builder.append(' ').append(this.name).append('(');
+			builder.append(' ').append(this.name);
+			this.parametersJavaLike(builder);
+			builder.append(" {\n");
+			body.forEach(statement -> statement.javaLike(builder, indentation + "\t"));
+			if (result != null) {
+				builder.append(indentation).append("\treturn ");
+				result.javaLike(builder);
+				builder.append(";\n");
+			}
+			builder.append(indentation).append("}\n\n");
+		}
+
+		void parametersJavaLike(StringBuilder builder) {
+			builder.append('(');
 			for (int i = 0; i < this.parameters.size(); i++) {
 				Var parameter = this.parameters.get(i);
 				if (i > 0) {
@@ -121,14 +139,16 @@ public final class Members {
 				}
 				builder.append(' ').append(parameter.name());
 			}
-			builder.append(") {\n");
-			body.forEach(statement -> statement.javaLike(builder, indentation + "\t"));
-			if (result != null) {
-				builder.append(indentation).append("\treturn ");
-				result.javaLike(builder);
-				builder.append(";\n");
-			}
-			builder.append(indentation).append("}\n\n");
+			builder.append(')');
+		}
+
+		/**
+		 * As a member of a class with these values for its type parameters.
+		 */
+		Method substitute(Type owner, Map<TypeVariable, Type> values) {
+			return new Method(owner, this.name, this.isStatic, this.typeParameters, this.parameters.stream()
+				.map(parameter -> new Var(parameter.name(), TypeVariable.substitute(parameter.type(), values), parameter.finalType())).toList(),
+				this.varargs, this.returnType == null ? null : TypeVariable.substitute(this.returnType, values));
 		}
 	}
 
@@ -190,6 +210,21 @@ public final class Members {
 		return result == null ? null : result.toJava();
 	}
 
+	void add(NestedClass declaration) {
+		this.classes.add(declaration);
+	}
+
+	/**
+	 * The classes declared so far.
+	 */
+	List<NestedClass> classes() {
+		return Collections.unmodifiableList(this.classes);
+	}
+
+	NestedClass declaration(ClassType type) {
+		return this.classes.stream().filter(declaration -> declaration.type().name().equals(type.name())).findFirst().orElseThrow();
+	}
+
 	int fieldCount() {
 		return this.fields.size();
 	}
@@ -239,11 +274,18 @@ public final class Members {
 	 * The fields declared so far that code in a static or instance member can use.
 	 */
 	VarsEntry visibleFields(boolean isStatic) {
+		return this.visibleFields(isStatic, UnaryOperator.identity());
+	}
+
+	/**
+	 * @param access how code refers to a field
+	 */
+	VarsEntry visibleFields(boolean isStatic, UnaryOperator<Var> access) {
 		VarsEntry out = new VarsEntry();
 		for (Field field : this.fields) {
 			if (!isStatic || field.var().kind() == Var.Kind.STATIC_FIELD) {
 				// a field without an initializer has its default value
-				out.create(field.var(), true);
+				out.create(access.apply(field.var()), true);
 			}
 		}
 		return out;
@@ -260,6 +302,7 @@ public final class Members {
 			this.methodsJavaLike(type, body, indentation + "\t");
 			type.declarationJavaLike(this.implementation(type), body.toString(), builder, indentation);
 		}
+		this.classes.forEach(declaration -> declaration.javaLike(builder, indentation));
 		this.fields.forEach(field -> field.javaLike(builder, indentation));
 		if (!this.fields.isEmpty()) {
 			builder.append('\n');

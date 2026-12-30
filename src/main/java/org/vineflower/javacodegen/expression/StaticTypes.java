@@ -41,6 +41,8 @@ public final class StaticTypes {
 			return variable.var().finalType() == FinalType.IMPLICIT_FINAL && !variable.var().isField() ? null : variable.type();
 		} else if (expression instanceof NewRecordExpression record) {
 			return record.diamond() ? null : record.type();
+		} else if (expression instanceof NewClassExpression instance) {
+			return instance.diamond() ? null : instance.type();
 		} else if (expression instanceof NewListExpression) {
 			// an ArrayList
 			return null;

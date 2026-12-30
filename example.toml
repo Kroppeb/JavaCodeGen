@@ -99,6 +99,18 @@
 # "sealed" = 0.5  # Java 17+
 # A method in that interface, which each of them implements.
 # "sealed.method" = 1  # Java 17+
+# Another nested class, up to 3, used as a type like the others.
+# "class" = 0.8
+# An inner class, which can use the instance of the outer class, rather than a static class.
+# "class.inner" = 1
+# Another field of a nested class, up to 4.
+# "class.field" = 2
+# Another constructor of a nested class, up to 3. Some call an earlier one with `this(...)`.
+# "class.constructor" = 1
+# Another method of a nested class, up to 3.
+# "class.method" = 1
+# `private` for a field, constructor or method of a nested class.
+# "class.private" = 0.3
 # Another field in the class, up to 6. Statements and expressions use fields like local variables.
 # "field" = 1.5
 # Another field of an anonymous class, up to 2.
@@ -168,10 +180,11 @@
 # "generic" = 0.15
 # A for-each over a List rather than an array; only with "generic".
 # "foreach.list" = 1
-# Type parameters for a method or record of the class, `<T> T method1(T a, List<T> b)` and
-# `record Record1<T>(T part1)`; only with "generic".
+# Type parameters for a method, record or nested class of the class, `<T> T method1(T a, List<T> b)`,
+# `record Record1<T>(T part1)` and `class Class1<T>`; only with "generic".
 # "method.generic" = 0.3
 # "record.generic" = 0.3  # Java 16+
+# "class.generic" = 0.3
 # A bound on such a type parameter: `<T extends Number>`, `<T extends Comparable<T>>` or both.
 # "generic.bound" = 0.7
 # A wildcard as a type argument: `List<? extends Number>`, `Consumer<? super Integer>`.
@@ -189,7 +202,7 @@
 # fallthrough (a case that falls into the next), tryBlock, catch, finally, sync, lambda, anonymous, switchExpr,
 # varDef (a local's initializer, also of a for), guard (the condition after when). Some chosen features
 # are constructs too, with their options:
-# - method, a method other than the test method or a constructor or accessor of a record, with method.varargs and method.overload
+# - method, a method other than the test method, a constructor, or an accessor of a record, with method.varargs and method.overload
 # - try, with try.finally, try.resource, catch.multi, catch.extra, catch.throwable
 # - the switch kinds: switch.string, switch.int, switch.enum, switch.pattern, with switch.empty,
 #   switch.nullAfterPattern, switch.defaultOnly, switch.multiPattern and switch.guard

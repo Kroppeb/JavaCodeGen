@@ -6,12 +6,14 @@ import org.vineflower.javacodegen.expression.LambdaExpression;
 import org.vineflower.javacodegen.expression.LiteralExpression;
 import org.vineflower.javacodegen.expression.MethodCallExpression;
 import org.vineflower.javacodegen.expression.MethodReferenceExpression;
+import org.vineflower.javacodegen.expression.NewClassExpression;
 import org.vineflower.javacodegen.expression.NewListExpression;
 import org.vineflower.javacodegen.expression.NewRecordExpression;
 import org.vineflower.javacodegen.expression.SwitchExpression;
 import org.vineflower.javacodegen.expression.TernaryExpression;
 import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.BasicType;
+import org.vineflower.javacodegen.types.ClassType;
 import org.vineflower.javacodegen.types.EnumType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
@@ -33,13 +35,13 @@ final class Overloads {
 	}
 
 	/**
-	 * Whether a method with such a parameter can be overloaded. Lists, functions and generic records can't be:
+	 * Whether a method with such a parameter can be overloaded. Lists, functions and generic records or classes can't be:
 	 * for those the selection also depends on the lambdas and type arguments that are inferred.
 	 */
 	static boolean isSupported(Type parameter) {
 		Type base = parameter instanceof ArrayType array ? array.base() : parameter;
 		return base instanceof PrimitiveTypes || base instanceof PrimitiveTypes.Boxed || base instanceof BasicType || base instanceof EnumType || base instanceof SealedType
-			|| base instanceof RecordType record && !record.isGeneric()
+			|| base instanceof RecordType record && !record.isGeneric() || base instanceof ClassType declared && !declared.isGeneric()
 			|| parameter instanceof TypeVariable;
 	}
 
@@ -75,7 +77,8 @@ final class Overloads {
 		boolean unknown = argument instanceof LiteralExpression literal && literal.value() == null
 			|| argument instanceof TernaryExpression || argument instanceof SwitchExpression
 			|| argument instanceof LambdaExpression || argument instanceof MethodReferenceExpression
-			|| argument instanceof NewListExpression || argument instanceof NewRecordExpression record && record.type().isGeneric();
+			|| argument instanceof NewListExpression || argument instanceof NewRecordExpression record && record.type().isGeneric()
+			|| argument instanceof NewClassExpression instance && instance.type().isGeneric();
 		return unknown ? null : argument.type();
 	}
 
@@ -136,15 +139,20 @@ final class Overloads {
 			List<Members.Method> applicable = overloads.stream().filter(method -> phase.isApplicable(method, typeArguments, arguments)).toList();
 			if (!applicable.isEmpty()) {
 				return applicable.contains(target)
-					&& applicable.stream().allMatch(other -> other == target || phase != Phase.VARIABLE_ARITY && isMoreSpecific(target, other) && !isMoreSpecific(other, target));
+					&& applicable.stream().allMatch(other -> other == target || phase != Phase.VARIABLE_ARITY
+						&& isMoreSpecific(target, other, typeArguments) && !isMoreSpecific(other, target, typeArguments));
 			}
 		}
 		return false;
 	}
 
-	private static boolean isMoreSpecific(Members.Method method, Members.Method other) {
-		List<Type> from = parameters(method, List.of());
-		List<Type> to = parameters(other, List.of());
+	/**
+	 * @param typeArguments only matter for constructors: those of a class are known here, those of a method aren't used
+	 */
+	private static boolean isMoreSpecific(Members.Method method, Members.Method other, List<Type> typeArguments) {
+		List<Type> known = method.owner() instanceof ClassType ? typeArguments : List.of();
+		List<Type> from = parameters(method, known);
+		List<Type> to = parameters(other, known);
 		return allMatch(from, to, Overloads::isSubtype) && isInferable(from, to);
 	}
 

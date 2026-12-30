@@ -3,10 +3,14 @@ package org.vineflower.javacodegen.harness;
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.net.URLClassLoader;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Describes the fields of a class after a run, so that a lost or wrong write to one is noticed even when it is never printed.
@@ -15,6 +19,9 @@ final class FieldValues {
 	private static final int MAX_DEPTH = 6;
 	private static final int MAX_TEXT = 1000;
 
+	// instances of the nested classes, which can refer to each other
+	private final Set<Object> described = Collections.newSetFromMap(new IdentityHashMap<>());
+
 	private FieldValues() {
 	}
 
@@ -22,11 +29,12 @@ final class FieldValues {
 	 * @param instance null when the constructor didn't finish, which leaves only the static fields
 	 */
 	static List<String> of(Class<?> type, Object instance) throws ReflectiveOperationException {
+		FieldValues values = new FieldValues();
 		List<String> out = new ArrayList<>();
 		for (Field field : sortedFields(type)) {
 			boolean isStatic = Modifier.isStatic(field.getModifiers());
 			if (isStatic || instance != null) {
-				out.add(field.getName() + " = " + describe(field.get(isStatic ? null : instance), MAX_DEPTH));
+				out.add(field.getName() + " = " + values.describe(field.get(isStatic ? null : instance), MAX_DEPTH));
 			}
 		}
 		return out;
@@ -44,7 +52,7 @@ final class FieldValues {
 	/**
 	 * Only the class name for objects whose text can contain an identity hash code.
 	 */
-	private static String describe(Object value, int depth) throws ReflectiveOperationException {
+	private String describe(Object value, int depth) throws ReflectiveOperationException {
 		if (value == null) {
 			return "null";
 		}
@@ -60,22 +68,23 @@ final class FieldValues {
 		if (type.isArray() && depth > 0) {
 			List<String> elements = new ArrayList<>();
 			for (int i = 0; i < Array.getLength(value); i++) {
-				elements.add(describe(Array.get(value, i), depth - 1));
+				elements.add(this.describe(Array.get(value, i), depth - 1));
 			}
 			return type.getSimpleName() + " " + elements;
 		}
 		if (value instanceof List<?> list && depth > 0) {
 			List<String> elements = new ArrayList<>();
 			for (Object element : list) {
-				elements.add(describe(element, depth - 1));
+				elements.add(this.describe(element, depth - 1));
 			}
 			return type.getSimpleName() + " " + elements;
 		}
-		if (type.isRecord() && depth > 0) {
+		boolean nested = type.isMemberClass() && type.getClassLoader() instanceof URLClassLoader && !type.isRecord();
+		if ((type.isRecord() || nested && this.described.add(value)) && depth > 0) {
 			List<String> components = new ArrayList<>();
 			for (Field field : sortedFields(type)) {
 				if (!Modifier.isStatic(field.getModifiers())) {
-					components.add(field.getName() + " = " + describe(field.get(value), depth - 1));
+					components.add(field.getName() + " = " + this.describe(field.get(value), depth - 1));
 				}
 			}
 			return type.getSimpleName() + " " + components;

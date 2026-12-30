@@ -69,6 +69,7 @@ public interface Type {
 	 */
 	static boolean isParameterized(Type type) {
 		return type instanceof ListType || type instanceof TypeVariable || type instanceof RecordType record && record.isGeneric()
+			|| type instanceof ClassType declared && declared.isGeneric()
 			|| type instanceof FunctionalType functional && !functional.typeArguments().isEmpty();
 	}
 }
