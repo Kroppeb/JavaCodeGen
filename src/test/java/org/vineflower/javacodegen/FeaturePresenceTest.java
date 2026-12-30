@@ -70,6 +70,9 @@ class FeaturePresenceTest {
 			Arguments.of(Feature.CLASS_PRIVATE, nestedClass(type -> type.getMembers().stream()
 				.anyMatch(member -> member instanceof MethodTree method && method.getModifiers().getFlags().contains(Modifier.PRIVATE)))),
 			Arguments.of(Feature.CLASS_GENERIC, nestedClass(type -> !type.getTypeParameters().isEmpty())),
+			Arguments.of(Feature.LOCAL_CLASS, isLocal(Tree.Kind.CLASS)),
+			Arguments.of(Feature.LOCAL_RECORD, isLocal(Tree.Kind.RECORD)),
+			Arguments.of(Feature.LOCAL_ENUM, isLocal(Tree.Kind.ENUM)),
 			// used by the code, rather than only declared
 			Arguments.of(Feature.FIELD, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.IDENTIFIER).stream()
 				.anyMatch(p -> p.getLeaf().toString().startsWith("field"))),
@@ -230,6 +233,10 @@ class FeaturePresenceTest {
 		return unit -> SourceTrees.find(unit, kind).stream().anyMatch(p -> p.getLeaf().toString().matches(text));
 	}
 
+	private static Predicate<CompilationUnitTree> isLocal(Tree.Kind kind) {
+		return unit -> SourceTrees.find(unit, kind).stream().anyMatch(p -> p.getParentPath().getLeaf().getKind() == Tree.Kind.BLOCK);
+	}
+
 	private static Predicate<CompilationUnitTree> nestedClass(Predicate<ClassTree> filter) {
 		return unit -> SourceTrees.find(unit, Tree.Kind.CLASS).stream().map(p -> (ClassTree) p.getLeaf())
 			.anyMatch(type -> type.getSimpleName().toString().startsWith("Class") && filter.test(type));
@@ -264,8 +271,10 @@ class FeaturePresenceTest {
 	}
 
 	private static boolean hasOverride(CompilationUnitTree unit) {
-		Map<String, ClassTree> classes = SourceTrees.find(unit, Tree.Kind.CLASS).stream().map(p -> (ClassTree) p.getLeaf())
-			.filter(type -> !type.getSimpleName().isEmpty()).collect(Collectors.toMap(type -> type.getSimpleName().toString(), type -> type));
+		Map<String, ClassTree> classes = SourceTrees.find(unit, Tree.Kind.CLASS).stream()
+			// local classes of different methods can have the same name
+			.filter(p -> p.getParentPath().getLeaf().getKind() == Tree.Kind.CLASS).map(p -> (ClassTree) p.getLeaf())
+			.collect(Collectors.toMap(type -> type.getSimpleName().toString(), type -> type));
 		return classes.values().stream().filter(type -> type.getExtendsClause() != null).anyMatch(type -> {
 			Set<String> inherited = methodNames(classes.get(type.getExtendsClause().toString().replaceAll("<.*", "")));
 			return methodNames(type).stream().anyMatch(inherited::contains);

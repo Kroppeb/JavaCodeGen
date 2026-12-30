@@ -44,6 +44,10 @@ public final class TypeCreator {
 		this.typeVariables = typeVariables;
 	}
 
+	List<TypeVariable> typeVariables() {
+		return this.typeVariables;
+	}
+
 	public Type createType() {
 		if (!this.typeVariables.isEmpty() && this.random.nextInt(4) == 0) {
 			return this.pick(this.typeVariables);
@@ -53,7 +57,7 @@ public final class TypeCreator {
 			if (!generic.isEmpty() && this.random.nextInt(3) == 0) {
 				return this.withTypeArguments(this.pick(generic));
 			}
-			List<ClassType> genericClasses = this.classes().filter(ClassType::isGeneric).toList();
+			List<ClassType> genericClasses = this.members.classes().stream().filter(declaration -> !declaration.isReifiable()).map(NestedClass::type).toList();
 			if (!genericClasses.isEmpty() && this.random.nextInt(3) == 0) {
 				return this.withTypeArguments(this.pick(genericClasses));
 			}
@@ -235,7 +239,14 @@ public final class TypeCreator {
 	 * The classes that aren't generic, see {@link #plainRecords}.
 	 */
 	private List<ClassType> plainClasses() {
-		return this.classes().filter(type -> !type.isGeneric()).toList();
+		return this.members.classes().stream().filter(NestedClass::isReifiable).map(NestedClass::type).toList();
+	}
+
+	/**
+	 * Whether an array can have elements of this type.
+	 */
+	boolean isReifiable(Type type) {
+		return !Type.isParameterized(type) && !(type instanceof ClassType declared && !this.members.declaration(declared).isReifiable());
 	}
 
 	/**

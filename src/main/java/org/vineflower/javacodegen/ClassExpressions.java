@@ -50,7 +50,8 @@ final class ClassExpressions {
 	}
 
 	private boolean isCreatable(NestedClass declaration) {
-		return !declaration.isAbstract() && declaration.isInitializable() && (declaration.isStatic() || this.creator.hasOuterInstance());
+		return !declaration.isAbstract() && declaration.isInitializable() && !this.creator.isIsolated() && !this.creator.isUncreatable(declaration)
+			&& (declaration.isStatic() || this.creator.hasOuterInstance());
 	}
 
 	/**
@@ -81,7 +82,7 @@ final class ClassExpressions {
 		List<Expression> arguments = this.expressions.createArguments(declaration.constructors(), constructor, vars, depth - 1);
 		boolean diamond = typed && type.isGeneric() && declaration.constructors().size() == 1 && allowsDiamond(constructor.method())
 			&& type.typeArguments().stream().noneMatch(WildcardType::isIn) && ExpressionCreator.areInferable(constructor.method(), arguments) && this.random.nextInt(3) != 0;
-		String outer = !declaration.isStatic() && this.random.nextInt(4) == 0 ? this.creator.outerInstance() : null;
+		String outer = !declaration.isStatic() && !declaration.isLocal() && this.random.nextInt(4) == 0 ? this.creator.outerInstance() : null;
 		return new NewClassExpression(type, outer, diamond, arguments);
 	}
 
@@ -161,6 +162,9 @@ final class ClassExpressions {
 	 */
 	List<Supplier<Expression>> calls(VarsEntry vars, Predicate<@Nullable Type> filter, int depth) {
 		List<Supplier<Expression>> out = new ArrayList<>();
+		if (this.creator.isIsolated()) {
+			return out;
+		}
 		for (Var instance : instances(vars)) {
 			for (Members.Method method : this.callable(instance)) {
 				if (filter.test(method.returnType()) && ExpressionCreator.hasRandomFor(method, vars)) {

@@ -70,6 +70,8 @@ public class ExpressionCreator {
 	private int callNesting = 0;
 	// For every lambda and anonymous class being generated, the variables it can see from outside.
 	private final List<Set<Var>> lambdaOuterVars = new ArrayList<>();
+	// identifies the lambda directly around the code being generated, null when that is a method
+	private @Nullable Object lambda;
 	// For every anonymous class being generated, its methods so far besides the one it implements.
 	private final List<List<Members.Method>> anonymousMethods = new ArrayList<>();
 
@@ -378,9 +380,9 @@ public class ExpressionCreator {
 			if (!constructors.isEmpty()) {
 				options.add(depth > 0 ? 2 : 0.5, () -> this.classes.create(declared, constructors, vars, depth, true));
 			}
-			ThisExpression self = this.creator.self();
-			if (self != null && Type.isSubtype(self.type(), type)) {
-				options.add(0.5, () -> self);
+			List<ThisExpression> instances = this.creator.enclosingInstances().stream().filter(self -> Type.isSubtype(self.type(), type)).toList();
+			if (!instances.isEmpty()) {
+				options.add(0.5, () -> this.pick(instances));
 			}
 			// a constructor of a subclass can take an instance of the superclass
 			List<Supplier<Expression>> subclasses = depth > 0 ? this.classes.subclasses(declared, vars, depth) : List.of();
@@ -1046,7 +1048,7 @@ public class ExpressionCreator {
 		} else if (this.ownMethods().contains(method)) {
 			return "this";
 		} else if (method.owner() instanceof ClassType) {
-			return this.creator.self().toJava();
+			return this.creator.receiver(method).toJava();
 		}
 		return this.creator.outerInstance();
 	}
@@ -1378,7 +1380,7 @@ public class ExpressionCreator {
 	/**
 	 * The variables that a lambda or anonymous class can read.
 	 */
-	private static VarsEntry capturable(VarsEntry vars) {
+	static VarsEntry capturable(VarsEntry vars) {
 		VarsEntry out = new VarsEntry();
 		vars.vars.forEach((var, state) -> {
 			// captured variables have to be effectively final, so only definitely assigned ones that are never modified
@@ -1387,6 +1389,32 @@ public class ExpressionCreator {
 			}
 		});
 		return out;
+	}
+
+	/**
+	 * Generates the code of a local class or record.
+	 *
+	 * @param outer what it can use from outside, to track which of the variables it captures
+	 */
+	void inLocalType(VarsEntry outer, Runnable generation) {
+		List<List<Members.Method>> surrounding = List.copyOf(this.anonymousMethods);
+		this.anonymousMethods.clear();
+		this.lambdaOuterVars.add(new HashSet<>(outer.vars.keySet()));
+		Object surroundingLambda = this.lambda;
+		this.lambda = null;
+		this.bodyNesting++;
+		try {
+			generation.run();
+		} finally {
+			this.bodyNesting--;
+			this.lambda = surroundingLambda;
+			this.lambdaOuterVars.remove(this.lambdaOuterVars.size() - 1);
+			this.anonymousMethods.addAll(surrounding);
+		}
+	}
+
+	@Nullable Object lambda() {
+		return this.lambda;
 	}
 
 	private FunctionalType createObjectType(@Nullable Type returnType) {
@@ -1410,6 +1438,8 @@ public class ExpressionCreator {
 
 		this.lambdaOuterVars.add(new HashSet<>(members.vars.keySet()));
 		this.anonymousMethods.add(ownMethods);
+		Object surroundingLambda = this.lambda;
+		this.lambda = null;
 		try (var ignored = this.selector.enter(Frame.ANONYMOUS)) {
 			while (fields.size() < MAX_ANONYMOUS_MEMBERS && this.selector.maybe(Feature.ANONYMOUS_FIELD)) {
 				Type fieldType = this.typeCreator.createType();
@@ -1435,6 +1465,7 @@ public class ExpressionCreator {
 			}
 			methods.add(this.createAnonymousMethod(type, type.method(), members, depth));
 		} finally {
+			this.lambda = surroundingLambda;
 			this.lambdaOuterVars.remove(this.lambdaOuterVars.size() - 1);
 			this.anonymousMethods.remove(this.anonymousMethods.size() - 1);
 		}
@@ -1473,6 +1504,8 @@ public class ExpressionCreator {
 		boolean varParameters = !parameters.isEmpty() && this.javaVersion() >= 11 && this.selector.maybe(Feature.VAR);
 
 		this.lambdaOuterVars.add(outer);
+		Object surroundingLambda = this.lambda;
+		this.lambda = new Object();
 		try (var ignored = this.selector.enter(Frame.LAMBDA)) {
 			if (type.returnType() == null) {
 				Scope block = this.creator.createBody(this.random.nextInt(4) != 0, true, null, BODY_SIZE, body);
@@ -1486,6 +1519,7 @@ public class ExpressionCreator {
 				return new LambdaExpression(type, parameters, varParameters, null, block.statements(), result);
 			}
 		} finally {
+			this.lambda = surroundingLambda;
 			this.lambdaOuterVars.remove(this.lambdaOuterVars.size() - 1);
 		}
 	}

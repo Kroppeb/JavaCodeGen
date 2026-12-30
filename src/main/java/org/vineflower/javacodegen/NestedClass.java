@@ -8,6 +8,7 @@ import org.vineflower.javacodegen.types.ClassType;
 import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.types.TypeVariable;
 import org.vineflower.javacodegen.vars.Var;
+import org.vineflower.javacodegen.vars.VarsEntry;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -16,9 +17,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
- * A static or inner class of the generated class. All of its members are declared before any gets its code.
+ * A static or inner class of the generated class, or a local class. All of its members are declared before any gets its code.
  */
 final class NestedClass {
 	/**
@@ -33,7 +35,21 @@ final class NestedClass {
 	record ConstructorCall(String keyword, List<Expression> arguments) {
 	}
 
+	/**
+	 * Where a local class is declared.
+	 *
+	 * @param instance      the class it has an instance of besides the generated class itself, or null
+	 * @param around        the innermost class around it, whose members it can hide; also without an instance of that
+	 * @param vars          what its code can use, all of them effectively final locals or fields
+	 * @param typeVariables those of the class and method around it
+	 * @param reifiable     whether a value can be tested for it, not when it's in an instance of a generic class
+	 * @param lambda        identifies the lambda directly around it, or null
+	 */
+	record Surroundings(@Nullable NestedClass instance, @Nullable NestedClass around, VarsEntry vars, List<TypeVariable> typeVariables, boolean reifiable, @Nullable Object lambda) {
+	}
+
 	private final ClassType type;
+	private final @Nullable Surroundings surroundings;
 	private final @Nullable NestedClass parent;
 	private final List<NestedClass> children = new ArrayList<>();
 	private boolean isAbstract = false;
@@ -50,10 +66,12 @@ final class NestedClass {
 	private final Set<Object> privateMembers = new HashSet<>();
 
 	/**
-	 * @param type   with its type parameters as type arguments
-	 * @param parent what it extends, or null
+	 * @param type         with its type parameters as type arguments
+	 * @param parent       what it extends, or null
+	 * @param surroundings null for a class that isn't local
 	 */
-	NestedClass(ClassType type, @Nullable NestedClass parent, boolean isStatic) {
+	NestedClass(ClassType type, @Nullable NestedClass parent, boolean isStatic, @Nullable Surroundings surroundings) {
+		this.surroundings = surroundings;
 		this.type = type;
 		this.parent = parent;
 		if (parent != null) {
@@ -66,8 +84,49 @@ final class NestedClass {
 		return this.type;
 	}
 
+	@Nullable Surroundings surroundings() {
+		return this.surroundings;
+	}
+
+	boolean isLocal() {
+		return this.surroundings != null;
+	}
+
+	/**
+	 * Whether an array can have it as its elements and an Object can be tested for it.
+	 */
+	boolean isReifiable() {
+		return !this.type.isGeneric() && (this.surroundings == null || this.surroundings.reifiable());
+	}
+
+	/**
+	 * The innermost class around this one, or null.
+	 */
+	@Nullable NestedClass around() {
+		return this.surroundings == null ? null : this.surroundings.around();
+	}
+
+	/**
+	 * The innermost class around this one that it has an instance of besides the generated class itself, or null.
+	 */
+	@Nullable NestedClass enclosingInstance() {
+		return this.surroundings == null ? null : this.surroundings.instance();
+	}
+
+	/**
+	 * Its own and those of the code around it.
+	 */
+	List<TypeVariable> visibleTypeVariables() {
+		return this.surroundings == null ? this.type.typeParameters()
+			: Stream.concat(this.surroundings.typeVariables().stream(), this.type.typeParameters().stream()).toList();
+	}
+
 	@Nullable NestedClass parent() {
 		return this.parent;
+	}
+
+	boolean isSameOrSuperclassOf(NestedClass other) {
+		return other == this || other.parent != null && this.isSameOrSuperclassOf(other.parent);
 	}
 
 	List<NestedClass> children() {
@@ -157,6 +216,15 @@ final class NestedClass {
 
 	boolean isAbstract(Members.Method method) {
 		return this.abstractMethods.contains(method);
+	}
+
+	/**
+	 * Whether a subclass that isn't abstract has to implement this method.
+	 */
+	boolean leavesAbstract(String name) {
+		return this.declaresMethod(name)
+			? this.abstractMethods.stream().anyMatch(method -> method.name().equals(name))
+			: this.parent != null && this.parent.leavesAbstract(name);
 	}
 
 	/**
@@ -278,7 +346,7 @@ final class NestedClass {
 	}
 
 	void javaLike(StringBuilder builder, String indentation) {
-		builder.append(indentation).append(this.isStatic ? "static " : "").append(this.isAbstract ? "abstract " : "").append("class ").append(this.type.name());
+		builder.append(indentation).append(this.isStatic && !this.isLocal() ? "static " : "").append(this.isAbstract ? "abstract " : "").append("class ").append(this.type.name());
 		if (this.type.isGeneric()) {
 			builder.append(TypeVariable.declaration(this.type.typeParameters()));
 		}

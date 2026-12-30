@@ -64,7 +64,15 @@ public class Creator {
 	private @Nullable NestedClass nested;
 	// whether the code being generated has no this, because the member is static or its constructor calls another one first
 	private boolean inStatic = false;
+	// also in a local class in one
 	private boolean inCompactConstructor = false;
+	// the innermost class around a local record or enum, whose members hide those of the generated class; nested is null there
+	private @Nullable NestedClass around;
+	// whether it can't call any generated code
+	private boolean isolated = false;
+	// local classes that the code being generated can't extend or create an instance of
+	private Set<NestedClass> uncreatable = Set.of();
+	private final LocalTypeCreator localTypes;
 
 	public Creator(String className, GeneratorConfig config, long seed) {
 		this.className = className;
@@ -74,6 +82,7 @@ public class Creator {
 		this.typeCreator = new TypeCreator(new Random(this.random.nextLong()), this.selector, this.members);
 		this.expressionCreator = new ExpressionCreator(new Random(this.random.nextLong()), this.selector, this.typeCreator);
 		this.expressionCreator.setCreator(this);
+		this.localTypes = new LocalTypeCreator(new Random(this.random.nextLong()), this.selector, this.members, this.expressionCreator, this);
 	}
 
 	SimpleSingleCompletingStatement createExpressionStatement(VarsEntry vars) {
@@ -119,7 +128,7 @@ public class Creator {
 			List<VarDefStatement.VarDeclaration> varDeclarations = new ArrayList<>(varCount);
 
 			for (int i = 0; i < varCount; i++) {
-				int depth = !Type.isParameterized(outerType) && this.random.nextInt(5) == 0 ? this.poisson(3) : 0;
+				int depth = this.typeCreator.isReifiable(outerType) && this.random.nextInt(5) == 0 ? this.poisson(3) : 0;
 				Type innerType = ArrayType.ofDepth(outerType, depth);
 				Expression value = this.random.nextInt(3) == 0 ? null : this.createInitializer(innerType, inVars, false);
 				final Var var = new Var(vars.nextName(), innerType, withInitializer(finalType, innerType, value));
@@ -432,7 +441,8 @@ public class Creator {
 				 var ignored2 = fallsThrough ? this.selector.enter(Frame.FALLTHROUGH) : null) {
 				if (this.random.nextBoolean()) {
 					// create scope, and unbox it
-					Scope fakeScope = this.createScope(shouldCaseCompleteNormally, false, context, params, scopeInVars);
+					// a local class would be in scope in later cases, where what it captures may not have a value
+					Scope fakeScope = this.createScope(shouldCaseCompleteNormally, false, false, context, params, scopeInVars);
 					statements = new ArrayList<>(fakeScope.statements());
 				} else {
 					// single statement (maybe a scope), which can be a declaration
@@ -768,6 +778,18 @@ public class Creator {
 	}
 
 	Scope createScope(boolean completesNormally, boolean root, Context context, Params params, VarsEntry inVars) {
+		Members.TypeCounts outer = this.members.typeCounts();
+		try {
+			return this.createScope(completesNormally, root, true, context, params, inVars);
+		} finally {
+			this.members.removeTypesSince(outer);
+		}
+	}
+
+	/**
+	 * @param declaresTypes whether it can declare local types, which then exist until the caller removes them
+	 */
+	private Scope createScope(boolean completesNormally, boolean root, boolean declaresTypes, Context context, Params params, VarsEntry inVars) {
 		assert inVars.isFrozen();
 		// can't have an empty scope if we are not supposed to complete normally,
 		// or if we need to have any breaks
@@ -795,6 +817,9 @@ public class Creator {
 
 		// all but the last statement have to complete normally
 		for (int i = targetSize; i > 1; i--) {
+			if (declaresTypes) {
+				statements.addAll(this.localTypes.maybeDeclare(vars));
+			}
 			long cache = context.partial(this.random, i);
 			Statement statement = this.createStatement(true, true, context, sub, vars);
 			statements.add(statement);
@@ -811,6 +836,9 @@ public class Creator {
 			if (stolenBreak) {
 				// add the needed break back
 				context.neededBreaks++;
+			}
+			if (declaresTypes) {
+				statements.addAll(this.localTypes.maybeDeclare(vars));
 			}
 			Statement statement = this.createStatement(completesNormally, true, context, sub, vars);
 			statements.add(statement);
@@ -924,7 +952,7 @@ public class Creator {
 			this.createSealedMethod(sealed);
 		}
 		while (this.members.classes().size() < MAX_CLASSES && this.selector.maybe(Feature.CLASS)) {
-			this.members.add(this.declareClass());
+			this.members.add(this.declareClass(null));
 		}
 		this.members.classes().forEach(this::maybeMakeAbstract);
 		while (this.members.fieldCount() < MAX_FIELDS && this.selector.maybe(Feature.FIELD)) {
@@ -973,10 +1001,14 @@ public class Creator {
 			last += this.random.nextDouble() * 0.3;
 			order.put(() -> this.inClass(declaration, () -> this.createInitialization(declaration)), last);
 		}
-		order.entrySet().stream().sorted(Map.Entry.comparingByValue()).map(Map.Entry::getKey).toList().forEach(Runnable::run);
+		order.entrySet().stream().sorted(Map.Entry.comparingByValue()).map(Map.Entry::getKey).toList().forEach(body -> {
+			Map<String, Integer> numbers = this.members.typeNumbers();
+			body.run();
+			this.members.resetTypeNumbers(numbers);
+		});
 	}
 
-	private Members.Enum createEnum(@Nullable SealedType sealed) {
+	Members.Enum createEnum(@Nullable SealedType sealed) {
 		this.inStatic = true;
 		List<String> constants = List.of("A", "B", "C", "D", "E").subList(0, 1 + this.random.nextInt(MAX_ENUM_CONSTANTS));
 		List<RecordType.Component> fields = new ArrayList<>();
@@ -986,7 +1018,7 @@ public class Creator {
 				fields.add(new RecordType.Component("value" + (fields.size() + 1), type));
 			}
 		}
-		EnumType type = new EnumType("Enum" + (this.members.enums().size() + 1), constants, fields, this.random.nextBoolean(), this.isPermitted() ? sealed : null);
+		EnumType type = new EnumType(this.members.nextTypeName("Enum"), constants, fields, this.random.nextBoolean(), this.isPermitted() ? sealed : null);
 		this.permit(type);
 		VarsEntry vars = new VarsEntry().freeze();
 		return new Members.Enum(type, constants.stream()
@@ -1034,7 +1066,7 @@ public class Creator {
 	/**
 	 * @param permitted whether it has to implement the sealed interface
 	 */
-	private RecordType createRecord(boolean permitted) {
+	RecordType createRecord(boolean permitted) {
 		List<TypeVariable> typeParameters = permitted ? List.of() : this.createTypeParameters(Feature.RECORD_GENERIC);
 		int count = 1 + this.random.nextInt(3);
 		List<Type> types = typeParameters.isEmpty()
@@ -1045,7 +1077,7 @@ public class Creator {
 			components.add(new RecordType.Component("part" + (components.size() + 1), type));
 		}
 		SealedType parent = typeParameters.isEmpty() && (permitted || this.isPermitted()) ? this.members.sealed() : null;
-		RecordType type = new RecordType("Record" + (this.members.records().size() + 1), List.copyOf(typeParameters), components, parent);
+		RecordType type = new RecordType(this.members.nextTypeName("Record"), List.copyOf(typeParameters), components, parent);
 		this.permit(type);
 		return type;
 	}
@@ -1065,13 +1097,15 @@ public class Creator {
 		this.members.setSealed(sealed);
 	}
 
-	private Members.RecordBody createRecordBody(RecordType type) {
+	Members.RecordBody createRecordBody(RecordType type) {
+		List<TypeVariable> surrounding = this.typeCreator.typeVariables();
+		boolean inOtherConstructor = this.inCompactConstructor;
 		this.typeCreator.setTypeVariables(type.typeArguments().stream().map(TypeVariable.class::cast).toList());
 		try (var ignored = this.selector.enter(Feature.METHOD)) {
 			this.inCompactConstructor = true;
 			Scope constructor = this.selector.maybe(Feature.RECORD_CONSTRUCTOR)
 				? this.createRecordMember(true, false, null, componentVars(type, FinalType.NOT_FINAL, Var.Kind.LOCAL)) : null;
-			this.inCompactConstructor = false;
+			this.inCompactConstructor = inOtherConstructor;
 			Map<Members.Method, Scope> accessors = new LinkedHashMap<>();
 			for (RecordType.Component component : type.components()) {
 				if (this.selector.maybe(Feature.RECORD_ACCESSOR)) {
@@ -1081,8 +1115,8 @@ public class Creator {
 			}
 			return new Members.RecordBody(constructor, accessors);
 		} finally {
-			this.inCompactConstructor = false;
-			this.typeCreator.setTypeVariables(List.of());
+			this.inCompactConstructor = inOtherConstructor;
+			this.typeCreator.setTypeVariables(surrounding);
 		}
 	}
 
@@ -1100,8 +1134,11 @@ public class Creator {
 		if (!this.selector.canChoose(Feature.GENERIC) || !this.selector.maybe(feature)) {
 			return List.of();
 		}
-		TypeVariable first = this.createTypeParameter("T");
-		return this.random.nextInt(3) == 0 ? List.of(first, this.createTypeParameter("U")) : List.of(first);
+		// not the name of one that the code already has
+		List<String> names = Stream.of("T", "U", "V", "W", "X", "Y", "Z")
+			.filter(name -> this.typeCreator.typeVariables().stream().noneMatch(variable -> variable.name().equals(name))).toList();
+		TypeVariable first = this.createTypeParameter(names.get(0));
+		return this.random.nextInt(3) == 0 ? List.of(first, this.createTypeParameter(names.get(1))) : List.of(first);
 	}
 
 	private TypeVariable createTypeParameter(String name) {
@@ -1121,15 +1158,18 @@ public class Creator {
 
 	/**
 	 * A nested class without any code.
+	 *
+	 * @param surroundings for a local class, otherwise null
 	 */
-	private NestedClass declareClass() {
+	NestedClass declareClass(@Nullable NestedClass.Surroundings surroundings) {
+		List<TypeVariable> surrounding = this.typeCreator.typeVariables();
 		List<TypeVariable> typeParameters = this.createTypeParameters(Feature.CLASS_GENERIC);
-		boolean isStatic = !this.selector.maybe(Feature.CLASS_INNER);
-		this.typeCreator.setTypeVariables(typeParameters);
+		boolean isStatic = surroundings == null ? !this.selector.maybe(Feature.CLASS_INNER) : !this.hasOuterInstance();
+		this.typeCreator.setTypeVariables(Stream.concat(surrounding.stream(), typeParameters.stream()).toList());
 		try {
-			ClassType supertype = this.chooseSuperclass(isStatic);
-			ClassType type = new ClassType("Class" + (this.members.classes().size() + 1), typeParameters, List.copyOf(typeParameters), supertype);
-			NestedClass out = new NestedClass(type, supertype == null ? null : this.members.declaration(supertype), isStatic);
+			ClassType supertype = this.chooseSuperclass(isStatic, surroundings != null);
+			ClassType type = new ClassType(this.members.nextTypeName("Class"), typeParameters, List.copyOf(typeParameters), supertype);
+			NestedClass out = new NestedClass(type, supertype == null ? null : this.members.declaration(supertype), isStatic, surroundings);
 			while (out.fields().size() < MAX_CLASS_FIELDS && this.selector.maybe(Feature.CLASS_FIELD)) {
 				this.declareClassField(out);
 			}
@@ -1146,7 +1186,7 @@ public class Creator {
 			}
 			if (supertype != null) {
 				for (Members.Method inherited : out.parent().inheritableMethods(supertype)) {
-					if (this.selector.maybe(Feature.CLASS_OVERRIDE)) {
+					if (this.selector.maybe(Feature.CLASS_OVERRIDE) || surroundings != null && out.parent().leavesAbstract(inherited.name())) {
 						this.declareOverride(out, inherited);
 					}
 				}
@@ -1161,7 +1201,7 @@ public class Creator {
 			}
 			return out;
 		} finally {
-			this.typeCreator.setTypeVariables(List.of());
+			this.typeCreator.setTypeVariables(surrounding);
 		}
 	}
 
@@ -1171,14 +1211,29 @@ public class Creator {
 
 	/**
 	 * @param isStatic whether it's for a static class, which has no outer instance to give to an inner one
+	 * @param isLocal  whether it gets its code right away, so an instance of the superclass has to exist by now
 	 * @return null for none
 	 */
-	private @Nullable ClassType chooseSuperclass(boolean isStatic) {
+	private @Nullable ClassType chooseSuperclass(boolean isStatic, boolean isLocal) {
 		List<ClassType> candidates = this.members.classes().stream().filter(declaration -> declaration.isStatic() || !isStatic)
+			.filter(declaration -> declaration.isInitializable() || !isLocal)
+			// javac gives the wrong type to this in a class that extends a generic one around it
+			.filter(declaration -> this.nestedInstances().stream().noneMatch(outer -> outer.type().isGeneric() && outer.isSameOrSuperclassOf(declaration)))
+			.filter(declaration -> !isLocalOutside(this.expressionCreator.lambda(), declaration) && !this.uncreatable.contains(declaration))
 			.map(declaration -> this.typeCreator.withTypeArguments(declaration.type()))
 			// two constructors can have the same parameters with these type arguments
 			.filter(candidate -> this.members.declaration(candidate).constructors().stream().anyMatch(constructor -> this.isSelectable(constructor, candidate))).toList();
 		return candidates.isEmpty() || !this.selector.maybe(Feature.CLASS_EXTENDS) ? null : candidates.get(this.random.nextInt(candidates.size()));
+	}
+
+	/**
+	 * Whether a class directly in this lambda can't extend it or create an instance of it to initialize itself: javac 21
+	 * crashes on that when it captures variables.
+	 *
+	 * @param lambda null for none
+	 */
+	private static boolean isLocalOutside(@Nullable Object lambda, NestedClass declaration) {
+		return lambda != null && declaration.isLocal() && declaration.surroundings().lambda() != lambda;
 	}
 
 	private boolean isSelectable(Members.Method constructor, ClassType type) {
@@ -1281,19 +1336,84 @@ public class Creator {
 			this.selector.maybe(Feature.CLASS_PRIVATE));
 	}
 
-	private void inClass(NestedClass declaration, Runnable generation) {
-		this.nested = declaration;
-		this.inStatic = false;
-		this.typeCreator.setTypeVariables(declaration.type().typeParameters());
-		try (var ignored = this.selector.enter(Feature.METHOD)) {
-			generation.run();
+	void inClass(NestedClass declaration, Runnable generation) {
+		this.inPlace(declaration, declaration.around(), false, declaration.visibleTypeVariables(), generation);
+	}
+
+	/**
+	 * Generates the code of a local record or enum, which has no instance of what's around it.
+	 */
+	void inStaticType(Runnable generation) {
+		List<NestedClass> locals = this.members.removeLocalClasses();
+		try {
+			this.inPlace(null, this.innermostClass(), true, List.of(), generation);
 		} finally {
-			this.nested = null;
-			this.typeCreator.setTypeVariables(List.of());
+			locals.forEach(this.members::add);
 		}
 	}
 
-	private void createClassMethod(NestedClass declaration, Members.Method method) {
+	private void inPlace(@Nullable NestedClass nested, @Nullable NestedClass around, boolean inStatic, List<TypeVariable> typeVariables, Runnable generation) {
+		NestedClass previousNested = this.nested;
+		NestedClass previousAround = this.around;
+		boolean previousInStatic = this.inStatic;
+		List<TypeVariable> previousTypeVariables = this.typeCreator.typeVariables();
+		this.nested = nested;
+		this.around = around;
+		this.inStatic = inStatic;
+		this.typeCreator.setTypeVariables(typeVariables);
+		try (var ignored = this.selector.enter(Feature.METHOD)) {
+			generation.run();
+		} finally {
+			this.nested = previousNested;
+			this.around = previousAround;
+			this.inStatic = previousInStatic;
+			this.typeCreator.setTypeVariables(previousTypeVariables);
+		}
+	}
+
+	/**
+	 * Where a class declared among the code being generated is.
+	 */
+	NestedClass.Surroundings surroundings(VarsEntry vars) {
+		boolean inGenericRecord = this.nested == null && !this.typeCreator.typeVariables().isEmpty();
+		boolean inGenericClass = this.nestedInstances().stream().anyMatch(declaration -> !declaration.isReifiable());
+		return new NestedClass.Surroundings(this.nested, this.innermostClass(), vars, this.typeCreator.typeVariables(), !inGenericRecord && !inGenericClass, this.expressionCreator.lambda());
+	}
+
+	private @Nullable NestedClass innermostClass() {
+		return this.nested == null ? this.around : this.nested;
+	}
+
+	/**
+	 * The nested and local classes that the code being generated has an instance of, innermost first.
+	 */
+	private List<NestedClass> nestedInstances() {
+		NestedClass first = this.nested != null && this.inStatic ? this.nested.enclosingInstance() : this.nested;
+		return Stream.iterate(first, Objects::nonNull, NestedClass::enclosingInstance).toList();
+	}
+
+	/**
+	 * Generates code that can't call any methods or constructors that have been generated.
+	 */
+	void isolate(Runnable generation) {
+		boolean previous = this.isolated;
+		this.isolated = true;
+		try {
+			generation.run();
+		} finally {
+			this.isolated = previous;
+		}
+	}
+
+	boolean isIsolated() {
+		return this.isolated;
+	}
+
+	boolean isUncreatable(NestedClass declaration) {
+		return this.uncreatable.contains(declaration);
+	}
+
+	void createClassMethod(NestedClass declaration, Members.Method method) {
 		declaration.define(method, this.createClassMember(method.returnType() == null && this.random.nextBoolean(), method.returnType(),
 			this.classVars(declaration, declaration.fields(), method)));
 	}
@@ -1301,7 +1421,20 @@ public class Creator {
 	/**
 	 * Everything that runs when an instance is created.
 	 */
-	private void createInitialization(NestedClass declaration) {
+	void createInitialization(NestedClass declaration) {
+		Set<NestedClass> previous = this.uncreatable;
+		if (declaration.isLocal()) {
+			this.uncreatable = new HashSet<>(previous);
+			this.members.classes().stream().filter(other -> isLocalOutside(declaration.surroundings().lambda(), other)).forEach(this.uncreatable::add);
+		}
+		try {
+			this.initialize(declaration);
+		} finally {
+			this.uncreatable = previous;
+		}
+	}
+
+	private void initialize(NestedClass declaration) {
 		List<Var> blank = blankFields(declaration);
 		List<Var> assigned = new ArrayList<>();
 		for (Var field : declaration.fields()) {
@@ -1374,9 +1507,13 @@ public class Creator {
 	 * @param method for its parameters, or null
 	 */
 	private VarsEntry classVars(NestedClass declaration, List<Var> fields, @Nullable Members.Method method) {
-		VarsEntry out = this.members.visibleFields(!this.hasOuterInstance(), field -> declaration.hidesField(field.name())
-			? new Var((field.kind() == Var.Kind.STATIC_FIELD ? this.className : this.className + ".this") + "." + field.name(), field.type(), field.finalType(), field.kind())
-			: field);
+		VarsEntry out = new VarsEntry();
+		VarsEntry outer = declaration.isLocal() ? declaration.surroundings().vars() : this.members.visibleFields(!this.hasOuterInstance());
+		outer.vars.forEach((var, state) -> {
+			if (method == null || method.parameters().stream().noneMatch(parameter -> parameter.name().equals(var.name()))) {
+				out.create(var.isField() && declaration.hidesField(var.name()) ? this.qualified(var, declaration.around()) : var, true);
+			}
+		});
 		fields.forEach(field -> out.create(field, true));
 		if (!this.inStatic) {
 			declaration.inheritedFields(declaration.type()).forEach(field -> out.create(field, true));
@@ -1385,6 +1522,20 @@ public class Creator {
 			method.parameters().forEach(parameter -> out.create(parameter, true));
 		}
 		return out.freeze();
+	}
+
+	/**
+	 * A field as code in a class that hides it refers to it.
+	 *
+	 * @param around the innermost class around that one, or null
+	 */
+	private Var qualified(Var field, @Nullable NestedClass around) {
+		NestedClass owner = around;
+		while (owner != null && !owner.hidesField(field.name())) {
+			owner = owner.around();
+		}
+		String instance = owner != null ? owner.type().name() + ".this" : field.kind() == Var.Kind.STATIC_FIELD ? this.className : this.className + ".this";
+		return new Var(instance + "." + field.name(), field.type(), field.finalType(), field.kind());
 	}
 
 	List<NestedClass> classes() {
@@ -1417,6 +1568,21 @@ public class Creator {
 	}
 
 	/**
+	 * That one and those of the classes around it.
+	 */
+	List<ThisExpression> enclosingInstances() {
+		return this.nestedInstances().stream()
+			.map(declaration -> declaration == this.nested ? this.self() : new ThisExpression(declaration.type(), true)).toList();
+	}
+
+	/**
+	 * The instance that an unqualified call of this method of a nested class is of.
+	 */
+	ThisExpression receiver(Members.Method method) {
+		return this.enclosingInstances().get(this.nestedInstances().stream().map(declaration -> declaration.hidesMethod(method.name())).toList().indexOf(true));
+	}
+
+	/**
 	 * To use the members of its superclass, null without one.
 	 */
 	@Nullable SuperExpression superclass() {
@@ -1428,7 +1594,7 @@ public class Creator {
 	 * Whether a nested class around the code being generated has a method with the same name as one of the generated class.
 	 */
 	boolean isMethodHidden(String name) {
-		return this.nested != null && this.nested.hidesMethod(name);
+		return Stream.iterate(this.innermostClass(), Objects::nonNull, NestedClass::around).anyMatch(declaration -> declaration.hidesMethod(name));
 	}
 
 	private Members.Field createField() {
@@ -1568,8 +1734,19 @@ public class Creator {
 	 * The methods that the code being generated can call.
 	 */
 	List<Members.Method> callableMethods() {
-		List<Members.Method> outer = this.members.callable(!this.hasOuterInstance());
-		return this.nested == null || this.inStatic ? outer : Stream.concat(outer.stream(), this.nested.callableOn(this.nested.type()).stream()).toList();
+		if (this.isolated) {
+			return List.of();
+		}
+		List<Members.Method> out = new ArrayList<>(this.members.callable(!this.hasOuterInstance()));
+		for (NestedClass declaration : this.nestedInstances()) {
+			for (Members.Method method : declaration.callableOn(declaration.type())) {
+				boolean hidden = Stream.iterate(this.nested, inner -> inner != declaration, NestedClass::around).anyMatch(inner -> inner.hidesMethod(method.name()));
+				if (!hidden) {
+					out.add(method);
+				}
+			}
+		}
+		return out;
 	}
 
 	List<Members.Method> overloads(Members.Method method) {

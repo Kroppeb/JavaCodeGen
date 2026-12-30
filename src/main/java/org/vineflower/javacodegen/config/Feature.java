@@ -74,6 +74,10 @@ public enum Feature {
 	CLASS_PRIVATE("class.private", Group.MAYBE, 0.3),
 	// type parameters for a nested class; only with generic
 	CLASS_GENERIC("class.generic", Group.MAYBE, 0.3),
+	// a class declared in a block, before any of its statements
+	LOCAL_CLASS("local.class", Group.MAYBE, 0.03),
+	LOCAL_RECORD("local.record", Group.MAYBE, 0.01, 16),
+	LOCAL_ENUM("local.enum", Group.MAYBE, 0.01, 16),
 	// another field, up to six; 1.5 against 1 gives 1.4 on average
 	FIELD("field", Group.MAYBE, 1.5),
 

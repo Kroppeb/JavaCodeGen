@@ -60,6 +60,7 @@ public final class FuelAgent {
 			private boolean syntheticClass;
 			private boolean enumClass;
 			private boolean anonymousClass;
+			private boolean localClass;
 
 			@Override
 			public void visit(int version, int access, String name, String signature, String superName, String[] interfaces) {
@@ -71,8 +72,9 @@ public final class FuelAgent {
 
 			@Override
 			public void visitInnerClass(String name, String outerName, String innerName, int access) {
-				if (name.equals(this.owner) && innerName == null) {
-					this.anonymousClass = true;
+				if (name.equals(this.owner)) {
+					this.anonymousClass = innerName == null;
+					this.localClass = innerName != null && outerName == null;
 				}
 				super.visitInnerClass(name, outerName, innerName, access);
 			}
@@ -88,12 +90,21 @@ public final class FuelAgent {
 					// has the captured variables as its parameters, in any order
 					&& !(this.anonymousClass && name.equals("<init>"))
 					&& !(this.enumClass && Set.of("values", "valueOf", "<init>").contains(name));
-				// compilers number anonymous classes differently
-				String owner = this.anonymousClass ? this.owner.replaceAll("(?<=\\$)\\d+", "anonymous") : this.owner;
-				return new FuelMethodVisitor(next, traced ? owner + "." + name + descriptor : null);
+				// compilers number anonymous and local classes differently
+				String owner = this.anonymousClass ? this.owner.replaceAll("(?<=\\$)\\d+", "anonymous") : withoutNumbers(this.owner);
+				// the captured variables are extra parameters of the constructor of a local class, in any order
+				String parameters = this.localClass && name.equals("<init>") ? "" : withoutNumbers(descriptor);
+				return new FuelMethodVisitor(next, traced ? owner + "." + name + parameters : null);
 			}
 		}, 0);
 		return writer.toByteArray();
+	}
+
+	/**
+	 * {@code X$1Local} as {@code X$Local}.
+	 */
+	private static String withoutNumbers(String names) {
+		return names.replaceAll("(?<=\\$)\\d+(?=[A-Za-z])", "");
 	}
 
 	private static final class FuelMethodVisitor extends MethodVisitor {

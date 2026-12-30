@@ -1,0 +1,120 @@
+package org.vineflower.javacodegen;
+
+import org.vineflower.javacodegen.config.Feature;
+import org.vineflower.javacodegen.config.Frame;
+import org.vineflower.javacodegen.statement.LocalTypeStatement;
+import org.vineflower.javacodegen.statement.Statement;
+import org.vineflower.javacodegen.types.RecordType;
+import org.vineflower.javacodegen.types.SealedType;
+import org.vineflower.javacodegen.vars.VarsEntry;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Random;
+import java.util.function.Supplier;
+
+/**
+ * Declares classes, records and enums in a block. They get their code right away, while only what comes before them can
+ * be called, so there's no recursion.
+ */
+final class LocalTypeCreator {
+	// of types in the code of another one
+	private static final int MAX_NESTING = 2;
+	// in the whole generated class
+	private static final int MAX_LOCAL_TYPES = 6;
+
+	private final Random random;
+	private final FeatureSelector selector;
+	private final Members members;
+	private final ExpressionCreator expressions;
+	private final Creator creator;
+	private int nesting = 0;
+	private int count = 0;
+
+	LocalTypeCreator(Random random, FeatureSelector selector, Members members, ExpressionCreator expressions, Creator creator) {
+		this.random = random;
+		this.selector = selector;
+		this.members = members;
+		this.expressions = expressions;
+		this.creator = creator;
+	}
+
+	/**
+	 * @param vars what exists there
+	 * @return the declarations, which the members have as well from now on
+	 */
+	List<Statement> maybeDeclare(VarsEntry vars) {
+		List<Statement> out = new ArrayList<>();
+		// in a guard, javac 21 says that the components of a record might not have a value
+		if (this.nesting < MAX_NESTING && !this.creator.inConstructorCall() && !this.selector.isInside(Frame.GUARD)) {
+			if (this.mayDeclare(Feature.LOCAL_ENUM)) {
+				out.add(this.declare(this::declareEnum, vars));
+			}
+			if (this.mayDeclare(Feature.LOCAL_RECORD)) {
+				out.add(this.declare(this::declareRecord, vars));
+			}
+			if (this.mayDeclare(Feature.LOCAL_CLASS)) {
+				out.add(this.declare(() -> this.declareClass(vars), vars));
+			}
+		}
+		return out;
+	}
+
+	private boolean mayDeclare(Feature feature) {
+		return this.count < MAX_LOCAL_TYPES && this.selector.maybe(feature);
+	}
+
+	private Statement declare(Supplier<LocalTypeStatement.Declaration> declaration, VarsEntry vars) {
+		this.count++;
+		this.nesting++;
+		try {
+			return new LocalTypeStatement(declaration.get(), vars);
+		} finally {
+			this.nesting--;
+		}
+	}
+
+	private LocalTypeStatement.Declaration declareEnum() {
+		List<Members.Enum> out = new ArrayList<>();
+		// an exception in it would make every later use of the enum fail
+		this.expressions.inLocalType(VarsEntry.empty(), () -> this.creator.inStaticType(() -> this.creator.isolate(() -> out.add(this.creator.createEnum(null)))));
+		this.members.add(out.get(0));
+		return (builder, indentation) -> out.get(0).javaLike(null, builder, indentation);
+	}
+
+	private LocalTypeStatement.Declaration declareRecord() {
+		// it can't implement the sealed interface
+		SealedType sealed = this.members.sealed();
+		this.members.setSealed(null);
+		List<RecordType> types = new ArrayList<>();
+		this.creator.inStaticType(() -> types.add(this.creator.createRecord(false)));
+		this.members.setSealed(sealed);
+		RecordType type = types.get(0);
+		List<Members.RecordBody> bodies = new ArrayList<>();
+		this.expressions.inLocalType(VarsEntry.empty(), () -> this.creator.inStaticType(() -> bodies.add(this.creator.createRecordBody(type))));
+		this.members.add(type);
+		return (builder, indentation) -> {
+			StringBuilder body = new StringBuilder();
+			bodies.get(0).javaLike(type, body, indentation + "\t");
+			type.declarationJavaLike(null, body.toString(), builder, indentation);
+		};
+	}
+
+	private LocalTypeStatement.Declaration declareClass(VarsEntry vars) {
+		VarsEntry outer = ExpressionCreator.capturable(vars).freeze();
+		NestedClass out = this.creator.declareClass(this.creator.surroundings(outer));
+		this.members.add(out);
+		List<Runnable> bodies = new ArrayList<>();
+		for (Members.Method method : out.methods()) {
+			// existing code can call the method it overrides, and the override that code
+			boolean overrides = out.parent() != null && out.parent().hidesMethod(method.name());
+			Runnable body = () -> this.creator.createClassMethod(out, method);
+			bodies.add(overrides ? () -> this.creator.isolate(body) : body);
+		}
+		bodies.add(() -> this.creator.createInitialization(out));
+		Collections.shuffle(bodies, this.random);
+		this.expressions.inLocalType(outer, () -> bodies.forEach(body -> this.creator.inClass(out, body)));
+		return out::javaLike;
+	}
+}

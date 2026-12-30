@@ -44,10 +44,12 @@ class ReadLocalsTest {
 	 * Stores of a declaration that javac gave no LocalVariableTable entry, as "class:line".
 	 */
 	private static List<String> declarationsWithoutEntry(double weight, Path out) throws IOException {
-		// switch expressions can crash javac's code generation
+		// javac can crash on switch expressions, and on patterns in the initializers of anonymous classes
 		GeneratorConfig config = GeneratorConfig.defaults()
 			.withWeight(Feature.READ_LOCALS, weight)
-			.withWeight(Feature.SWITCH_EXPRESSION, 0);
+			.withWeight(Feature.SWITCH_EXPRESSION, 0)
+			.withWeight(Feature.SWITCH_PATTERN, 0)
+			.withWeight(Feature.ANONYMOUS_FIELD, 0);
 		List<GeneratedClass> classes = new ArrayList<>();
 		for (int seed = 0; seed < 100; seed++) {
 			classes.add(GeneratedClass.generate("ReadLocals_" + seed, config, seed));

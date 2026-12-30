@@ -192,7 +192,10 @@ class RunnerTest {
 		GeneratorConfig config = GeneratorConfig.defaults().withLabels(true).withSwarm(SwarmConfig.enabledWithDefaults())
 			.withWeight(Feature.CATCH_THROWABLE, 1)
 			// javac crashes on some switch expressions: JDK-8396810, JDK-8396813
-			.withWeight(Feature.SWITCH_EXPRESSION, 0);
+			.withWeight(Feature.SWITCH_EXPRESSION, 0)
+			// and on patterns in the initializers of anonymous classes
+			.withWeight(Feature.SWITCH_PATTERN, 0)
+			.withWeight(Feature.ANONYMOUS_FIELD, 0);
 		List<GeneratedClass> generated = new ArrayList<>();
 		for (int i = 0; i < 150; i++) {
 			generated.add(GeneratedClass.generate(Harness.CLASS_PREFIX + i, config, 1000 + i));

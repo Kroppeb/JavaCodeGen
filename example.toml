@@ -117,6 +117,11 @@
 # "class.method" = 1
 # `private` for a field, constructor or method of a nested class.
 # "class.private" = 0.3
+# A class, record or enum declared in a block, before any of its statements. At most 6 in the class. A local class gets
+# its members like a nested one, and can use the variables around it.
+# "local.class" = 0.03
+# "local.record" = 0.01
+# "local.enum" = 0.01
 # Another field in the class, up to 6. Statements and expressions use fields like local variables.
 # "field" = 1.5
 # Another field of an anonymous class, up to 2.

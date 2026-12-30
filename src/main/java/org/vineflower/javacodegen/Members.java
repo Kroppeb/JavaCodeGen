@@ -29,6 +29,7 @@ public final class Members {
 	private final List<RecordType> records = new ArrayList<>();
 	private final List<Enum> enums = new ArrayList<>();
 	private final List<NestedClass> classes = new ArrayList<>();
+	private final Map<String, Integer> typeNumbers = new HashMap<>();
 	private final List<Field> fields = new ArrayList<>();
 	private final List<Method> methods = new ArrayList<>();
 	private final Map<Method, Scope> bodies = new HashMap<>();
@@ -40,7 +41,7 @@ public final class Members {
 	 * @param arguments for each constant, the values of the fields
 	 */
 	public record Enum(EnumType type, List<List<Expression>> arguments) {
-		private void javaLike(@Nullable String result, StringBuilder builder, String indentation) {
+		void javaLike(@Nullable String result, StringBuilder builder, String indentation) {
 			this.type.declarationJavaLike(this.arguments.stream().map(values -> {
 				StringBuilder rendered = new StringBuilder();
 				if (!values.isEmpty()) {
@@ -77,7 +78,7 @@ public final class Members {
 	 * @param accessors   the ones it declares itself
 	 */
 	public record RecordBody(@Nullable Scope constructor, Map<Method, Scope> accessors) {
-		private void javaLike(RecordType type, StringBuilder builder, String indentation) {
+		void javaLike(RecordType type, StringBuilder builder, String indentation) {
 			if (this.constructor != null) {
 				builder.append(indentation).append(type.name()).append(" {\n");
 				this.constructor.statements().forEach(statement -> statement.javaLike(builder, indentation + "\t"));
@@ -159,6 +160,50 @@ public final class Members {
 				.map(parameter -> new Var(parameter.name(), TypeVariable.substitute(parameter.type(), values), parameter.finalType())).toList(),
 				this.varargs, this.returnType == null ? null : TypeVariable.substitute(this.returnType, values));
 		}
+	}
+
+	/**
+	 * How many types of each kind there are, to remove those of a block again after it.
+	 */
+	record TypeCounts(int records, int enums, int classes) {
+	}
+
+	TypeCounts typeCounts() {
+		return new TypeCounts(this.records.size(), this.enums.size(), this.classes.size());
+	}
+
+	/**
+	 * {@code Class3}: not the name of a type around it, also when code can't use that one there.
+	 */
+	String nextTypeName(String prefix) {
+		return prefix + this.typeNumbers.merge(prefix, 1, Integer::sum);
+	}
+
+	Map<String, Integer> typeNumbers() {
+		return Map.copyOf(this.typeNumbers);
+	}
+
+	/**
+	 * After the code of a member, so that the local types of the next one can have the same names.
+	 */
+	void resetTypeNumbers(Map<String, Integer> numbers) {
+		this.typeNumbers.clear();
+		this.typeNumbers.putAll(numbers);
+	}
+
+	void removeTypesSince(TypeCounts counts) {
+		this.records.subList(counts.records(), this.records.size()).clear();
+		this.enums.subList(counts.enums(), this.enums.size()).clear();
+		this.classes.subList(counts.classes(), this.classes.size()).clear();
+	}
+
+	/**
+	 * Removes the local classes until they are added again, for code in a static context.
+	 */
+	List<NestedClass> removeLocalClasses() {
+		List<NestedClass> out = this.classes.stream().filter(NestedClass::isLocal).toList();
+		this.classes.removeAll(out);
+		return out;
 	}
 
 	void add(RecordType type) {

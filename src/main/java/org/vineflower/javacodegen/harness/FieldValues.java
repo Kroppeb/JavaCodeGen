@@ -79,7 +79,7 @@ final class FieldValues {
 			}
 			return type.getSimpleName() + " " + elements;
 		}
-		boolean nested = type.isMemberClass() && type.getClassLoader() instanceof URLClassLoader && !type.isRecord();
+		boolean nested = (type.isMemberClass() || type.isLocalClass()) && type.getClassLoader() instanceof URLClassLoader && !type.isRecord();
 		if ((type.isRecord() || nested && this.described.add(value)) && depth > 0) {
 			List<String> components = new ArrayList<>();
 			for (Field field : sortedFields(type)) {
@@ -97,6 +97,6 @@ final class FieldValues {
 			return type.getSimpleName() + " " + components;
 		}
 		// a lambda, method reference or anonymous class has a generated class name
-		return type.isHidden() || type.isAnonymousClass() ? "function" : type.getName();
+		return type.isHidden() || type.isAnonymousClass() ? "function" : type.isLocalClass() ? type.getSimpleName() : type.getName();
 	}
 }
