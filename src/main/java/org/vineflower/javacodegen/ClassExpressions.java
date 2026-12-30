@@ -107,7 +107,7 @@ final class ClassExpressions {
 				Map<TypeVariable, Type> values = new HashMap<>();
 				// the type can have a type variable of the code here with the same name
 				boolean isFixed = created.typeParameters().stream().noneMatch(parameter -> TypeVariable.isIn(supertype, parameter));
-				if (isFixed ? supertype.equals(type) : TypeVariable.match(supertype, type, TypeCreator::isValueTypeArgument, values)) {
+				if (isFixed ? supertype.equals(type) : TypeVariable.match(supertype, type, TypeCreator::isValueTypeArgument, values) && keepsOtherVariables(created, values)) {
 					created.typeParameters().forEach(parameter -> values.computeIfAbsent(parameter, this.typeCreator::createTypeArgumentFor));
 					ClassType instance = (ClassType) TypeVariable.substitute(created, values);
 					List<MethodInstance> constructors = this.constructors(instance, vars);
@@ -119,6 +119,13 @@ final class ClassExpressions {
 			}
 		}
 		return out;
+	}
+
+	/**
+	 * A supertype of a local class can also have type variables of the code around it.
+	 */
+	private static boolean keepsOtherVariables(ClassType type, Map<TypeVariable, Type> values) {
+		return values.entrySet().stream().allMatch(entry -> type.typeParameters().contains(entry.getKey()) || entry.getKey().equals(entry.getValue()));
 	}
 
 	private static List<Var> instances(VarsEntry vars) {

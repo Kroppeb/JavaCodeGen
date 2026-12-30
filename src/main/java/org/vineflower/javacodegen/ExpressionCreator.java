@@ -1228,8 +1228,15 @@ public class ExpressionCreator {
 				types.add(sealed);
 			}
 			selectorType = this.pick(types);
-			selector = EnumType.isEnum(selectorType) || selectorType.equals(sealed) ? this.createSelector(selectorType, vars, depth - 1)
-				: this.createExpression(selectorType, vars, depth - 1);
+			if (EnumType.isEnum(selectorType) || selectorType.equals(sealed)) {
+				selector = this.createSelector(selectorType, vars, depth - 1);
+			} else {
+				selector = this.createExpression(selectorType, vars, depth - 1);
+				if (hasCapturedType(selector)) {
+					// the labels wouldn't have its type
+					selector = new CastExpression(selectorType, selector);
+				}
+			}
 		}
 
 		boolean recordPatterns = this.canSwitchOnRecordPatterns() && !this.selector.isInside(Frame.SWITCH);
