@@ -2,6 +2,7 @@ package org.vineflower.javacodegen.expression;
 
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.Type;
+import org.vineflower.javacodegen.types.WildcardType;
 
 import java.util.Objects;
 import java.util.function.Predicate;
@@ -49,9 +50,11 @@ public final class Boxing {
 	/**
 	 * Whether a result is a call of a method that returns a type variable. javac goes by that declared type when it
 	 * decides whether a ternary or switch is a primitive (JLS 15.25), so {@code b ? 1 : this.<Integer>method1()} isn't.
+	 * An element of a {@code List<? extends Integer>} has a type variable for the wildcard.
 	 */
 	private static boolean hasGenericResult(Expression expression) {
-		return anyResult(expression, result -> result instanceof MethodCallExpression call && call.returnsTypeVariable());
+		return anyResult(expression, result -> result instanceof MethodCallExpression call && call.returnsTypeVariable()
+			|| result instanceof InstanceMethodInvocationExpression member && WildcardType.isIn(member.instance().type()));
 	}
 
 	/**

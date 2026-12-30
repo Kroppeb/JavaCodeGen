@@ -60,7 +60,7 @@ final class InterfaceCreator {
 		List<TypeVariable> surrounding = this.types.typeVariables();
 		this.types.setTypeVariables(typeParameters);
 		try {
-			List<ClassType> extended = this.chooseInterfaces(null);
+			List<ClassType> extended = this.chooseInterfaces(null, true);
 			ClassType type = new ClassType(name, typeParameters, List.copyOf(typeParameters), null, extended, true);
 			NestedClass out = new NestedClass(type, null, extended.stream().map(this.members::declaration).toList(), true, surroundings);
 			out.setAbstract();
@@ -110,11 +110,12 @@ final class InterfaceCreator {
 	/**
 	 * Interfaces that have nothing in common with each other or the superclass, as a class can inherit only one body of a method.
 	 *
-	 * @param superclass null for none
+	 * @param superclass   null for none
+	 * @param forInterface whether an interface extends them; javac 21 crashes on one that extends the local interface it's in
 	 */
-	List<ClassType> chooseInterfaces(@Nullable NestedClass superclass) {
+	List<ClassType> chooseInterfaces(@Nullable NestedClass superclass, boolean forInterface) {
 		List<NestedClass> candidates = new ArrayList<>(this.members.classes().stream()
-			.filter(declaration -> declaration.isInterface() && !this.creator.extendsGenericAround(declaration)).toList());
+			.filter(declaration -> declaration.isInterface() && !this.creator.extendsGenericAround(declaration) && !(forInterface && this.creator.extendsLocalAround(declaration))).toList());
 		Collections.shuffle(candidates, this.random);
 		Set<NestedClass> inherited = new HashSet<>(superclass == null ? List.of() : superclass.withSupertypes().toList());
 		List<ClassType> out = new ArrayList<>();

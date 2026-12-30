@@ -1236,7 +1236,7 @@ public class Creator {
 		try {
 			ClassType supertype = this.chooseSuperclass(isStatic, surroundings != null);
 			NestedClass parent = supertype == null ? null : this.members.declaration(supertype);
-			List<ClassType> interfaces = this.interfaces.chooseInterfaces(parent);
+			List<ClassType> interfaces = this.interfaces.chooseInterfaces(parent, false);
 			ClassType type = new ClassType(this.members.nextTypeName("Class"), typeParameters, List.copyOf(typeParameters), supertype, interfaces, false);
 			NestedClass out = new NestedClass(type, parent, interfaces.stream().map(this.members::declaration).toList(), isStatic, surroundings);
 			while (out.fields().size() < MAX_CLASS_FIELDS && this.selector.maybe(Feature.CLASS_FIELD)) {
@@ -1299,6 +1299,14 @@ public class Creator {
 	 */
 	boolean extendsGenericAround(NestedClass declaration) {
 		return this.nestedInstances().stream().anyMatch(outer -> outer.type().isGeneric() && declaration.withSupertypes().anyMatch(supertype -> supertype == outer));
+	}
+
+	/**
+	 * Whether this is a local class or interface around the code being generated, or extends one.
+	 */
+	boolean extendsLocalAround(NestedClass declaration) {
+		return Stream.iterate(this.innermostClass(), Objects::nonNull, NestedClass::around)
+			.anyMatch(outer -> outer.isLocal() && declaration.withSupertypes().anyMatch(supertype -> supertype == outer));
 	}
 
 	/**
