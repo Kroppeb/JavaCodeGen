@@ -53,7 +53,16 @@ final class Overloads {
 	}
 
 	private static List<Type> erased(List<Type> parameters) {
-		return parameters.stream().map(type -> type instanceof TypeVariable ? BasicType.OBJECT : type).toList();
+		return parameters.stream().map(type -> type instanceof TypeVariable variable ? erased(variable) : type).toList();
+	}
+
+	private static Type erased(TypeVariable variable) {
+		return switch (variable.bound()) {
+			case NONE -> BasicType.OBJECT;
+			case NUMBER, NUMBER_AND_COMPARABLE -> BasicType.NUMBER;
+			// different from all other parameter types
+			case COMPARABLE -> new BasicType("Comparable");
+		};
 	}
 
 	/**
@@ -132,7 +141,9 @@ final class Overloads {
 	}
 
 	private static boolean isMoreSpecific(Members.Method method, Members.Method other) {
-		return allMatch(parameters(method, List.of()), parameters(other, List.of()), Overloads::isSubtype);
+		List<Type> from = parameters(method, List.of());
+		List<Type> to = parameters(other, List.of());
+		return allMatch(from, to, Overloads::isSubtype) && isInferable(from, to);
 	}
 
 	private enum Phase {
@@ -143,7 +154,8 @@ final class Overloads {
 
 		boolean isApplicable(Members.Method method, List<Type> typeArguments, List<Type> arguments) {
 			// a method that isn't generic ignores the type arguments
-			if (!typeArguments.isEmpty() && !method.typeParameters().isEmpty() && method.typeParameters().size() != typeArguments.size()) {
+			if (!typeArguments.isEmpty() && !method.typeParameters().isEmpty()
+				&& !Overloads.allMatch(method.typeParameters(), typeArguments, TypeVariable::accepts)) {
 				return false;
 			}
 			List<Type> parameters = parameters(method, typeArguments);
@@ -156,7 +168,7 @@ final class Overloads {
 					parameters.add(last.componentType());
 				}
 			}
-			return allMatch(arguments, parameters, this == STRICT ? Overloads::isSubtype : Overloads::isLooseSubtype);
+			return allMatch(arguments, parameters, this == STRICT ? Overloads::isSubtype : Overloads::isLooseSubtype) && isInferable(arguments, parameters);
 		}
 	}
 
@@ -168,14 +180,32 @@ final class Overloads {
 		Map<TypeVariable, Type> values = new HashMap<>();
 		for (int i = 0; i < method.typeParameters().size(); i++) {
 			TypeVariable variable = method.typeParameters().get(i);
-			values.put(variable, typeArguments.isEmpty() ? new TypeVariable(INFERRED + variable.name()) : typeArguments.get(i));
+			values.put(variable, typeArguments.isEmpty() ? new TypeVariable(INFERRED + variable.name(), variable.bound()) : typeArguments.get(i));
 		}
 		return new ArrayList<>(method.parameters().stream().map(parameter -> TypeVariable.substitute(parameter.type(), values)).toList());
 	}
 
 	private static final String INFERRED = "inferred ";
 
-	private static boolean allMatch(List<Type> from, List<Type> to, BiPredicate<Type, Type> test) {
+	/**
+	 * Whether the types for each type variable still to be inferred have a common supertype within its bound: two
+	 * different ones never have one that is comparable to itself.
+	 */
+	private static boolean isInferable(List<Type> from, List<Type> to) {
+		Map<TypeVariable, Type> comparable = new HashMap<>();
+		for (int i = 0; i < from.size(); i++) {
+			if (to.get(i) instanceof TypeVariable variable && variable.name().startsWith(INFERRED) && variable.bound().isComparable()) {
+				Type type = from.get(i) instanceof PrimitiveTypes primitive ? primitive.box() : from.get(i);
+				Type other = comparable.putIfAbsent(variable, type);
+				if (other != null && !other.equals(type)) {
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	private static <T> boolean allMatch(List<T> from, List<Type> to, BiPredicate<T, Type> test) {
 		if (from.size() != to.size()) {
 			return false;
 		}
@@ -192,12 +222,10 @@ final class Overloads {
 			return true;
 		} else if (from instanceof PrimitiveTypes primitive) {
 			return to instanceof PrimitiveTypes wider && ExpressionCreator.isWidening(primitive, wider);
-		} else if (to == BasicType.OBJECT || to instanceof TypeVariable variable && variable.name().startsWith(INFERRED)) {
-			return true;
-		} else if (to == BasicType.NUMBER) {
-			return from instanceof PrimitiveTypes.Boxed boxed && boxed.type().isNumeric() && boxed.type() != PrimitiveTypes.CHAR;
+		} else if (to instanceof TypeVariable variable && variable.name().startsWith(INFERRED)) {
+			return variable.accepts(from);
 		}
-		return from instanceof ArrayType array && to instanceof ArrayType wider && isSubtype(array.componentType(), wider.componentType())
+		return Type.isSubtype(from, to) || from instanceof ArrayType array && to instanceof ArrayType wider && isSubtype(array.componentType(), wider.componentType())
 			// an int[] isn't a long[]
 			&& !(array.componentType() instanceof PrimitiveTypes);
 	}

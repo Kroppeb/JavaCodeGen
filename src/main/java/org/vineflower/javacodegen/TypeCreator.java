@@ -9,6 +9,7 @@ import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.types.TypeVariable;
+import org.vineflower.javacodegen.types.WildcardType;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -56,26 +57,81 @@ public final class TypeCreator {
 	}
 
 	public ListType createListType() {
+		if (this.selector.maybe(Feature.GENERIC_WILDCARD)) {
+			return new ListType(switch (this.random.nextInt(4)) {
+				case 0 -> WildcardType.UNBOUNDED;
+				case 1 -> this.createSuperWildcard();
+				default -> this.createExtendsWildcard();
+			});
+		}
 		return new ListType(this.createTypeArgument());
+	}
+
+	private Type createSuperWildcard() {
+		return new WildcardType(WildcardType.Kind.SUPER, this.createValueTypeArgument());
+	}
+
+	/**
+	 * Not of a final class like Integer, so that what is read from it has exactly the type of the bound.
+	 */
+	private Type createExtendsWildcard() {
+		List<Type> bounds = new ArrayList<>(this.typeVariables);
+		if (this.selector.canChoose(Feature.NUMBER)) {
+			bounds.add(BasicType.NUMBER);
+		}
+		return bounds.isEmpty() ? WildcardType.UNBOUNDED : new WildcardType(WildcardType.Kind.EXTENDS, this.pick(bounds));
+	}
+
+	/**
+	 * A type that this type argument of a list can stand for, itself when it isn't a wildcard.
+	 */
+	Type createContained(Type argument) {
+		if (!(argument instanceof WildcardType wildcard)) {
+			return argument;
+		}
+		boolean same = this.random.nextBoolean();
+		return switch (wildcard.kind()) {
+			case UNBOUNDED -> this.createValueTypeArgument();
+			case EXTENDS -> !same && wildcard.bound() == BasicType.NUMBER && this.selector.canChoose(Feature.BOXED)
+				? this.createNumberType() : wildcard.bound();
+			case SUPER -> same ? wildcard.bound()
+				: Type.isNumber(wildcard.bound()) && this.random.nextBoolean() ? BasicType.NUMBER : BasicType.OBJECT;
+		};
+	}
+
+	private Type createNumberType() {
+		return this.createNumericalPrimitiveType().box();
 	}
 
 	private FunctionalType createGenericFunctionalType() {
 		return switch (this.random.nextInt(7)) {
-			case 0 -> FunctionalType.supplier(this.createTypeArgument());
-			case 1 -> FunctionalType.consumer(this.createTypeArgument());
-			case 2 -> FunctionalType.predicate(this.createTypeArgument());
+			case 0 -> FunctionalType.supplier(this.createResultTypeArgument());
+			case 1 -> FunctionalType.consumer(this.createParameterTypeArgument());
+			case 2 -> FunctionalType.predicate(this.createParameterTypeArgument());
 			case 3 -> FunctionalType.unaryOperator(this.createTypeArgument());
-			case 4 -> FunctionalType.function(this.createTypeArgument(), this.createTypeArgument());
-			case 5 -> FunctionalType.biFunction(this.createTypeArgument(), this.createTypeArgument(), this.createTypeArgument());
-			default -> FunctionalType.toIntFunction(this.createTypeArgument());
+			case 4 -> FunctionalType.function(this.createParameterTypeArgument(), this.createResultTypeArgument());
+			case 5 -> FunctionalType.biFunction(this.createParameterTypeArgument(), this.createParameterTypeArgument(), this.createResultTypeArgument());
+			default -> FunctionalType.toIntFunction(this.createParameterTypeArgument());
 		};
 	}
 
+	private Type createParameterTypeArgument() {
+		return this.selector.maybe(Feature.GENERIC_WILDCARD) ? this.createSuperWildcard() : this.createTypeArgument();
+	}
+
+	private Type createResultTypeArgument() {
+		if (this.selector.maybe(Feature.GENERIC_WILDCARD) && this.createExtendsWildcard() instanceof WildcardType wildcard && wildcard.bound() != null) {
+			return wildcard;
+		}
+		return this.createTypeArgument();
+	}
+
 	/**
-	 * Without functions, as a function in a list could end up calling itself.
+	 * Without functions, as a function in a list could end up calling itself. A list in it has no wildcards, as javac
+	 * can't always infer the type arguments of lists of those.
 	 */
 	private Type createTypeArgument() {
-		return this.random.nextInt(12) == 0 ? this.createListType() : this.createValueTypeArgument();
+		return this.random.nextInt(12) == 0 ? new ListType(this.createTypeArgument()) : this.createValueTypeArgument();
 	}
 
 	/**
@@ -108,8 +164,32 @@ public final class TypeCreator {
 		return BasicType.ELEMENT_TYPE;
 	}
 
+	/**
+	 * A type argument for this type parameter, within its bound.
+	 */
+	Type createTypeArgumentFor(TypeVariable parameter) {
+		return this.createTypeArgumentFor(parameter, MAX_RECORD_NESTING);
+	}
+
+	private Type createTypeArgumentFor(TypeVariable parameter, int nesting) {
+		if (parameter.bound() == TypeVariable.Bound.NONE) {
+			return this.createValueTypeArgument(nesting);
+		}
+		List<TypeVariable> variables = this.typeVariables.stream().filter(parameter::accepts).toList();
+		if (!variables.isEmpty() && this.random.nextInt(3) == 0) {
+			return this.pick(variables);
+		}
+		return switch (parameter.bound()) {
+			case NUMBER -> this.selector.canChoose(Feature.NUMBER) && this.random.nextInt(4) == 0 ? BasicType.NUMBER : this.createNumberType();
+			case NUMBER_AND_COMPARABLE -> this.createNumberType();
+			default -> this.random.nextInt(3) == 0 ? BasicType.ELEMENT_TYPE
+				: this.selector.canChoose(Feature.BOXED) && this.random.nextBoolean() ? this.createPrimitiveType().box() : BasicType.STRING;
+		};
+	}
+
 	static boolean isValueTypeArgument(Type type) {
-		return !(type instanceof PrimitiveTypes || type instanceof ArrayType || type instanceof ListType || type instanceof FunctionalType);
+		return !(type instanceof PrimitiveTypes || type instanceof ArrayType || type instanceof ListType || type instanceof FunctionalType
+			|| type instanceof WildcardType);
 	}
 
 	/**
@@ -121,7 +201,7 @@ public final class TypeCreator {
 
 	private RecordType withTypeArguments(RecordType declaration, int nesting) {
 		return declaration.isGeneric()
-			? declaration.withTypeArguments(declaration.typeArguments().stream().map(parameter -> this.createValueTypeArgument(nesting)).toList())
+			? declaration.withTypeArguments(declaration.typeArguments().stream().map(parameter -> this.createTypeArgumentFor((TypeVariable) parameter, nesting)).toList())
 			: declaration;
 	}
 
@@ -172,11 +252,12 @@ public final class TypeCreator {
 	 */
 	List<Type> createGenericComponentTypes(List<TypeVariable> parameters, int count) {
 		List<Type> out = new ArrayList<>(parameters);
-		List<RecordType> generic = this.records.stream().filter(RecordType::isGeneric).toList();
+		List<RecordType> generic = this.records.stream().filter(RecordType::isGeneric)
+			.filter(record -> record.typeArguments().stream().allMatch(parameter -> parameters.stream().anyMatch(((TypeVariable) parameter)::accepts))).toList();
 		while (out.size() < count) {
 			if (!generic.isEmpty() && this.random.nextInt(4) == 0) {
 				RecordType nested = this.pick(generic);
-				out.add(nested.withTypeArguments(nested.typeArguments().stream().map(parameter -> (Type) this.pick(parameters)).toList()));
+				out.add(nested.withTypeArguments(nested.typeArguments().stream().map(parameter -> (Type) this.pick(parameters.stream().filter(((TypeVariable) parameter)::accepts).toList())).toList()));
 			} else {
 				out.add(this.random.nextInt(3) == 0 ? this.pick(parameters) : this.createComponentType());
 			}

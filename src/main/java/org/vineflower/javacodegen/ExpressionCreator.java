@@ -15,6 +15,7 @@ import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.types.TypeVariable;
+import org.vineflower.javacodegen.types.WildcardType;
 import org.vineflower.javacodegen.vars.FinalType;
 import org.vineflower.javacodegen.vars.Var;
 import org.vineflower.javacodegen.vars.VarState;
@@ -62,7 +63,7 @@ public class ExpressionCreator {
 		this.random = random;
 		this.selector = selector;
 		this.typeCreator = typeCreator;
-		this.lists = new ListExpressions(random, selector, this);
+		this.lists = new ListExpressions(random, selector, typeCreator, this);
 	}
 
 	void setCreator(Creator creator) {
@@ -215,6 +216,10 @@ public class ExpressionCreator {
 		if (!sameType.isEmpty()) {
 			options.add(2, () -> this.readMaybeIncrementing(this.pick(sameType)));
 		}
+		List<Var> contained = readable(vars, t -> Type.isContainedIn(t, type));
+		if (!contained.isEmpty()) {
+			options.add(1, () -> this.read(this.pick(contained)));
+		}
 
 		if (type instanceof PrimitiveTypes primitive) {
 			this.primitiveOptions(primitive, vars, depth, options);
@@ -281,16 +286,15 @@ public class ExpressionCreator {
 			options.add(Feature.NUMBER, () -> this.createExpression(
 				this.pick(NUMERIC_TYPES.stream().filter(numeric -> numeric != PrimitiveTypes.CHAR).toList()), vars, depth - 1));
 			options.add(0.1, () -> new LiteralExpression(type, null));
+			List<Var> generic = readable(vars, t -> t instanceof TypeVariable && Type.isNumber(t));
+			if (!generic.isEmpty()) {
+				options.add(1, () -> this.read(this.pick(generic)));
+			}
 		} else if (type instanceof RecordType record) {
 			options.add(2, () -> this.createRecord(record, vars, depth, true));
 			options.add(0.1, () -> new LiteralExpression(record, null));
 		} else if (type instanceof FunctionalType functional) {
-			options.addBody(Feature.LAMBDA_VALUE, () -> this.createLambda(functional, vars, depth));
-			List<Supplier<Expression>> references = this.methodReferences(functional, vars, depth);
-			if (!references.isEmpty()) {
-				options.add(Feature.METHOD_REFERENCE, () -> this.pick(references).get());
-			}
-			options.add(0.1, () -> new LiteralExpression(functional, null));
+			this.functionOptions(functional, vars, depth, options);
 		} else if (type instanceof ListType list) {
 			options.add(2, () -> this.lists.create(list, vars, depth, true));
 			options.add(0.1, () -> new LiteralExpression(list, null));
@@ -307,7 +311,7 @@ public class ExpressionCreator {
 			options.add(1, () -> this.pick(components));
 		}
 
-		List<Var> lists = readable(vars, t -> t instanceof ListType list && this.isUsableAs(list.element(), type));
+		List<Var> lists = readable(vars, t -> t instanceof ListType list && this.isUsableAs(list.readType(), type));
 		if (!lists.isEmpty()) {
 			options.add(0.5, () -> this.lists.get(this.pick(lists), vars));
 		}
@@ -343,13 +347,44 @@ public class ExpressionCreator {
 		return options.pick();
 	}
 
+	private void functionOptions(FunctionalType type, VarsEntry vars, int depth, Options options) {
+		options.addBody(Feature.LAMBDA_VALUE, () -> this.createLambda(type, vars, depth));
+		List<Supplier<Expression>> references = this.methodReferences(type, vars, depth);
+		if (!references.isEmpty()) {
+			options.add(Feature.METHOD_REFERENCE, () -> this.pick(references).get());
+		}
+		options.add(0.1, () -> new LiteralExpression(type, null));
+	}
+
+	/**
+	 * A lambda or method reference to cast. A ternary or switch can't have those as results inside a cast.
+	 */
+	Expression createFunction(FunctionalType type, VarsEntry vars, int depth) {
+		Options options = new Options();
+		this.functionOptions(type, vars, depth, options);
+		return options.pick();
+	}
+
 	/**
 	 * @param typed whether the record goes somewhere that has this type, so javac can infer the type arguments
 	 */
 	private Expression createRecord(RecordType record, VarsEntry vars, int depth, boolean typed) {
 		boolean diamond = record.isGeneric() && typed && this.random.nextInt(3) != 0;
-		return new NewRecordExpression(record, diamond, record.components().stream()
-			.map(component -> this.createExpression(component.type(), vars, depth - 1)).toList());
+		List<Expression> arguments = record.components().stream()
+			.map(component -> this.createExpression(component.type(), vars, depth - 1)).toList();
+		if (diamond && this.hasComparableParameter(record)) {
+			// javac can fail to infer a T extends Comparable<T> that no argument has a type for
+			diamond = arguments.stream().noneMatch(argument -> Boxing.anyResult(argument,
+				result -> result instanceof LiteralExpression literal && literal.value() == null));
+		}
+		return new NewRecordExpression(record, diamond, arguments);
+	}
+
+	private boolean hasComparableParameter(RecordType record) {
+		return this.creator.records().stream()
+			.filter(declaration -> declaration.name().equals(record.name()))
+			.flatMap(declaration -> declaration.typeArguments().stream())
+			.anyMatch(parameter -> ((TypeVariable) parameter).bound().isComparable());
 	}
 
 	/**
@@ -392,7 +427,7 @@ public class ExpressionCreator {
 			options.add(type == PrimitiveTypes.BOOLEAN ? 1 : 0.5, () -> this.randomInput(type, this.pick(random)));
 		}
 
-		List<Var> numbers = readable(vars, BasicType.NUMBER::equals);
+		List<Var> numbers = readable(vars, t -> t == BasicType.NUMBER || t instanceof TypeVariable && Type.isNumber(t));
 		if (!numbers.isEmpty() && type.isNumeric() && type != PrimitiveTypes.CHAR) {
 			options.add(0.5, () -> new InstanceMethodInvocationExpression(this.read(this.pick(numbers)), type.toJava() + "Value", List.of(), type));
 		}
@@ -426,6 +461,14 @@ public class ExpressionCreator {
 
 		if (depth <= 0) {
 			return;
+		}
+
+		List<Var> comparable = readable(vars, t -> t instanceof TypeVariable variable && variable.bound().isComparable());
+		if (!comparable.isEmpty() && type == PrimitiveTypes.INT) {
+			options.add(1, () -> {
+				Var var = this.pick(comparable);
+				return new InstanceMethodInvocationExpression(this.read(var), "compareTo", List.of(this.createExpression(var.type(), vars, depth - 1)), type);
+			});
 		}
 
 		if (type == PrimitiveTypes.BOOLEAN) {
@@ -628,8 +671,8 @@ public class ExpressionCreator {
 	/**
 	 * Whether a value of this type can be tested for being any other reference type.
 	 */
-	private static boolean canBeAnything(Type type) {
-		return type == BasicType.OBJECT || type instanceof TypeVariable;
+	public static boolean canBeAnything(Type type) {
+		return type == BasicType.OBJECT || type instanceof TypeVariable variable && variable.bound() == TypeVariable.Bound.NONE;
 	}
 
 	private Expression createDeconstruction(Expression operand, RecordType record, VarsEntry vars, int depth) {
@@ -658,12 +701,12 @@ public class ExpressionCreator {
 			// the type variables of the method being generated can have the same names, so those can't be compared directly
 			if (method.returnType() == null || method.typeParameters().stream().noneMatch(variable -> TypeVariable.isIn(method.returnType(), variable))) {
 				if (this.isUsableAs(method.returnType(), type)) {
-					out.add(MethodInstance.of(method, values, this.typeCreator::createValueTypeArgument));
+					out.add(MethodInstance.of(method, values, this.typeCreator::createTypeArgumentFor));
 				}
 			} else {
 				Type returned = type instanceof PrimitiveTypes primitive && this.usableAs(primitive.box()) != null ? primitive.box() : type;
 				if (TypeVariable.match(method.returnType(), returned, TypeCreator::isValueTypeArgument, values)) {
-					out.add(MethodInstance.of(method, values, this.typeCreator::createValueTypeArgument));
+					out.add(MethodInstance.of(method, values, this.typeCreator::createTypeArgumentFor));
 				}
 			}
 		}
@@ -918,7 +961,8 @@ public class ExpressionCreator {
 			return this.createExpression(type, vars, depth);
 		}
 		List<Var> variables = readable(vars, type::equals);
-		if (variables.size() > 1 && this.selector.canChoose(Feature.TERNARY) && this.random.nextInt(3) == 0) {
+		// the result of a ternary with two captured types can lose the bound
+		if (variables.size() > 1 && !WildcardType.isIn(type) && this.selector.canChoose(Feature.TERNARY) && this.random.nextInt(3) == 0) {
 			Optional<Expression> condition = this.nonConstantCondition(vars, depth);
 			if (condition.isPresent()) {
 				this.selector.record(Feature.TERNARY);
@@ -1028,7 +1072,7 @@ public class ExpressionCreator {
 			});
 		}
 		List<MethodInstance> methods = this.callable(vars).stream()
-			.map(method -> MethodInstance.of(method, Map.of(), this.typeCreator::createValueTypeArgument))
+			.map(method -> MethodInstance.of(method, Map.of(), this.typeCreator::createTypeArgumentFor))
 			.filter(this::isSelectable)
 			.toList();
 		if (!methods.isEmpty()) {

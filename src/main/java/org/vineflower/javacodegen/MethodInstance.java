@@ -10,7 +10,7 @@ import org.vineflower.javacodegen.types.TypeVariable;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Supplier;
+import java.util.function.Function;
 
 /**
  * A method to call, with types for its type parameters.
@@ -23,9 +23,9 @@ record MethodInstance(Members.Method method, List<Type> typeArguments, List<Type
 	 * @param known    the type arguments that are decided already
 	 * @param argument gives the others
 	 */
-	static MethodInstance of(Members.Method method, Map<TypeVariable, Type> known, Supplier<Type> argument) {
+	static MethodInstance of(Members.Method method, Map<TypeVariable, Type> known, Function<TypeVariable, Type> argument) {
 		Map<TypeVariable, Type> values = new HashMap<>(known);
-		method.typeParameters().forEach(variable -> values.computeIfAbsent(variable, v -> argument.get()));
+		method.typeParameters().forEach(variable -> values.computeIfAbsent(variable, argument));
 		return new MethodInstance(
 			method,
 			method.typeParameters().stream().map(values::get).toList(),
@@ -44,7 +44,7 @@ record MethodInstance(Members.Method method, List<Type> typeArguments, List<Type
 		Type generic = this.method.returnType();
 		for (int i = 0; i < this.typeArguments.size(); i++) {
 			TypeVariable variable = this.method.typeParameters().get(i);
-			boolean decided = generic.equals(variable) ? hasNoSubtypes(this.typeArguments.get(i)) : TypeVariable.isIn(generic, variable);
+			boolean decided = generic.equals(variable) ? hasNoSubtypes(this.typeArguments.get(i)) : TypeVariable.isDecidedBy(generic, variable);
 			if (!decided) {
 				return false;
 			}

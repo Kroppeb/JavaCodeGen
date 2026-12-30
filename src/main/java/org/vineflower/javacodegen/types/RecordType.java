@@ -38,8 +38,10 @@ public record RecordType(String name, List<Type> typeArguments, List<Component> 
 	}
 
 	public void declarationJavaLike(StringBuilder builder, String indentation) {
-		builder.append(indentation).append("record ");
-		this.javaLike(builder);
+		builder.append(indentation).append("record ").append(this.name);
+		if (this.isGeneric()) {
+			builder.append(TypeVariable.declaration(this.typeArguments.stream().map(TypeVariable.class::cast).toList()));
+		}
 		builder.append('(');
 		for (int i = 0; i < this.components.size(); i++) {
 			Component component = this.components.get(i);

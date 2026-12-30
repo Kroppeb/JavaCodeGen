@@ -7,6 +7,7 @@ import org.vineflower.javacodegen.types.ListType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.Type;
+import org.vineflower.javacodegen.types.TypeVariable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -81,19 +82,29 @@ final class MethodReferences {
 				bound("nextDouble", DOUBLE),
 				bound("nextBoolean", BOOLEAN),
 				new Target(null, "nextInt", List.of(INT), INT));
-		} else if (receiver == BasicType.NUMBER) {
-			return List.of(bound("intValue", INT), bound("longValue", LONG), bound("doubleValue", DOUBLE));
+		} else if (receiver == BasicType.NUMBER || receiver instanceof TypeVariable) {
+			List<Target> out = new ArrayList<>();
+			if (Type.isNumber(receiver)) {
+				out.addAll(List.of(bound("intValue", INT), bound("longValue", LONG), bound("doubleValue", DOUBLE)));
+			}
+			if (receiver instanceof TypeVariable variable && variable.bound().isComparable()) {
+				out.add(new Target(null, "compareTo", List.of(variable), INT));
+			}
+			return out;
 		} else if (receiver instanceof PrimitiveTypes.Boxed boxed) {
 			return List.of(bound(boxed.type().toJava() + "Value", boxed.type()));
 		} else if (receiver instanceof RecordType record) {
 			return record.components().stream().map(component -> bound(component.name(), component.type())).toList();
 		} else if (receiver instanceof ListType list) {
-			return List.of(
+			List<Target> out = new ArrayList<>(List.of(
 				bound("size", INT),
 				bound("isEmpty", BOOLEAN),
-				new Target(null, "get", List.of(INT), list.element()),
-				new Target(null, "contains", List.of(BasicType.OBJECT), BOOLEAN),
-				new Target(null, "add", List.of(list.element()), BOOLEAN));
+				new Target(null, "get", List.of(INT), list.readType()),
+				new Target(null, "contains", List.of(BasicType.OBJECT), BOOLEAN)));
+			if (list.writeType() != null) {
+				out.add(new Target(null, "add", List.of(list.writeType()), BOOLEAN));
+			}
+			return out;
 		} else if (receiver instanceof FunctionalType functional) {
 			return List.of(new Target(null, functional.method(), functional.parameters(), functional.returnType()));
 		}
@@ -148,7 +159,7 @@ final class MethodReferences {
 	 * Whether a value can be assigned to this type, by widening, boxing or unboxing.
 	 */
 	private static boolean converts(Type from, Type to) {
-		if (from.equals(to) || to == BasicType.OBJECT) {
+		if (from.equals(to) || Type.isSubtype(from, to) || to == BasicType.OBJECT) {
 			return true;
 		}
 		PrimitiveTypes primitive = PrimitiveTypes.unboxed(from);

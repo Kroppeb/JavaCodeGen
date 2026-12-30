@@ -135,6 +135,10 @@
 # `record Record1<T>(T part1)`; only with "generic".
 # "method.generic" = 0.3
 # "record.generic" = 0.3  # Java 16+
+# A bound on such a type parameter: `<T extends Number>`, `<T extends Comparable<T>>` or both.
+# "generic.bound" = 0.7
+# A wildcard as a type argument: `List<? extends Number>`, `Consumer<? super Integer>`.
+# "generic.wildcard" = 0.4
 # A call of a generic method without its type arguments, `method1(3)` rather than `this.<Integer>method1(3)`,
 # where javac is sure to infer the same ones.
 # "call.inferred" = 2

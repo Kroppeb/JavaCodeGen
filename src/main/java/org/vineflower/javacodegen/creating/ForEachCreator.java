@@ -51,8 +51,8 @@ public final class ForEachCreator {
 				list = (ListType) var.type();
 				collection = context.expressionCreator.read(var);
 			}
-			PrimitiveTypes primitive = PrimitiveTypes.unboxed(list.element());
-			base = primitive != null && rng.nextBoolean() ? primitive : list.element();
+			PrimitiveTypes primitive = PrimitiveTypes.unboxed(list.readType());
+			base = primitive != null && rng.nextBoolean() ? primitive : list.readType();
 		} else if (arrayTypes.isEmpty() || rng.nextInt(10) == 0) {
 			final ArrayType arrayType = context.typeCreator.createArrayType();
 			collection = new ArrayCreationExpression(arrayType, new LiteralExpression(PrimitiveTypes.INT, rng.nextInt(4)));

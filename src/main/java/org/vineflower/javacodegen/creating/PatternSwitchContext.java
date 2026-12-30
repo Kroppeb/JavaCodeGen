@@ -13,7 +13,6 @@ import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.Type;
-import org.vineflower.javacodegen.types.TypeVariable;
 import org.vineflower.javacodegen.vars.FinalType;
 import org.vineflower.javacodegen.vars.Var;
 import org.vineflower.javacodegen.vars.VarsEntry;
@@ -186,6 +185,6 @@ public class PatternSwitchContext implements SwitchContext {
 
 	@Override
 	public Predicate<Type> buildFilter() {
-		return t -> t == BasicType.OBJECT || t instanceof TypeVariable;
+		return ExpressionCreator::canBeAnything;
 	}
 }

@@ -31,6 +31,9 @@ class GeneratedCodeCompilesTest {
 			Arguments.of("generic", defaults.withWeight(Feature.GENERIC, 2).withWeight(Feature.FUNCTIONAL, 1)),
 			Arguments.of("generic-declarations", defaults.withWeight(Feature.GENERIC, 2).withWeight(Feature.METHOD_GENERIC, 4)
 				.withWeight(Feature.RECORD_GENERIC, 4).withWeight(Feature.METHOD, 4).withWeight(Feature.CALL, 3)),
+			Arguments.of("bounds-and-wildcards", defaults.withWeight(Feature.GENERIC, 2).withWeight(Feature.GENERIC_BOUND, 4).withWeight(Feature.GENERIC_WILDCARD, 2)
+				.withWeight(Feature.METHOD_GENERIC, 4).withWeight(Feature.RECORD_GENERIC, 4).withWeight(Feature.METHOD, 4)
+				.withWeight(Feature.METHOD_OVERLOAD, 1).withWeight(Feature.CALL, 3).withWeight(Feature.FUNCTIONAL, 0.5).withWeight(Feature.BOXED, 1)),
 			Arguments.of("overloads", defaults.withWeight(Feature.METHOD_OVERLOAD, 4).withWeight(Feature.METHOD, 6).withWeight(Feature.CALL, 4)
 				.withWeight(Feature.GENERIC, 1).withWeight(Feature.METHOD_GENERIC, 1).withWeight(Feature.BOXED, 1)),
 			Arguments.of("generic-java8", defaults.withWeight(Feature.GENERIC, 2).withJavaVersion(8)),

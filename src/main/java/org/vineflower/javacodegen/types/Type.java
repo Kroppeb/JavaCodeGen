@@ -25,7 +25,31 @@ public interface Type {
 			// its text has the components, and that of an array is an identity hash code
 			return record.components().stream().allMatch(component -> !(component.type() instanceof ArrayType) && isPrintable(component.type()));
 		}
-		return type instanceof ListType list && isPrintable(list.element());
+		return type instanceof ListType list && isPrintable(list.readType())
+			|| type instanceof TypeVariable variable && variable.bound() != TypeVariable.Bound.NONE;
+	}
+
+	/**
+	 * Whether every value of this reference type is one of the other, as far as the types here can tell.
+	 */
+	static boolean isSubtype(Type from, Type to) {
+		return !(from instanceof PrimitiveTypes) && (from.equals(to) || to == BasicType.OBJECT || to == BasicType.NUMBER && isNumber(from));
+	}
+
+	/**
+	 * Whether this is Number or a subtype of it.
+	 */
+	static boolean isNumber(Type type) {
+		return type == BasicType.NUMBER
+			|| type instanceof PrimitiveTypes.Boxed boxed && boxed.type().isNumeric() && boxed.type() != PrimitiveTypes.CHAR
+			|| type instanceof TypeVariable variable && variable.bound().isNumber();
+	}
+
+	/**
+	 * Whether this is a different type that differs from the other only in type arguments, and can be assigned to it.
+	 */
+	static boolean isContainedIn(Type from, Type to) {
+		return !from.equals(to) && TypeVariable.allArgumentsMatch(to, from, WildcardType::contains);
 	}
 
 	/**

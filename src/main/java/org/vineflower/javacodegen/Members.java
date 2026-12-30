@@ -14,7 +14,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 /**
  * What the class being generated has besides its test method, in the order of declaration.
@@ -40,7 +39,7 @@ public final class Members {
 		private void javaLike(Scope body, StringBuilder builder, String indentation) {
 			builder.append(indentation).append(this.isStatic ? "static " : "");
 			if (!this.typeParameters.isEmpty()) {
-				builder.append('<').append(this.typeParameters.stream().map(TypeVariable::name).collect(Collectors.joining(", "))).append("> ");
+				builder.append(TypeVariable.declaration(this.typeParameters)).append(' ');
 			}
 			if (this.returnType == null) {
 				builder.append("void");

@@ -861,8 +861,19 @@ public class Creator {
 		if (!this.selector.canChoose(Feature.GENERIC) || !this.selector.maybe(feature)) {
 			return List.of();
 		}
-		TypeVariable first = new TypeVariable("T");
-		return this.random.nextInt(3) == 0 ? List.of(first, new TypeVariable("U")) : List.of(first);
+		TypeVariable first = this.createTypeParameter("T");
+		return this.random.nextInt(3) == 0 ? List.of(first, this.createTypeParameter("U")) : List.of(first);
+	}
+
+	private TypeVariable createTypeParameter(String name) {
+		if (!this.selector.maybe(Feature.GENERIC_BOUND)) {
+			return new TypeVariable(name, TypeVariable.Bound.NONE);
+		}
+		// only a boxed type is both a Number and Comparable
+		List<TypeVariable.Bound> bounds = this.selector.canChoose(Feature.BOXED)
+			? List.of(TypeVariable.Bound.NUMBER, TypeVariable.Bound.COMPARABLE, TypeVariable.Bound.NUMBER_AND_COMPARABLE)
+			: List.of(TypeVariable.Bound.COMPARABLE);
+		return new TypeVariable(name, bounds.get(this.random.nextInt(bounds.size())));
 	}
 
 	List<RecordType> records() {

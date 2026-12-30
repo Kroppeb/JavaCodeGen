@@ -12,6 +12,7 @@ import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewArrayTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.TryTree;
+import com.sun.source.tree.TypeParameterTree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
 import org.junit.jupiter.api.Test;
@@ -82,6 +83,10 @@ class FeaturePresenceTest {
 			}),
 			Arguments.of(Feature.RECORD_GENERIC, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.RECORD).stream()
 				.anyMatch(p -> !((ClassTree) p.getLeaf()).getTypeParameters().isEmpty())),
+			Arguments.of(Feature.GENERIC_BOUND, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.TYPE_PARAMETER).stream()
+				.anyMatch(p -> !((TypeParameterTree) p.getLeaf()).getBounds().isEmpty())),
+			Arguments.of(Feature.GENERIC_WILDCARD, (Predicate<CompilationUnitTree>) unit -> Stream.of(Tree.Kind.EXTENDS_WILDCARD, Tree.Kind.SUPER_WILDCARD)
+				.anyMatch(kind -> !SourceTrees.find(unit, kind).isEmpty())),
 			Arguments.of(Feature.CALL_INFERRED, (Predicate<CompilationUnitTree>) FeaturePresenceTest::hasInferredCall),
 			Arguments.of(Feature.LIST_CALL, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.METHOD_INVOCATION).stream()
 				.anyMatch(p -> ((MethodInvocationTree) p.getLeaf()).getMethodSelect().toString().matches("(vvv|field)\\d+\\.(add|set|remove|forEach|removeIf)"))),
@@ -117,6 +122,10 @@ class FeaturePresenceTest {
 			config = config.withWeight(Feature.FUNCTIONAL, 1);
 		} else if (feature == Feature.METHOD_GENERIC || feature == Feature.METHOD_OVERLOAD) {
 			config = config.withWeight(Feature.METHOD, 5);
+		} else if (feature == Feature.GENERIC_BOUND) {
+			config = config.withWeight(Feature.METHOD, 5).withWeight(Feature.METHOD_GENERIC, 20);
+		} else if (feature == Feature.GENERIC_WILDCARD) {
+			config = config.withWeight(Feature.GENERIC, 1);
 		} else if (feature == Feature.RECORD_GENERIC) {
 			config = config.withWeight(Feature.RECORD, 5);
 		} else if (feature == Feature.CALL_INFERRED) {

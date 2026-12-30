@@ -8,8 +8,8 @@ import java.util.stream.Stream;
  * A functional interface from {@code java.util.function} or {@code java.lang}.
  *
  * @param typeArguments empty for an interface that isn't generic
- * @param parameters    the types of the lambda parameters
- * @param returnType    null for void
+ * @param parameters    the types of the lambda parameters, for a wildcard its bound (JLS 9.9)
+ * @param returnType    likewise, null for void
  */
 public record FunctionalType(String name, List<Type> typeArguments, String method, List<Type> parameters, Type returnType) implements Type {
 	private FunctionalType(String name, String method, List<Type> parameters, Type returnType) {
@@ -32,15 +32,15 @@ public record FunctionalType(String name, List<Type> typeArguments, String metho
 	public static final List<FunctionalType> ALL = Stream.concat(Stream.of(RUNNABLE), VALUE_TYPES.stream()).toList();
 
 	public static FunctionalType supplier(Type result) {
-		return new FunctionalType("Supplier", List.of(result), "get", List.of(), result);
+		return new FunctionalType("Supplier", List.of(result), "get", List.of(), bound(result));
 	}
 
 	public static FunctionalType consumer(Type parameter) {
-		return new FunctionalType("Consumer", List.of(parameter), "accept", List.of(parameter), null);
+		return new FunctionalType("Consumer", List.of(parameter), "accept", List.of(bound(parameter)), null);
 	}
 
 	public static FunctionalType predicate(Type parameter) {
-		return new FunctionalType("Predicate", List.of(parameter), "test", List.of(parameter), PrimitiveTypes.BOOLEAN);
+		return new FunctionalType("Predicate", List.of(parameter), "test", List.of(bound(parameter)), PrimitiveTypes.BOOLEAN);
 	}
 
 	public static FunctionalType unaryOperator(Type type) {
@@ -48,15 +48,19 @@ public record FunctionalType(String name, List<Type> typeArguments, String metho
 	}
 
 	public static FunctionalType function(Type parameter, Type result) {
-		return new FunctionalType("Function", List.of(parameter, result), "apply", List.of(parameter), result);
+		return new FunctionalType("Function", List.of(parameter, result), "apply", List.of(bound(parameter)), bound(result));
 	}
 
 	public static FunctionalType biFunction(Type first, Type second, Type result) {
-		return new FunctionalType("BiFunction", List.of(first, second, result), "apply", List.of(first, second), result);
+		return new FunctionalType("BiFunction", List.of(first, second, result), "apply", List.of(bound(first), bound(second)), bound(result));
 	}
 
 	public static FunctionalType toIntFunction(Type parameter) {
-		return new FunctionalType("ToIntFunction", List.of(parameter), "applyAsInt", List.of(parameter), PrimitiveTypes.INT);
+		return new FunctionalType("ToIntFunction", List.of(parameter), "applyAsInt", List.of(bound(parameter)), PrimitiveTypes.INT);
+	}
+
+	private static Type bound(Type argument) {
+		return argument instanceof WildcardType wildcard && wildcard.bound() != null ? wildcard.bound() : argument;
 	}
 
 	/**

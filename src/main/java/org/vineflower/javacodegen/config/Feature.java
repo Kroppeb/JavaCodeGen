@@ -141,6 +141,10 @@ public enum Feature {
 	METHOD_GENERIC("method.generic", Group.MAYBE, 0.3),
 	// type parameters for a generated record, record Record1<T>(T part1); only with generic
 	RECORD_GENERIC("record.generic", Group.MAYBE, 0.3, 16),
+	// a bound on such a type parameter, <T extends Number & Comparable<T>>
+	GENERIC_BOUND("generic.bound", Group.MAYBE, 0.7),
+	// a wildcard as type argument of a List or functional interface, List<? extends Number>
+	GENERIC_WILDCARD("generic.wildcard", Group.MAYBE, 0.4),
 	// leave the type arguments of a call for javac to infer where that is sure to give the same ones,
 	// method1(3) instead of this.<Integer>method1(3)
 	CALL_INFERRED("call.inferred", Group.MAYBE, 2),
