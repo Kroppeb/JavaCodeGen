@@ -49,6 +49,7 @@ public class Creator {
 	private static final int MIN_PERMITTED = 2;
 	private static final int MAX_RECORDS = 2;
 	private static final int MAX_CLASSES = 3;
+	private static final int MAX_INTERFACES = 2;
 	private static final int MAX_CLASS_FIELDS = 4;
 	private static final int MAX_CLASS_CONSTRUCTORS = 3;
 	private static final int MAX_CLASS_METHODS = 3;
@@ -75,6 +76,7 @@ public class Creator {
 	// the enum of the constant whose body it is in, also in a local class in that
 	private @Nullable EnumMethods constantBodyOf;
 	private final EnumCreator enumCreator;
+	private final InterfaceCreator interfaces;
 	private final LocalTypeCreator localTypes;
 
 	public Creator(String className, GeneratorConfig config, long seed) {
@@ -86,7 +88,8 @@ public class Creator {
 		this.expressionCreator = new ExpressionCreator(new Random(this.random.nextLong()), this.selector, this.typeCreator);
 		this.expressionCreator.setCreator(this);
 		this.enumCreator = new EnumCreator(new Random(this.random.nextLong()), this.selector, this.typeCreator, this);
-		this.localTypes = new LocalTypeCreator(new Random(this.random.nextLong()), this.selector, this.members, this.typeCreator, this.expressionCreator, this.enumCreator, this);
+		this.interfaces = new InterfaceCreator(new Random(this.random.nextLong()), this.selector, this.members, this.typeCreator, this.expressionCreator, this);
+		this.localTypes = new LocalTypeCreator(new Random(this.random.nextLong()), this.selector, this.members, this.typeCreator, this.expressionCreator, this.enumCreator, this.interfaces, this);
 	}
 
 	SimpleSingleCompletingStatement createExpressionStatement(VarsEntry vars) {
@@ -180,9 +183,15 @@ public class Creator {
 		return this.expressionCreator.chooseFinal(FinalType.NOT_FINAL);
 	}
 
-	private static FinalType withInitializer(FinalType finalType, Type type, Expression value) {
-		boolean constant = value != null && value.isConstant() && (type instanceof PrimitiveTypes || type == BasicType.STRING);
-		return finalType == FinalType.FINAL && constant ? FinalType.CONSTANT : finalType;
+	private static FinalType withInitializer(FinalType finalType, Type type, @Nullable Expression value) {
+		return finalType == FinalType.FINAL && value != null && isConstant(type, value) ? FinalType.CONSTANT : finalType;
+	}
+
+	/**
+	 * Whether reading a final variable with this initializer is a constant expression.
+	 */
+	static boolean isConstant(Type type, Expression value) {
+		return value.isConstant() && (type instanceof PrimitiveTypes || type == BasicType.STRING);
 	}
 
 	/**
@@ -959,9 +968,7 @@ public class Creator {
 		if (sealed != null && this.selector.maybe(Feature.SEALED_METHOD)) {
 			this.createSealedMethod(sealed);
 		}
-		while (this.members.classes().size() < MAX_CLASSES && this.selector.maybe(Feature.CLASS)) {
-			this.members.add(this.declareClass(null));
-		}
+		this.declareClasses();
 		this.members.classes().forEach(this::maybeMakeAbstract);
 		this.members.enumMethods().forEach(declaration -> this.inStaticType(() -> this.enumCreator.declareMethods(declaration)));
 		while (this.members.fieldCount() < MAX_FIELDS && this.selector.maybe(Feature.FIELD)) {
@@ -990,6 +997,24 @@ public class Creator {
 	}
 
 	/**
+	 * The nested classes and interfaces, which can use those before them.
+	 */
+	private void declareClasses() {
+		List<Runnable> declarations = new ArrayList<>();
+		while (declarations.size() < MAX_INTERFACES && this.selector.maybe(Feature.INTERFACE)) {
+			declarations.add(() -> {
+				List<NestedClass> out = new ArrayList<>();
+				this.inStaticType(() -> out.add(this.interfaces.declare(null)));
+				this.members.add(out.get(0));
+			});
+		}
+		for (int i = 0; i < MAX_CLASSES && this.selector.maybe(Feature.CLASS); i++) {
+			declarations.add(this.random.nextInt(declarations.size() + 1), () -> this.members.add(this.declareClass(null)));
+		}
+		declarations.forEach(Runnable::run);
+	}
+
+	/**
 	 * The code of the methods and nested classes, in any order. Each can only call what comes before it, for a method
 	 * including all of its overrides, so there's no recursion.
 	 */
@@ -1008,6 +1033,9 @@ public class Creator {
 		// a constructor of a class can create instances of a class before it
 		double last = 0;
 		for (NestedClass declaration : this.members.classes()) {
+			if (declaration.isInterface()) {
+				continue;
+			}
 			last += this.random.nextDouble() * 0.3;
 			order.put(() -> this.inClass(declaration, () -> this.createInitialization(declaration)), last);
 		}
@@ -1169,7 +1197,7 @@ public class Creator {
 		return out.freeze();
 	}
 
-	private List<TypeVariable> createTypeParameters(Feature feature) {
+	List<TypeVariable> createTypeParameters(Feature feature) {
 		if (!this.selector.canChoose(Feature.GENERIC) || !this.selector.maybe(feature)) {
 			return List.of();
 		}
@@ -1207,8 +1235,10 @@ public class Creator {
 		this.typeCreator.setTypeVariables(Stream.concat(surrounding.stream(), typeParameters.stream()).toList());
 		try {
 			ClassType supertype = this.chooseSuperclass(isStatic, surroundings != null);
-			ClassType type = new ClassType(this.members.nextTypeName("Class"), typeParameters, List.copyOf(typeParameters), supertype);
-			NestedClass out = new NestedClass(type, supertype == null ? null : this.members.declaration(supertype), isStatic, surroundings);
+			NestedClass parent = supertype == null ? null : this.members.declaration(supertype);
+			List<ClassType> interfaces = this.interfaces.chooseInterfaces(parent);
+			ClassType type = new ClassType(this.members.nextTypeName("Class"), typeParameters, List.copyOf(typeParameters), supertype, interfaces, false);
+			NestedClass out = new NestedClass(type, parent, interfaces.stream().map(this.members::declaration).toList(), isStatic, surroundings);
 			while (out.fields().size() < MAX_CLASS_FIELDS && this.selector.maybe(Feature.CLASS_FIELD)) {
 				this.declareClassField(out);
 			}
@@ -1223,11 +1253,9 @@ public class Creator {
 			for (int i = 0; i < constructors; i++) {
 				this.declareConstructor(out, constructors > 1);
 			}
-			if (supertype != null) {
-				for (Members.Method inherited : out.parent().inheritableMethods(supertype)) {
-					if (this.selector.maybe(Feature.CLASS_OVERRIDE) || surroundings != null && out.parent().leavesAbstract(inherited.name())) {
-						out.addMethod(this.createOverride(out.type(), inherited), false);
-					}
+			for (Members.Method inherited : out.inheritedMethods(type)) {
+				if (this.selector.maybe(Feature.CLASS_OVERRIDE) || out.leavesAbstract(inherited.name())) {
+					out.addMethod(this.createOverride(type, inherited), false);
 				}
 			}
 			int inherited = this.countMethods(out.parent());
@@ -1245,7 +1273,8 @@ public class Creator {
 	}
 
 	private int countMethods(@Nullable NestedClass declaration) {
-		return declaration == null ? 0 : declaration.methods().stream().mapToInt(method -> Integer.parseInt(method.name().substring("method".length()))).reduce(this.countMethods(declaration.parent()), Math::max);
+		return declaration == null ? 0 : declaration.methods().stream().map(Members.Method::name).filter(name -> name.startsWith("method"))
+			.mapToInt(name -> Integer.parseInt(name.substring("method".length()))).reduce(this.countMethods(declaration.parent()), Math::max);
 	}
 
 	/**
@@ -1254,15 +1283,22 @@ public class Creator {
 	 * @return null for none
 	 */
 	private @Nullable ClassType chooseSuperclass(boolean isStatic, boolean isLocal) {
-		List<ClassType> candidates = this.members.classes().stream().filter(declaration -> declaration.isStatic() || !isStatic)
+		List<ClassType> candidates = this.members.classes().stream().filter(declaration -> !declaration.isInterface() && (declaration.isStatic() || !isStatic))
 			.filter(declaration -> declaration.isInitializable() || !isLocal)
-			// javac gives the wrong type to this in a class that extends a generic one around it
-			.filter(declaration -> this.nestedInstances().stream().noneMatch(outer -> outer.type().isGeneric() && outer.isSameOrSuperclassOf(declaration)))
+			.filter(declaration -> !this.extendsGenericAround(declaration))
 			.filter(declaration -> !isLocalOutside(this.expressionCreator.lambda(), declaration) && !this.uncreatable.contains(declaration))
 			.map(declaration -> this.typeCreator.withTypeArguments(declaration.type()))
 			// two constructors can have the same parameters with these type arguments
 			.filter(candidate -> this.members.declaration(candidate).constructors().stream().anyMatch(constructor -> this.isSelectable(constructor, candidate))).toList();
 		return candidates.isEmpty() || !this.selector.maybe(Feature.CLASS_EXTENDS) ? null : candidates.get(this.random.nextInt(candidates.size()));
+	}
+
+	/**
+	 * Whether this is a generic class around the code being generated, or extends one. javac gives the wrong type to this
+	 * in a class there that extends it.
+	 */
+	boolean extendsGenericAround(NestedClass declaration) {
+		return this.nestedInstances().stream().anyMatch(outer -> outer.type().isGeneric() && declaration.withSupertypes().anyMatch(supertype -> supertype == outer));
 	}
 
 	/**
@@ -1309,7 +1345,7 @@ public class Creator {
 	 * Makes some of its methods abstract too, which every subclass then overrides.
 	 */
 	private void maybeMakeAbstract(NestedClass declaration) {
-		if (declaration.children().isEmpty() || !this.selector.maybe(Feature.CLASS_ABSTRACT)) {
+		if (declaration.isInterface() || declaration.children().isEmpty() || !this.selector.maybe(Feature.CLASS_ABSTRACT)) {
 			return;
 		}
 		declaration.setAbstract();
@@ -1394,14 +1430,14 @@ public class Creator {
 	 * @param constantBodyOf the enum when it's code in the body of one of its constants, otherwise null
 	 */
 	void inEnum(@Nullable EnumMethods constantBodyOf, Runnable generation) {
-		List<NestedClass> locals = this.members.removeLocalClasses();
+		List<NestedClass> classes = this.members.removeLocalClasses();
 		EnumMethods previous = this.constantBodyOf;
 		this.constantBodyOf = constantBodyOf;
 		try {
 			this.inPlace(null, this.innermostClass(), true, List.of(), generation);
 		} finally {
 			this.constantBodyOf = previous;
-			locals.forEach(this.members::add);
+			this.members.restoreClasses(classes);
 		}
 	}
 
@@ -1652,11 +1688,21 @@ public class Creator {
 	}
 
 	/**
-	 * To use the members of its superclass, null without one.
+	 * To use the members of its superclass and the interfaces it implements.
 	 */
-	@Nullable SuperExpression superclass() {
-		return this.self() == null || this.nested.parent() == null ? null
-			: new SuperExpression(this.nested.type().supertype(), this.expressionCreator.isInAnonymousClass() ? this.nested.type().name() : null);
+	List<SuperExpression> supertypes() {
+		List<SuperExpression> out = new ArrayList<>();
+		if (this.self() != null) {
+			boolean anonymous = this.expressionCreator.isInAnonymousClass();
+			for (ClassType type : this.nested.type().supertypes()) {
+				if (!type.isInterface()) {
+					out.add(new SuperExpression(type, anonymous ? this.nested.type().name() : null));
+				} else if (!anonymous) {
+					out.add(new SuperExpression(type, type.name()));
+				}
+			}
+		}
+		return out;
 	}
 
 	/**
@@ -1683,8 +1729,7 @@ public class Creator {
 	 */
 	private Members.Method declareMethod() {
 		try (var ignored = this.selector.enter(Feature.METHOD)) {
-			List<RecordType> records = this.members.records();
-			RecordType owner = !records.isEmpty() && this.selector.maybe(Feature.RECORD_METHOD) ? records.get(this.random.nextInt(records.size())) : null;
+			Type owner = this.chooseOwner();
 			boolean isStatic = owner != null || this.random.nextInt(3) == 0;
 			List<TypeVariable> typeParameters = this.createTypeParameters(Feature.METHOD_GENERIC);
 			this.typeCreator.setTypeVariables(typeParameters);
@@ -1707,6 +1752,18 @@ public class Creator {
 		} finally {
 			this.typeCreator.setTypeVariables(List.of());
 		}
+	}
+
+	/**
+	 * A record or interface for a static method, null for the generated class itself.
+	 */
+	private @Nullable Type chooseOwner() {
+		List<RecordType> records = this.members.records();
+		if (!records.isEmpty() && this.selector.maybe(Feature.RECORD_METHOD)) {
+			return records.get(this.random.nextInt(records.size()));
+		}
+		List<ClassType> interfaces = this.members.classes().stream().filter(NestedClass::isInterface).map(NestedClass::type).toList();
+		return !interfaces.isEmpty() && this.selector.maybe(Feature.INTERFACE_STATIC) ? interfaces.get(this.random.nextInt(interfaces.size())) : null;
 	}
 
 	/**

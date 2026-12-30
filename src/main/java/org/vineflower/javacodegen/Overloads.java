@@ -150,7 +150,7 @@ final class Overloads {
 	 * @param typeArguments only matter for constructors: those of a class are known here, those of a method aren't used
 	 */
 	private static boolean isMoreSpecific(Members.Method method, Members.Method other, List<Type> typeArguments) {
-		List<Type> known = method.owner() instanceof ClassType ? typeArguments : List.of();
+		List<Type> known = method.owner() instanceof ClassType && !method.isStatic() ? typeArguments : List.of();
 		List<Type> from = parameters(method, known);
 		List<Type> to = parameters(other, known);
 		return allMatch(from, to, Overloads::isSubtype) && isInferable(from, to);

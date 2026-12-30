@@ -17,7 +17,7 @@ import java.util.Random;
 import java.util.function.Supplier;
 
 /**
- * Declares classes, records and enums in a block. They get their code right away, while only what comes before them can
+ * Declares classes, interfaces, records and enums in a block. They get their code right away, while only what comes before them can
  * be called, so there's no recursion.
  */
 final class LocalTypeCreator {
@@ -33,16 +33,18 @@ final class LocalTypeCreator {
 	private final ExpressionCreator expressions;
 	private final Creator creator;
 	private final EnumCreator enums;
+	private final InterfaceCreator interfaces;
 	private int nesting = 0;
 	private int count = 0;
 
-	LocalTypeCreator(Random random, FeatureSelector selector, Members members, TypeCreator types, ExpressionCreator expressions, EnumCreator enums, Creator creator) {
+	LocalTypeCreator(Random random, FeatureSelector selector, Members members, TypeCreator types, ExpressionCreator expressions, EnumCreator enums, InterfaceCreator interfaces, Creator creator) {
 		this.random = random;
 		this.selector = selector;
 		this.members = members;
 		this.types = types;
 		this.expressions = expressions;
 		this.enums = enums;
+		this.interfaces = interfaces;
 		this.creator = creator;
 	}
 
@@ -59,6 +61,9 @@ final class LocalTypeCreator {
 			}
 			if (this.mayDeclare(Feature.LOCAL_RECORD)) {
 				out.add(this.declare(this::declareRecord, vars));
+			}
+			if (this.mayDeclare(Feature.LOCAL_INTERFACE)) {
+				out.add(this.declare(this::declareInterface, vars));
 			}
 			if (this.mayDeclare(Feature.LOCAL_CLASS)) {
 				out.add(this.declare(() -> this.declareClass(vars), vars));
@@ -77,7 +82,7 @@ final class LocalTypeCreator {
 		List<Statement> out = new ArrayList<>();
 		List<NestedClass> classes = this.members.classes();
 		for (NestedClass declaration : List.copyOf(classes.subList(Math.min(first, classes.size()), classes.size()))) {
-			if (declaration.isLocal() && !declaration.isCreated() && this.selector.maybe(Feature.LOCAL_CLASS_CREATED)) {
+			if (declaration.isLocal() && !declaration.isInterface() && !declaration.isCreated() && this.selector.maybe(Feature.LOCAL_CLASS_CREATED)) {
 				Expression instance = this.expressions.createInstance(this.types.withTypeArguments(declaration.type()), vars);
 				if (instance != null) {
 					out.add(new ExpressionStatement(vars, instance));
@@ -132,20 +137,38 @@ final class LocalTypeCreator {
 		};
 	}
 
+	private LocalTypeStatement.Declaration declareInterface() {
+		List<NestedClass> out = new ArrayList<>();
+		this.expressions.inLocalType(VarsEntry.empty(), () -> this.creator.inStaticType(() ->
+			out.add(this.interfaces.declare(this.creator.surroundings(this.creator.visibleStaticFields().freeze())))));
+		NestedClass declaration = out.get(0);
+		this.members.add(declaration);
+		List<Runnable> bodies = this.methodBodies(declaration);
+		Collections.shuffle(bodies, this.random);
+		this.expressions.inLocalType(VarsEntry.empty(), () -> this.creator.inStaticType(() -> bodies.forEach(body -> this.creator.inClass(declaration, body))));
+		return (builder, indentation) -> declaration.javaLike("", builder, indentation);
+	}
+
+	private List<Runnable> methodBodies(NestedClass declaration) {
+		List<Runnable> out = new ArrayList<>();
+		for (Members.Method method : declaration.methods()) {
+			if (!declaration.isAbstract(method)) {
+				Runnable body = () -> this.creator.createClassMethod(declaration, method);
+				// existing code can call the method it overrides, and the override that code
+				out.add(declaration.inheritsMethod(method.name()) ? () -> this.creator.isolate(body) : body);
+			}
+		}
+		return out;
+	}
+
 	private LocalTypeStatement.Declaration declareClass(VarsEntry vars) {
 		VarsEntry outer = ExpressionCreator.capturable(vars).freeze();
 		NestedClass out = this.creator.declareClass(this.creator.surroundings(outer));
 		this.members.add(out);
-		List<Runnable> bodies = new ArrayList<>();
-		for (Members.Method method : out.methods()) {
-			// existing code can call the method it overrides, and the override that code
-			boolean overrides = out.parent() != null && out.parent().hidesMethod(method.name());
-			Runnable body = () -> this.creator.createClassMethod(out, method);
-			bodies.add(overrides ? () -> this.creator.isolate(body) : body);
-		}
+		List<Runnable> bodies = this.methodBodies(out);
 		bodies.add(() -> this.creator.createInitialization(out));
 		Collections.shuffle(bodies, this.random);
 		this.expressions.inLocalType(outer, () -> bodies.forEach(body -> this.creator.inClass(out, body)));
-		return out::javaLike;
+		return (builder, indentation) -> out.javaLike("", builder, indentation);
 	}
 }

@@ -95,7 +95,7 @@ final class EnumMethods {
 	void javaLike(StringBuilder builder, String indentation) {
 		for (Members.Method method : this.methods) {
 			if (this.isAbstract(method)) {
-				method.abstractJavaLike(builder, indentation);
+				method.abstractJavaLike("abstract ", builder, indentation);
 			} else {
 				method.javaLike("", this.bodies.get(method).statements(), null, builder, indentation);
 			}

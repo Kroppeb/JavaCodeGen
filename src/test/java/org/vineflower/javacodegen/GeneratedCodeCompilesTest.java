@@ -58,6 +58,10 @@ class GeneratedCodeCompilesTest {
 				.withWeight(Feature.CLASS_EXTENDS, 4).withWeight(Feature.CLASS_CONSTRUCTOR, 3).withWeight(Feature.CLASS_FIELD, 4).withWeight(Feature.CLASS_METHOD, 2)
 				.withWeight(Feature.GENERIC, 0.5).withWeight(Feature.CLASS_GENERIC, 1).withWeight(Feature.METHOD_GENERIC, 1).withWeight(Feature.FUNCTIONAL, 0.5)
 				.withWeight(Feature.INSTANCEOF, 1)),
+			Arguments.of("interfaces", defaults.withWeight(Feature.INTERFACE, 6).withWeight(Feature.INTERFACE_CONSTANT, 1).withWeight(Feature.INTERFACE_STATIC, 1)
+				.withWeight(Feature.INTERFACE_IMPLEMENTED, 3).withWeight(Feature.INTERFACE_GENERIC, 1).withWeight(Feature.LOCAL_INTERFACE, 0.1).withWeight(Feature.LOCAL_CLASS, 0.1)
+				.withWeight(Feature.CLASS, 2).withWeight(Feature.CLASS_EXTENDS, 2).withWeight(Feature.CALL, 3).withWeight(Feature.LAMBDA_VALUE, 2).withWeight(Feature.METHOD_REFERENCE, 2)
+				.withWeight(Feature.GENERIC, 0.5).withWeight(Feature.METHOD_OVERLOAD, 1).withWeight(Feature.VAR, 1).withWeight(Feature.INSTANCEOF, 1)),
 			Arguments.of("anonymous", defaults.withWeight(Feature.ANONYMOUS, 4).withWeight(Feature.ANONYMOUS_CALL, 0.4).withWeight(Feature.ANONYMOUS_METHOD, 1)
 				.withWeight(Feature.FUNCTIONAL, 0.5).withWeight(Feature.GENERIC, 0.5).withWeight(Feature.METHOD_OVERLOAD, 1).withWeight(Feature.VAR, 1)
 				.withWeight(Feature.SWITCH_EXPRESSION, 0.4)),

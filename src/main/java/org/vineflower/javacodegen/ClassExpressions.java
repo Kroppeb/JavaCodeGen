@@ -103,11 +103,10 @@ final class ClassExpressions {
 	List<Supplier<Expression>> subclasses(ClassType type, VarsEntry vars, int depth) {
 		List<Supplier<Expression>> out = new ArrayList<>();
 		for (ClassType created : this.creatable()) {
-			for (ClassType supertype = created.supertype(); supertype != null; supertype = supertype.supertype()) {
+			for (ClassType supertype : created.allSupertypes().toList()) {
 				Map<TypeVariable, Type> values = new HashMap<>();
-				ClassType generic = supertype;
 				// the type can have a type variable of the code here with the same name
-				boolean isFixed = created.typeParameters().stream().noneMatch(parameter -> TypeVariable.isIn(generic, parameter));
+				boolean isFixed = created.typeParameters().stream().noneMatch(parameter -> TypeVariable.isIn(supertype, parameter));
 				if (isFixed ? supertype.equals(type) : TypeVariable.match(supertype, type, TypeCreator::isValueTypeArgument, values)) {
 					created.typeParameters().forEach(parameter -> values.computeIfAbsent(parameter, this.typeCreator::createTypeArgumentFor));
 					ClassType instance = (ClassType) TypeVariable.substitute(created, values);
@@ -145,8 +144,7 @@ final class ClassExpressions {
 				}
 			}
 		}
-		SuperExpression parent = this.creator.superclass();
-		if (parent != null) {
+		for (SuperExpression parent : this.creator.supertypes()) {
 			for (Var field : this.creator.declaration(parent.type()).fieldsOf(parent.type())) {
 				if (filter.test(field.type()) && !(assignable && field.finalType().isFinal())) {
 					out.add(() -> new FieldAccessExpression(parent, field.name(), field.type()));
@@ -157,7 +155,7 @@ final class ClassExpressions {
 	}
 
 	/**
-	 * Calls of the methods of the instances in these variables, and of {@code super}.
+	 * Calls of the methods of the instances in these variables, and of {@code super} or {@code Interface1.super}.
 	 *
 	 * @param filter for the return type, null for void
 	 */
@@ -173,8 +171,7 @@ final class ClassExpressions {
 				}
 			}
 		}
-		SuperExpression parent = this.creator.superclass();
-		if (parent != null) {
+		for (SuperExpression parent : this.creator.supertypes()) {
 			for (Members.Method method : this.creator.declaration(parent.type()).callableBySuper(parent.type())) {
 				if (filter.test(method.returnType()) && ExpressionCreator.hasRandomFor(method, vars)) {
 					out.add(() -> this.call(parent, method, vars, depth));
@@ -196,6 +193,9 @@ final class ClassExpressions {
 
 	List<Supplier<Expression>> references(FunctionalType type, VarsEntry vars) {
 		List<Supplier<Expression>> out = new ArrayList<>();
+		if (this.creator.isIsolated()) {
+			return out;
+		}
 		for (Var instance : instances(vars)) {
 			for (Members.Method method : this.callable(instance)) {
 				if (MethodReferences.fits(type, method)) {
@@ -203,8 +203,7 @@ final class ClassExpressions {
 				}
 			}
 		}
-		SuperExpression parent = this.creator.superclass();
-		if (parent != null) {
+		for (SuperExpression parent : this.creator.supertypes()) {
 			for (Members.Method method : this.creator.declaration(parent.type()).callableBySuper(parent.type())) {
 				if (MethodReferences.fits(type, method)) {
 					out.add(() -> new MethodReferenceExpression(type, parent, null, method.name()));

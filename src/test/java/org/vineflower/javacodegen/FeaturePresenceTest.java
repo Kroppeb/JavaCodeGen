@@ -77,6 +77,16 @@ class FeaturePresenceTest {
 					.anyMatch(statement -> statement.toString().startsWith("new " + ((ClassTree) p.getLeaf()).getSimpleName())))),
 			Arguments.of(Feature.LOCAL_RECORD, isLocal(Tree.Kind.RECORD)),
 			Arguments.of(Feature.LOCAL_ENUM, isLocal(Tree.Kind.ENUM)),
+			Arguments.of(Feature.LOCAL_INTERFACE, isLocal(Tree.Kind.INTERFACE)),
+			Arguments.of(Feature.INTERFACE, isImplementedByLambda()),
+			// used by the code, rather than only declared
+			Arguments.of(Feature.INTERFACE_METHOD, has(Tree.Kind.METHOD_INVOCATION, "(?s).*\\brun\\d_\\d\\(.*")),
+			Arguments.of(Feature.INTERFACE_DEFAULT, has(Tree.Kind.MEMBER_SELECT, "Interface\\d\\.super\\.run\\d_\\d")),
+			Arguments.of(Feature.INTERFACE_CONSTANT, has(Tree.Kind.MEMBER_SELECT, "Interface\\d\\.VALUE\\d_\\d")),
+			Arguments.of(Feature.INTERFACE_STATIC, has(Tree.Kind.MEMBER_SELECT, "Interface\\d\\.(<.*>)?method\\d")),
+			Arguments.of(Feature.INTERFACE_GENERIC, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.INTERFACE).stream()
+				.anyMatch(p -> !((ClassTree) p.getLeaf()).getTypeParameters().isEmpty())),
+			Arguments.of(Feature.INTERFACE_IMPLEMENTED, nestedClass(type -> !type.getImplementsClause().isEmpty())),
 			// used by the code, rather than only declared
 			Arguments.of(Feature.FIELD, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.IDENTIFIER).stream()
 				.anyMatch(p -> p.getLeaf().toString().startsWith("field"))),
@@ -201,6 +211,13 @@ class FeaturePresenceTest {
 			if (feature == Feature.CLASS_OVERRIDE || feature == Feature.CLASS_ABSTRACT) {
 				config = config.withWeight(Feature.CLASS_EXTENDS, 10).withWeight(Feature.CLASS_METHOD, 3);
 			}
+		} else if (feature.key().startsWith("interface")) {
+			config = config.withWeight(Feature.INTERFACE, 20).withWeight(Feature.CALL, 5);
+			if (feature == Feature.INTERFACE) {
+				config = config.withWeight(Feature.LAMBDA_VALUE, 20);
+			} else if (feature == Feature.INTERFACE_DEFAULT) {
+				config = config.withWeight(Feature.INTERFACE_IMPLEMENTED, 20).withWeight(Feature.INTERFACE_METHOD, 20).withWeight(Feature.CLASS, 20).withWeight(Feature.CLASS_METHOD, 20);
+			}
 		} else if (feature == Feature.METHOD_GENERIC || feature == Feature.METHOD_OVERLOAD) {
 			config = config.withWeight(Feature.METHOD, 5);
 		} else if (feature == Feature.GENERIC_BOUND) {
@@ -245,6 +262,11 @@ class FeaturePresenceTest {
 
 	private static Predicate<CompilationUnitTree> isLocal(Tree.Kind kind) {
 		return unit -> SourceTrees.find(unit, kind).stream().anyMatch(p -> p.getParentPath().getLeaf().getKind() == Tree.Kind.BLOCK);
+	}
+
+	private static Predicate<CompilationUnitTree> isImplementedByLambda() {
+		return unit -> SourceTrees.find(unit, Tree.Kind.TYPE_CAST).stream()
+			.anyMatch(p -> p.getLeaf().toString().matches("(?s)\\(Interface\\d(<.*>)?\\)\\(?\\(.*\\) ?->.*"));
 	}
 
 	private static Predicate<CompilationUnitTree> nestedClass(Predicate<ClassTree> filter) {

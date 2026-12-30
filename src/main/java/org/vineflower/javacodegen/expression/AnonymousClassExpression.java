@@ -25,9 +25,10 @@ public record AnonymousClassExpression(
 	List<Method> methods
 ) implements Expression {
 	/**
-	 * @param result returned after the body, null when that doesn't complete normally or for void
+	 * @param implementing whether the interface has the method
+	 * @param result       returned after the body, null when that doesn't complete normally or for void
 	 */
-	public record Method(Members.Method declaration, List<? extends Statement> body, @Nullable Expression result) {
+	public record Method(Members.Method declaration, boolean implementing, List<? extends Statement> body, @Nullable Expression result) {
 	}
 
 	@Override
@@ -46,9 +47,8 @@ public record AnonymousClassExpression(
 			builder.append(indentation).append("}\n");
 		}
 		for (Method method : this.methods) {
-			// the one of the interface has to be public, and with a diamond only private ones can be new
-			boolean implementing = method.declaration.name().equals(this.type.method());
-			method.declaration.javaLike(implementing ? "public " : this.diamond ? "private " : "", method.body, method.result, builder, indentation);
+			// those of the interface have to be public, and with a diamond only private ones can be new
+			method.declaration.javaLike(method.implementing ? "public " : this.diamond ? "private " : "", method.body, method.result, builder, indentation);
 		}
 		builder.append("}");
 	}

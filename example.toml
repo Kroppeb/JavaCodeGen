@@ -122,11 +122,26 @@
 # "class.method" = 1
 # `private` for a field, constructor or method of a nested class.
 # "class.private" = 0.3
+# Another interface besides the sealed one, up to 2, used as a type like the others. Classes, anonymous classes, lambdas
+# and method references implement it.
+# "interface" = 0.4
+# Another method of such an interface, up to 3.
+# "interface.method" = 2
+# A `default` method, rather than an abstract one. From Java 9 "class.private" makes some of them private.
+# "interface.default" = 0.8
+# Another constant of such an interface, up to 2.
+# "interface.constant" = 0.3
+# Whether a method of "method" is a static one of an interface.
+# "interface.static" = 0.2
+# An interface for a nested class to implement or for another interface to extend, for each of them, up to 2.
+# "interface.implemented" = 1
 # A class, record or enum declared in a block, before any of its statements. At most 6 in the class. A local class gets
 # its members like a nested one, and can use the variables around it.
 # "local.class" = 0.03
 # "local.record" = 0.01
 # "local.enum" = 0.01
+# An interface declared in a block, like one of "interface".
+# "local.interface" = 0.01  # Java 16+
 # Another field in the class, up to 6. Statements and expressions use fields like local variables.
 # "field" = 1.5
 # Another field of an anonymous class, up to 2.
@@ -198,11 +213,12 @@
 # "generic" = 0.15
 # A for-each over a List rather than an array; only with "generic".
 # "foreach.list" = 1
-# Type parameters for a method, record or nested class of the class, `<T> T method1(T a, List<T> b)`,
+# Type parameters for a method, record, nested class or interface of the class, `<T> T method1(T a, List<T> b)`,
 # `record Record1<T>(T part1)` and `class Class1<T>`; only with "generic".
 # "method.generic" = 0.3
 # "record.generic" = 0.3  # Java 16+
 # "class.generic" = 0.3
+# "interface.generic" = 0.3
 # A bound on such a type parameter: `<T extends Number>`, `<T extends Comparable<T>>` or both.
 # "generic.bound" = 0.7
 # A wildcard as a type argument: `List<? extends Number>`, `Consumer<? super Integer>`.

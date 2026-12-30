@@ -6,36 +6,53 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
- * A class declared in the generated class. Its members aren't here, as those can have the class itself as their type.
+ * A class or interface declared in the generated class. Its members aren't here, as those can have the class itself as their type.
  *
  * @param typeParameters empty for a class that isn't generic
  * @param typeArguments  the type parameters themselves for the declaration
- * @param parent         what it extends, in terms of the type parameters, or null
+ * @param parent         the class it extends, in terms of the type parameters, or null
+ * @param interfaces     those it implements, or extends as an interface, likewise
  */
-public record ClassType(String name, List<TypeVariable> typeParameters, List<Type> typeArguments, @Nullable ClassType parent) implements Type {
+public record ClassType(String name, List<TypeVariable> typeParameters, List<Type> typeArguments, @Nullable ClassType parent, List<ClassType> interfaces,
+	boolean isInterface) implements Type {
 	public boolean isGeneric() {
 		return !this.typeParameters.isEmpty();
 	}
 
 	public ClassType withTypeArguments(List<Type> arguments) {
-		return new ClassType(this.name, this.typeParameters, arguments, this.parent);
+		return new ClassType(this.name, this.typeParameters, arguments, this.parent, this.interfaces, this.isInterface);
 	}
 
 	/**
-	 * What it extends, with its type arguments filled in, or null.
+	 * The class it extends, with its type arguments filled in, or null.
 	 */
 	public @Nullable ClassType supertype() {
 		return this.parent == null ? null : (ClassType) TypeVariable.substitute(this.parent, this.values());
 	}
 
 	/**
-	 * Whether this extends the other class, not necessarily directly.
+	 * That class and the interfaces.
+	 */
+	public List<ClassType> supertypes() {
+		Map<TypeVariable, Type> values = this.values();
+		return Stream.concat(Stream.ofNullable(this.parent), this.interfaces.stream()).map(type -> (ClassType) TypeVariable.substitute(type, values)).toList();
+	}
+
+	/**
+	 * Also those of the supertypes themselves.
+	 */
+	public Stream<ClassType> allSupertypes() {
+		return this.supertypes().stream().flatMap(type -> Stream.concat(Stream.of(type), type.allSupertypes()));
+	}
+
+	/**
+	 * Whether this extends or implements the other type, not necessarily directly.
 	 */
 	public boolean isSubclassOf(Type other) {
-		ClassType supertype = this.supertype();
-		return supertype != null && (supertype.equals(other) || supertype.isSubclassOf(other));
+		return this.allSupertypes().anyMatch(other::equals);
 	}
 
 	/**

@@ -78,10 +78,25 @@ public enum Feature {
 	CLASS_PRIVATE("class.private", Group.MAYBE, 0.3),
 	// type parameters for a nested class; only with generic
 	CLASS_GENERIC("class.generic", Group.MAYBE, 0.3),
+	// another interface with methods of its own, up to two
+	INTERFACE("interface", Group.MAYBE, 0.4),
+	// another method of such an interface, up to three
+	INTERFACE_METHOD("interface.method", Group.MAYBE, 2),
+	// a default method, against an abstract one
+	INTERFACE_DEFAULT("interface.default", Group.MAYBE, 0.8),
+	// another constant of such an interface, up to two
+	INTERFACE_CONSTANT("interface.constant", Group.MAYBE, 0.3),
+	// type parameters for such an interface; only with generic
+	INTERFACE_GENERIC("interface.generic", Group.MAYBE, 0.3),
+	// a generated method that is a static one of an interface
+	INTERFACE_STATIC("interface.static", Group.MAYBE, 0.2),
+	// an interface for a nested class to implement or for another interface to extend, for each of them, up to two
+	INTERFACE_IMPLEMENTED("interface.implemented", Group.MAYBE, 1),
 	// a class declared in a block, before any of its statements
 	LOCAL_CLASS("local.class", Group.MAYBE, 0.03),
 	LOCAL_RECORD("local.record", Group.MAYBE, 0.01, 16),
 	LOCAL_ENUM("local.enum", Group.MAYBE, 0.01, 16),
+	LOCAL_INTERFACE("local.interface", Group.MAYBE, 0.01, 16),
 	// another field, up to six; 1.5 against 1 gives 1.4 on average
 	FIELD("field", Group.MAYBE, 1.5),
 

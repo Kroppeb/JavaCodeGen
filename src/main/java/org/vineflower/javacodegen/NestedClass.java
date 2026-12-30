@@ -17,10 +17,13 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiFunction;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 /**
- * A static or inner class of the generated class, or a local class. All of its members are declared before any gets its code.
+ * A static or inner class of the generated class, a local class, or an interface. All of its members are declared before any gets its code.
  */
 final class NestedClass {
 	/**
@@ -53,6 +56,7 @@ final class NestedClass {
 	private final ClassType type;
 	private final @Nullable Surroundings surroundings;
 	private final @Nullable NestedClass parent;
+	private final List<NestedClass> interfaces;
 	private final List<NestedClass> children = new ArrayList<>();
 	private boolean isAbstract = false;
 	private boolean created = false;
@@ -67,19 +71,20 @@ final class NestedClass {
 	private final List<Members.Method> methods = new ArrayList<>();
 	private final Map<Members.Method, Scope> methodBodies = new HashMap<>();
 	private final Set<Object> privateMembers = new HashSet<>();
+	private final List<Members.Field> constants = new ArrayList<>();
 
 	/**
 	 * @param type         with its type parameters as type arguments
-	 * @param parent       what it extends, or null
+	 * @param parent       the class it extends, or null
+	 * @param interfaces   in the same order as in the type
 	 * @param surroundings null for a class that isn't local
 	 */
-	NestedClass(ClassType type, @Nullable NestedClass parent, boolean isStatic, @Nullable Surroundings surroundings) {
+	NestedClass(ClassType type, @Nullable NestedClass parent, List<NestedClass> interfaces, boolean isStatic, @Nullable Surroundings surroundings) {
 		this.surroundings = surroundings;
 		this.type = type;
 		this.parent = parent;
-		if (parent != null) {
-			parent.children.add(this);
-		}
+		this.interfaces = List.copyOf(interfaces);
+		this.supertypes().forEach(supertype -> supertype.children.add(this));
 		this.isStatic = isStatic;
 	}
 
@@ -139,8 +144,33 @@ final class NestedClass {
 		return this.parent;
 	}
 
-	boolean isSameOrSuperclassOf(NestedClass other) {
-		return other == this || other.parent != null && this.isSameOrSuperclassOf(other.parent);
+	boolean isInterface() {
+		return this.type.isInterface();
+	}
+
+	/**
+	 * What it extends and implements, in the same order as {@link ClassType#supertypes}.
+	 */
+	private List<NestedClass> supertypes() {
+		return Stream.concat(Stream.ofNullable(this.parent), this.interfaces.stream()).toList();
+	}
+
+	/**
+	 * Itself and everything it extends and implements, also indirectly.
+	 */
+	Stream<NestedClass> withSupertypes() {
+		return Stream.concat(Stream.of(this), this.supertypes().stream().flatMap(NestedClass::withSupertypes));
+	}
+
+	/**
+	 * The constants of an interface.
+	 */
+	List<Members.Field> constants() {
+		return Collections.unmodifiableList(this.constants);
+	}
+
+	void addConstant(Members.Field constant) {
+		this.constants.add(constant);
 	}
 
 	List<NestedClass> children() {
@@ -238,7 +268,7 @@ final class NestedClass {
 	boolean leavesAbstract(String name) {
 		return this.declaresMethod(name)
 			? this.abstractMethods.stream().anyMatch(method -> method.name().equals(name))
-			: this.parent != null && this.parent.leavesAbstract(name);
+			: this.supertypes().stream().anyMatch(supertype -> supertype.leavesAbstract(name));
 	}
 
 	/**
@@ -274,6 +304,18 @@ final class NestedClass {
 		return this.privateMembers.contains(member) ? "private " : "";
 	}
 
+	private String methodModifiers(Members.Method method) {
+		String modifiers = this.modifier(method);
+		if (this.isInterface()) {
+			return this.isAbstract(method) || this.isPrivate(method) ? modifiers : "default ";
+		}
+		return (this.isDeclaredInInterface(method.name()) ? "public " : modifiers) + (this.isAbstract(method) ? "abstract " : "");
+	}
+
+	private boolean isDeclaredInInterface(String name) {
+		return this.withSupertypes().anyMatch(supertype -> supertype.isInterface() && supertype.declaresMethod(name));
+	}
+
 	/**
 	 * Whether a field of the outer class needs a qualifier here.
 	 */
@@ -282,7 +324,11 @@ final class NestedClass {
 	}
 
 	boolean hidesMethod(String name) {
-		return this.declaresMethod(name) || this.parent != null && this.parent.hidesMethod(name);
+		return this.declaresMethod(name) || this.inheritsMethod(name);
+	}
+
+	boolean inheritsMethod(String name) {
+		return this.supertypes().stream().anyMatch(supertype -> supertype.hidesMethod(name));
 	}
 
 	/**
@@ -311,10 +357,21 @@ final class NestedClass {
 	List<Members.Method> inheritableMethods(ClassType instance) {
 		Map<TypeVariable, Type> values = instance.values();
 		List<Members.Method> out = new ArrayList<>(this.methods.stream().filter(method -> !this.isPrivate(method)).map(method -> method.substitute(instance, values)).toList());
-		if (this.parent != null) {
-			this.parent.inheritableMethods(instance.supertype()).stream().filter(method -> !this.declaresMethod(method.name())).forEach(out::add);
-		}
+		out.addAll(this.inheritedMethods(instance));
 		return out;
+	}
+
+	/**
+	 * The methods of its supertypes that it doesn't override.
+	 */
+	List<Members.Method> inheritedMethods(ClassType instance) {
+		return this.fromSupertypes(instance, NestedClass::inheritableMethods).filter(method -> !this.declaresMethod(method.name())).toList();
+	}
+
+	private Stream<Members.Method> fromSupertypes(ClassType instance, BiFunction<NestedClass, ClassType, List<Members.Method>> methods) {
+		List<NestedClass> declarations = this.supertypes();
+		List<ClassType> instances = instance.supertypes();
+		return IntStream.range(0, declarations.size()).boxed().flatMap(i -> methods.apply(declarations.get(i), instances.get(i)).stream());
 	}
 
 	/**
@@ -333,7 +390,7 @@ final class NestedClass {
 	/**
 	 * The methods that {@code super} can call in a subclass, which don't end up in an override.
 	 *
-	 * @param instance this type as the superclass
+	 * @param instance this type as the superclass or an interface
 	 */
 	List<Members.Method> callableBySuper(ClassType instance) {
 		return this.inheritableMethods(instance).stream().filter(method -> this.hasBody(method.name())).toList();
@@ -342,7 +399,7 @@ final class NestedClass {
 	private boolean hasBody(String name) {
 		return this.declaresMethod(name)
 			? this.methodBodies.keySet().stream().anyMatch(method -> method.name().equals(name))
-			: this.parent != null && this.parent.hasBody(name);
+			: this.supertypes().stream().anyMatch(supertype -> supertype.hasBody(name));
 	}
 
 	/**
@@ -352,10 +409,8 @@ final class NestedClass {
 		Map<TypeVariable, Type> values = instance.values();
 		List<Members.Method> out = new ArrayList<>(this.methods.stream().filter(this::isComplete)
 			.map(method -> values.isEmpty() || instance.equals(this.type) ? method : method.substitute(instance, values)).toList());
-		if (this.parent != null) {
-			this.parent.callableOn(instance.supertype()).stream()
-				.filter(method -> !this.declaresMethod(method.name()) && !this.parent.isPrivateMethod(method.name())).forEach(out::add);
-		}
+		this.fromSupertypes(instance, (supertype, type) -> supertype.callableOn(type).stream().filter(method -> !supertype.isPrivateMethod(method.name())).toList())
+			.filter(method -> !this.declaresMethod(method.name())).forEach(out::add);
 		return out;
 	}
 
@@ -363,16 +418,29 @@ final class NestedClass {
 		return this.methods.stream().anyMatch(method -> method.name().equals(name) && this.isPrivate(method));
 	}
 
-	void javaLike(StringBuilder builder, String indentation) {
-		builder.append(indentation).append(this.isStatic && !this.isLocal() ? "static " : "").append(this.isAbstract ? "abstract " : "").append("class ").append(this.type.name());
+	/**
+	 * @param staticMethods rendered already
+	 */
+	void javaLike(String staticMethods, StringBuilder builder, String indentation) {
+		builder.append(indentation);
+		if (this.isInterface()) {
+			builder.append("interface ");
+		} else {
+			builder.append(this.isStatic && !this.isLocal() ? "static " : "").append(this.isAbstract ? "abstract " : "").append("class ");
+		}
+		builder.append(this.type.name());
 		if (this.type.isGeneric()) {
 			builder.append(TypeVariable.declaration(this.type.typeParameters()));
 		}
 		if (this.parent != null) {
 			builder.append(" extends ").append(this.type.supertype().toJava());
 		}
+		if (!this.type.interfaces().isEmpty()) {
+			builder.append(this.isInterface() ? " extends " : " implements ").append(this.type.interfaces().stream().map(Type::toJava).collect(Collectors.joining(", ")));
+		}
 		builder.append(" {\n");
 		String inner = indentation + "\t";
+		this.constants.forEach(constant -> constant.javaLike(builder, inner));
 		for (Var field : this.fields) {
 			builder.append(inner).append(this.modifier(field)).append(field.finalType().isDeclared() ? "final " : "").append(field.type().toJava()).append(' ').append(field.name());
 			Expression value = this.initializers.get(field);
@@ -403,11 +471,11 @@ final class NestedClass {
 		}
 		for (Members.Method method : this.methods) {
 			if (this.isAbstract(method)) {
-				method.abstractJavaLike(builder, inner);
+				method.abstractJavaLike(this.methodModifiers(method), builder, inner);
 			} else {
-				method.javaLike(this.modifier(method), this.methodBodies.get(method).statements(), null, builder, inner);
+				method.javaLike(this.methodModifiers(method), this.methodBodies.get(method).statements(), null, builder, inner);
 			}
 		}
-		builder.append(indentation).append("}\n\n");
+		builder.append(staticMethods).append(indentation).append("}\n\n");
 	}
 }

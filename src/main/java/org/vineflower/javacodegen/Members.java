@@ -95,7 +95,7 @@ public final class Members {
 	/**
 	 * Also a constructor of a class, which returns that class and has its type parameters.
 	 *
-	 * @param owner      the record or class it's declared in, null for the generated class itself
+	 * @param owner      the record, class or interface it's declared in, null for the generated class itself
 	 * @param typeParameters empty for a method that isn't generic
 	 * @param varargs    whether the last parameter, an array, is declared as {@code T...}
 	 * @param returnType null for void
@@ -116,8 +116,8 @@ public final class Members {
 			builder.append(indentation).append("}\n\n");
 		}
 
-		void abstractJavaLike(StringBuilder builder, String indentation) {
-			this.signatureJavaLike("abstract ", builder, indentation);
+		void abstractJavaLike(String modifiers, StringBuilder builder, String indentation) {
+			this.signatureJavaLike(modifiers, builder, indentation);
 			builder.append(";\n\n");
 		}
 
@@ -202,12 +202,19 @@ public final class Members {
 	}
 
 	/**
-	 * Removes the local classes until they are added again, for code in a static context.
+	 * Removes the local classes until {@link #restoreClasses}, for code in a static context. That can use a local interface.
+	 *
+	 * @return the classes with those
 	 */
 	List<NestedClass> removeLocalClasses() {
-		List<NestedClass> out = this.classes.stream().filter(NestedClass::isLocal).toList();
-		this.classes.removeAll(out);
+		List<NestedClass> out = List.copyOf(this.classes);
+		this.classes.removeIf(declaration -> declaration.isLocal() && !declaration.isInterface());
 		return out;
+	}
+
+	void restoreClasses(List<NestedClass> classes) {
+		this.classes.clear();
+		this.classes.addAll(classes);
 	}
 
 	void add(RecordType type) {
@@ -277,7 +284,7 @@ public final class Members {
 	}
 
 	/**
-	 * The classes declared so far.
+	 * The classes and interfaces declared so far.
 	 */
 	List<NestedClass> classes() {
 		return Collections.unmodifiableList(this.classes);
@@ -364,7 +371,11 @@ public final class Members {
 			this.methodsJavaLike(type, body, indentation + "\t");
 			type.declarationJavaLike(this.implementation(type), body.toString(), builder, indentation);
 		}
-		this.classes.forEach(declaration -> declaration.javaLike(builder, indentation));
+		for (NestedClass declaration : this.classes) {
+			StringBuilder staticMethods = new StringBuilder();
+			this.methodsJavaLike(declaration.type(), staticMethods, indentation + "\t");
+			declaration.javaLike(staticMethods.toString(), builder, indentation);
+		}
 		this.fields.forEach(field -> field.javaLike(builder, indentation));
 		if (!this.fields.isEmpty()) {
 			builder.append('\n');
@@ -372,7 +383,7 @@ public final class Members {
 		this.methodsJavaLike(null, builder, indentation);
 	}
 
-	private void methodsJavaLike(@Nullable RecordType owner, StringBuilder builder, String indentation) {
+	private void methodsJavaLike(@Nullable Type owner, StringBuilder builder, String indentation) {
 		this.methods.stream().filter(method -> Objects.equals(method.owner(), owner))
 			.forEach(method -> method.javaLike("", this.bodies.get(method).statements(), null, builder, indentation));
 	}

@@ -65,6 +65,7 @@ public class ExpressionCreator {
 	private Creator creator;
 	private ClassExpressions classes;
 	private EnumExpressions enums;
+	private InterfaceExpressions interfaces;
 	private int bodyNesting = 0;
 	private int assignedLocals = 0;
 	// how many calls of generated methods and constructors the code being generated is an argument of
@@ -87,6 +88,7 @@ public class ExpressionCreator {
 		this.creator = creator;
 		this.classes = new ClassExpressions(this.random, this.selector, this.typeCreator, this, creator);
 		this.enums = new EnumExpressions(this, creator);
+		this.interfaces = new InterfaceExpressions(this.random, creator);
 	}
 
 	public Random getRandom() {
@@ -406,6 +408,9 @@ public class ExpressionCreator {
 				options.add(Feature.CAST, () -> new CastExpression(type, this.read(this.pick(wider))));
 			}
 			options.add(0.1, () -> new LiteralExpression(type, null));
+			if (declared.isInterface()) {
+				this.interfaceOptions(declared, vars, depth, options, assigned);
+			}
 		} else if (type instanceof FunctionalType functional) {
 			this.functionOptions(functional, vars, depth, options, assigned);
 		} else if (type instanceof ListType list) {
@@ -428,6 +433,10 @@ public class ExpressionCreator {
 			.forEach(field -> enumProperties.add(() -> new FieldAccessExpression(this.createEnumConstant(declared), field.name(), type))));
 		if (!enumProperties.isEmpty()) {
 			options.add(0.5, () -> this.pick(enumProperties).get());
+		}
+		List<Var> constants = this.interfaces.constants(type);
+		if (!constants.isEmpty()) {
+			options.add(0.5, () -> new VariableExpression(this.pick(constants)));
 		}
 		SealedType sealedType = this.creator.sealed();
 		if (sealedType != null && sealedType.method() != null && sealedType.method().returnType().equals(type)) {
@@ -492,7 +501,7 @@ public class ExpressionCreator {
 	 */
 	private void functionOptions(FunctionalType type, VarsEntry vars, int depth, Options options, boolean typed) {
 		if (this.canNestAnonymousClass()) {
-			options.addBody(Feature.ANONYMOUS, () -> this.createAnonymousClass(type, vars, depth, typed));
+			options.addBody(Feature.ANONYMOUS, () -> this.createAnonymousClass(type, List.of(type), vars, depth, typed));
 		}
 		options.addBody(Feature.LAMBDA_VALUE, () -> this.createLambda(type, vars, depth));
 		List<Supplier<Expression>> references = this.methodReferences(type, vars, depth);
@@ -500,6 +509,33 @@ public class ExpressionCreator {
 			options.add(Feature.METHOD_REFERENCE, () -> this.pick(references).get());
 		}
 		options.add(0.1, () -> new LiteralExpression(type, null));
+	}
+
+	/**
+	 * Values of a generated interface that are created on the spot. Existing code can call them, so they can't call that.
+	 */
+	private void interfaceOptions(ClassType type, VarsEntry vars, int depth, Options options, boolean typed) {
+		FunctionalType function = this.interfaces.function(type);
+		// in nested bodies the size would grow exponentially
+		boolean several = this.bodyNesting == 0;
+		if (this.canNestAnonymousClass() && (several || function != null) && !this.creator.extendsGenericAround(this.creator.declaration(type))) {
+			options.addBody(Feature.ANONYMOUS, () -> this.isolated(() -> this.createAnonymousClass(new FunctionalType(type.name(), type.typeArguments(), "", List.of(), null),
+				several ? this.interfaces.implemented(type) : List.of(function), vars, depth, typed)));
+		}
+		if (function == null) {
+			return;
+		}
+		options.addBody(Feature.LAMBDA_VALUE, () -> this.interfaces.cast(type, this.isolated(() -> this.createLambda(function, vars, depth)), typed));
+		List<Supplier<Expression>> references = this.isolated(() -> this.methodReferences(function, vars, depth));
+		if (!references.isEmpty()) {
+			options.add(Feature.METHOD_REFERENCE, () -> this.interfaces.cast(type, this.pick(references).get(), typed));
+		}
+	}
+
+	private <T> T isolated(Supplier<T> generation) {
+		List<T> out = new ArrayList<>();
+		this.creator.isolate(() -> out.add(generation.get()));
+		return out.get(0);
 	}
 
 	/**
@@ -956,6 +992,8 @@ public class ExpressionCreator {
 		inferred &= areInferable(method, arguments) && Overloads.isSelectable(overloads, instance, List.of());
 		if (overloads.size() > 1) {
 			this.selectOverload(overloads, instance, inferred ? List.of() : instance.typeArguments(), arguments, separate);
+		} else if (method.typeParameters().isEmpty()) {
+			this.interfaces.dropCasts(method, arguments);
 		}
 		return new MethodCallExpression(this.owner(method), this.isQualified(method), inferred ? List.of() : instance.typeArguments(), method.name(), arguments,
 			instance.returnType(), method.returnType() instanceof TypeVariable);
@@ -973,6 +1011,8 @@ public class ExpressionCreator {
 		boolean separate = this.createArguments(instance, arguments, vars, depth);
 		if (overloads.size() > 1) {
 			this.selectOverload(overloads, instance, instance.typeArguments(), arguments, separate);
+		} else if (instance.method().typeParameters().isEmpty()) {
+			this.interfaces.dropCasts(instance.method(), arguments);
 		}
 		return arguments;
 	}
@@ -1051,6 +1091,8 @@ public class ExpressionCreator {
 	private String owner(Members.Method method) {
 		if (method.owner() instanceof RecordType record) {
 			return record.name();
+		} else if (isInInterface(method)) {
+			return ((ClassType) method.owner()).name();
 		} else if (method.isStatic()) {
 			return this.creator.className();
 		} else if (this.ownMethods().contains(method)) {
@@ -1065,8 +1107,12 @@ public class ExpressionCreator {
 	 * Whether a call needs the owner, or gets it anyway.
 	 */
 	private boolean isQualified(Members.Method method) {
-		return method.owner() instanceof RecordType || !this.ownMethods().contains(method)
+		return method.owner() instanceof RecordType || isInInterface(method) || !this.ownMethods().contains(method)
 			&& (method.owner() == null && this.creator.isMethodHidden(method.name()) || this.random.nextInt(6) == 0);
+	}
+
+	private static boolean isInInterface(Members.Method method) {
+		return method.isStatic() && method.owner() instanceof ClassType;
 	}
 
 	/**
@@ -1092,7 +1138,7 @@ public class ExpressionCreator {
 	}
 
 	private List<Members.Method> overloads(Members.Method method) {
-		return this.ownMethods().contains(method) || method.owner() instanceof ClassType ? List.of(method) : this.creator.overloads(method);
+		return this.ownMethods().contains(method) || method.owner() instanceof ClassType && !method.isStatic() ? List.of(method) : this.creator.overloads(method);
 	}
 
 	/**
@@ -1447,12 +1493,15 @@ public class ExpressionCreator {
 
 	private Expression createAnonymousCall(FunctionalType type, VarsEntry vars, int depth) {
 		// like a lambda: a variable assigned in an argument can't be captured
-		Expression instance = this.createAnonymousClass(type, vars, depth, false);
+		Expression instance = this.createAnonymousClass(type, List.of(type), vars, depth, false);
 		List<Expression> arguments = type.parameters().stream().map(parameter -> this.createExpression(parameter, vars, depth - 1)).toList();
 		return new InstanceMethodInvocationExpression(instance, type.method(), arguments, type.returnType());
 	}
 
-	private Expression createAnonymousClass(FunctionalType type, VarsEntry vars, int depth, boolean typed) {
+	/**
+	 * @param implemented the type with each of the methods to implement
+	 */
+	private Expression createAnonymousClass(FunctionalType type, List<FunctionalType> implemented, VarsEntry vars, int depth, boolean typed) {
 		VarsEntry members = capturable(vars);
 		List<Members.Method> ownMethods = new ArrayList<>();
 		List<Members.Field> fields = new ArrayList<>();
@@ -1481,12 +1530,14 @@ public class ExpressionCreator {
 			while (this.bodyNesting <= 1 && methods.size() < MAX_ANONYMOUS_MEMBERS && this.selector.maybe(Feature.ANONYMOUS_METHOD)) {
 				Type returnType = this.random.nextInt(4) == 0 ? null : this.typeCreator.createType();
 				String name = "own" + members.nextName().substring("vvv".length());
-				AnonymousClassExpression.Method method = this.createAnonymousMethod(this.createObjectType(returnType), name, members, depth);
+				AnonymousClassExpression.Method method = this.createAnonymousMethod(this.createObjectType(returnType), name, false, members, depth);
 				methods.add(method);
 				// only now, so it doesn't call itself
 				ownMethods.add(method.declaration());
 			}
-			methods.add(this.createAnonymousMethod(type, type.method(), members, depth));
+			for (FunctionalType method : implemented) {
+				methods.add(this.createAnonymousMethod(method, method.method(), true, members, depth));
+			}
 		} finally {
 			this.lambda = surroundingLambda;
 			this.lambdaOuterVars.remove(this.lambdaOuterVars.size() - 1);
@@ -1496,7 +1547,7 @@ public class ExpressionCreator {
 		return new AnonymousClassExpression(type, diamond, fields, initializer, methods);
 	}
 
-	private AnonymousClassExpression.Method createAnonymousMethod(FunctionalType type, String name, VarsEntry members, int depth) {
+	private AnonymousClassExpression.Method createAnonymousMethod(FunctionalType type, String name, boolean implementing, VarsEntry members, int depth) {
 		VarsEntry body = members.copy();
 		List<Var> parameters = new ArrayList<>();
 		for (Type parameterType : type.parameters()) {
@@ -1508,7 +1559,7 @@ public class ExpressionCreator {
 		Scope block = this.creator.createBody(completes, true, type.returnType(), BODY_SIZE, body.freeze());
 		Expression result = completes && type.returnType() != null ? this.createExpression(type.returnType(), block.varsEntry(), depth - 1) : null;
 		return new AnonymousClassExpression.Method(
-			new Members.Method(null, name, false, List.of(), parameters, false, type.returnType()), block.statements(), result);
+			new Members.Method(null, name, false, List.of(), parameters, false, type.returnType()), implementing, block.statements(), result);
 	}
 
 	private LambdaExpression createLambda(FunctionalType type, VarsEntry vars, int depth) {
