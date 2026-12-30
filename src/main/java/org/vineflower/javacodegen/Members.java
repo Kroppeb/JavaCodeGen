@@ -40,15 +40,19 @@ public final class Members {
 	/**
 	 * @param arguments for each constant, the values of the fields
 	 */
-	public record Enum(EnumType type, List<List<Expression>> arguments) {
+	public record Enum(EnumType type, List<List<Expression>> arguments, EnumMethods methods) {
 		void javaLike(@Nullable String result, StringBuilder builder, String indentation) {
-			this.type.declarationJavaLike(this.arguments.stream().map(values -> {
+			List<String> suffixes = new ArrayList<>();
+			for (int i = 0; i < this.arguments.size(); i++) {
 				StringBuilder rendered = new StringBuilder();
-				if (!values.isEmpty()) {
-					Expression.arguments(values, rendered);
+				if (!this.arguments.get(i).isEmpty()) {
+					Expression.arguments(this.arguments.get(i), rendered);
 				}
-				return rendered.toString();
-			}).toList(), result, builder, indentation);
+				suffixes.add(rendered + this.methods.constantBody(this.type.constants().get(i), indentation + "\t"));
+			}
+			StringBuilder body = new StringBuilder();
+			this.methods.javaLike(body, indentation + "\t");
+			this.type.declarationJavaLike(suffixes, result, body.toString(), builder, indentation);
 		}
 	}
 
@@ -239,6 +243,10 @@ public final class Members {
 	 */
 	List<EnumType> enums() {
 		return this.enums.stream().map(Enum::type).toList();
+	}
+
+	List<EnumMethods> enumMethods() {
+		return this.enums.stream().map(Enum::methods).toList();
 	}
 
 	void setSealed(@Nullable SealedType type) {

@@ -29,14 +29,16 @@ final class LocalTypeCreator {
 	private final Members members;
 	private final ExpressionCreator expressions;
 	private final Creator creator;
+	private final EnumCreator enums;
 	private int nesting = 0;
 	private int count = 0;
 
-	LocalTypeCreator(Random random, FeatureSelector selector, Members members, ExpressionCreator expressions, Creator creator) {
+	LocalTypeCreator(Random random, FeatureSelector selector, Members members, ExpressionCreator expressions, EnumCreator enums, Creator creator) {
 		this.random = random;
 		this.selector = selector;
 		this.members = members;
 		this.expressions = expressions;
+		this.enums = enums;
 		this.creator = creator;
 	}
 
@@ -80,6 +82,11 @@ final class LocalTypeCreator {
 		// an exception in it would make every later use of the enum fail
 		this.expressions.inLocalType(VarsEntry.empty(), () -> this.creator.inStaticType(() -> this.creator.isolate(() -> out.add(this.creator.createEnum(null)))));
 		this.members.add(out.get(0));
+		EnumMethods methods = out.get(0).methods();
+		this.creator.inStaticType(() -> this.enums.declareMethods(methods));
+		List<Runnable> bodies = this.enums.bodies(methods);
+		Collections.shuffle(bodies, this.random);
+		this.expressions.inLocalType(VarsEntry.empty(), () -> bodies.forEach(Runnable::run));
 		return (builder, indentation) -> out.get(0).javaLike(null, builder, indentation);
 	}
 

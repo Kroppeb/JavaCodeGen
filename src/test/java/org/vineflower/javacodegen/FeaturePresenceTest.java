@@ -85,6 +85,10 @@ class FeaturePresenceTest {
 			// used by the code, rather than only declared
 			Arguments.of(Feature.ENUM, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.MEMBER_SELECT).stream()
 				.anyMatch(p -> p.getLeaf().toString().matches("Enum\\d\\.[A-E]"))),
+			Arguments.of(Feature.ENUM_METHOD, has(Tree.Kind.METHOD_INVOCATION, "(?s).*\\bcall\\d\\(.*")),
+			Arguments.of(Feature.ENUM_BODY, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.NEW_CLASS).stream()
+				.anyMatch(p -> ((NewClassTree) p.getLeaf()).getClassBody() != null && p.getParentPath().getLeaf().getKind() == Tree.Kind.VARIABLE
+					&& p.getParentPath().getParentPath().getLeaf().getKind() == Tree.Kind.ENUM)),
 			Arguments.of(Feature.ENUM_FIELD, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.MEMBER_SELECT).stream()
 				.anyMatch(p -> p.getLeaf().toString().matches("((vvv|field)\\d+|Enum\\d\\.[A-E])\\.value\\d"))),
 			Arguments.of(Feature.SWITCH_EXPRESSION_EXHAUSTIVE, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.SWITCH_EXPRESSION).stream()
@@ -172,7 +176,7 @@ class FeaturePresenceTest {
 			config = config.withWeight(Feature.SWITCH, 5).withWeight(Feature.SWITCH_PATTERN, 5);
 		} else if (feature == Feature.SEALED_METHOD) {
 			config = config.withWeight(Feature.SEALED, 5);
-		} else if (feature == Feature.ENUM_FIELD) {
+		} else if (feature == Feature.ENUM_FIELD || feature == Feature.ENUM_METHOD || feature == Feature.ENUM_BODY) {
 			config = config.withWeight(Feature.ENUM, 5);
 		} else if (feature == Feature.SWITCH_EXPRESSION_EXHAUSTIVE) {
 			config = config.withWeight(Feature.ENUM, 5).withWeight(Feature.SWITCH_EXPRESSION, 2);
@@ -189,7 +193,7 @@ class FeaturePresenceTest {
 		} else if (feature.key().startsWith("class.")) {
 			config = config.withWeight(Feature.CLASS, 5);
 			if (feature == Feature.CLASS_OVERRIDE || feature == Feature.CLASS_ABSTRACT) {
-				config = config.withWeight(Feature.CLASS_EXTENDS, 5).withWeight(Feature.CLASS_METHOD, 3);
+				config = config.withWeight(Feature.CLASS_EXTENDS, 10).withWeight(Feature.CLASS_METHOD, 3);
 			}
 		} else if (feature == Feature.METHOD_GENERIC || feature == Feature.METHOD_OVERLOAD) {
 			config = config.withWeight(Feature.METHOD, 5);

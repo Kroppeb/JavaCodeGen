@@ -1,0 +1,87 @@
+package org.vineflower.javacodegen;
+
+import org.vineflower.javacodegen.config.Feature;
+import org.vineflower.javacodegen.types.Type;
+import org.vineflower.javacodegen.vars.FinalType;
+import org.vineflower.javacodegen.vars.Var;
+import org.vineflower.javacodegen.vars.VarsEntry;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+
+/**
+ * Gives enums methods, and their constants bodies that override those.
+ */
+final class EnumCreator {
+	private static final int MAX_METHODS = 2;
+
+	private final Random random;
+	private final FeatureSelector selector;
+	private final TypeCreator typeCreator;
+	private final Creator creator;
+
+	EnumCreator(Random random, FeatureSelector selector, TypeCreator typeCreator, Creator creator) {
+		this.random = random;
+		this.selector = selector;
+		this.typeCreator = typeCreator;
+		this.creator = creator;
+	}
+
+	/**
+	 * Declares the methods without their code. Their parameters can have any type that exists by now.
+	 */
+	void declareMethods(EnumMethods declaration) {
+		while (declaration.methods().size() < MAX_METHODS && this.selector.maybe(Feature.ENUM_METHOD)) {
+			List<Type> types = this.creator.createParameterTypes(List.of());
+			boolean varargs = this.creator.maybeAddVarargs(types);
+			Type returnType = this.random.nextInt(4) == 0 ? null : this.typeCreator.createType();
+			// not a name that a method of the class around it has, which it would hide
+			String name = "call" + (declaration.methods().size() + 1);
+			boolean isAbstract = this.random.nextInt(3) == 0 && this.selector.canChoose(Feature.ENUM_BODY);
+			declaration.add(new Members.Method(declaration.type(), name, false, List.of(), this.creator.createParameters(types), varargs, returnType), isAbstract);
+		}
+		boolean needsBodies = declaration.methods().stream().anyMatch(declaration::isAbstract);
+		for (String constant : declaration.type().constants()) {
+			if (needsBodies || this.selector.maybe(Feature.ENUM_BODY)) {
+				declaration.addConstantBody(constant, declaration.methods().stream()
+					.filter(method -> declaration.isAbstract(method) || this.random.nextInt(3) != 0)
+					.map(method -> this.creator.createOverride(declaration.type(), method)).toList());
+			}
+		}
+		if (needsBodies) {
+			this.selector.record(Feature.ENUM_BODY);
+		}
+	}
+
+	/**
+	 * @return creates the code of each method, which can be done in any order
+	 */
+	List<Runnable> bodies(EnumMethods declaration) {
+		List<Runnable> out = new ArrayList<>();
+		for (Members.Method method : declaration.methods()) {
+			if (!declaration.isAbstract(method)) {
+				out.add(() -> this.define(declaration, method, false));
+			}
+		}
+		declaration.overrides().values().forEach(overriding -> overriding.forEach(method -> out.add(() -> this.define(declaration, method, true))));
+		return out;
+	}
+
+	private void define(EnumMethods declaration, Members.Method method, boolean inConstant) {
+		this.creator.inEnum(inConstant ? declaration : null, () -> declaration.define(method,
+			this.creator.createClassMember(method.returnType() == null && this.random.nextBoolean(), method.returnType(), this.vars(declaration, method, inConstant))));
+	}
+
+	private VarsEntry vars(EnumMethods declaration, Members.Method method, boolean inConstant) {
+		VarsEntry out = this.creator.visibleStaticFields();
+		if (!inConstant) {
+			// also in an anonymous class
+			out.create(new Var(declaration.type().name() + ".this", declaration.type(), FinalType.IMPLICIT_FINAL, Var.Kind.FIELD), true);
+		} else if (!declaration.type().privateFields()) {
+			declaration.type().fields().forEach(field -> out.create(new Var(field.name(), field.type(), FinalType.IMPLICIT_FINAL, Var.Kind.FIELD), true));
+		}
+		method.parameters().forEach(parameter -> out.create(parameter, true));
+		return out.freeze();
+	}
+}

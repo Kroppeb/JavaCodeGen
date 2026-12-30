@@ -61,9 +61,13 @@ final class FieldValues {
 			// s += s in a loop gets close to the maximum length, which leaves no room for a description around it
 			return "String of length " + text.length() + " with hash " + text.hashCode();
 		}
-		if (value instanceof Number || value instanceof Boolean || value instanceof Character || value instanceof String || value instanceof Enum) {
+		if (value instanceof Number || value instanceof Boolean || value instanceof Character || value instanceof String) {
 			// the type matters in an Object field: 1 and 1L
 			return type.getSimpleName() + " " + value;
+		}
+		if (value instanceof Enum<?> constant) {
+			// a constant with a body has a class of its own
+			return constant.getDeclaringClass().getSimpleName() + " " + value;
 		}
 		if (type.isArray() && depth > 0) {
 			List<String> elements = new ArrayList<>();

@@ -64,6 +64,7 @@ public class ExpressionCreator {
 	private final ListExpressions lists;
 	private Creator creator;
 	private ClassExpressions classes;
+	private EnumExpressions enums;
 	private int bodyNesting = 0;
 	private int assignedLocals = 0;
 	// how many calls of generated methods and constructors the code being generated is an argument of
@@ -85,6 +86,7 @@ public class ExpressionCreator {
 	void setCreator(Creator creator) {
 		this.creator = creator;
 		this.classes = new ClassExpressions(this.random, this.selector, this.typeCreator, this, creator);
+		this.enums = new EnumExpressions(this, creator);
 	}
 
 	public Random getRandom() {
@@ -457,7 +459,7 @@ public class ExpressionCreator {
 					return this.createCall(method, vars, depth - 1, assigned && method.isInferredFrom(type) && this.selector.maybe(Feature.CALL_INFERRED));
 				});
 			}
-			List<Supplier<Expression>> memberCalls = this.classes.calls(vars, returned -> this.isUsableAs(returned, type), depth - 1);
+			List<Supplier<Expression>> memberCalls = this.memberCalls(vars, returned -> this.isUsableAs(returned, type), depth - 1);
 			if (!memberCalls.isEmpty()) {
 				options.add(Feature.CALL, () -> this.pick(memberCalls).get());
 			}
@@ -1303,6 +1305,12 @@ public class ExpressionCreator {
 		return type instanceof FunctionalType && (this.callNesting > 0 || this.selector.isInside(Feature.LIST_CALL));
 	}
 
+	private List<Supplier<Expression>> memberCalls(VarsEntry vars, Predicate<@Nullable Type> filter, int depth) {
+		List<Supplier<Expression>> out = this.classes.calls(vars, filter, depth);
+		out.addAll(this.enums.calls(vars, filter, depth));
+		return out;
+	}
+
 	private Expression callFunction(Var function, VarsEntry vars, int depth) {
 		FunctionalType type = (FunctionalType) function.type();
 		return new InstanceMethodInvocationExpression(this.read(function), type.method(), type.parameters().stream()
@@ -1318,6 +1326,7 @@ public class ExpressionCreator {
 			}
 		}
 		out.addAll(this.classes.references(type, vars));
+		out.addAll(this.enums.references(type, vars));
 		for (MethodReferences.Target target : MethodReferences.LIBRARY_METHODS) {
 			if (MethodReferences.fitsExactly(type, target)) {
 				out.add(() -> new MethodReferenceExpression(type, null, target.owner(), target.name()));
@@ -1616,7 +1625,7 @@ public class ExpressionCreator {
 		if (!methods.isEmpty()) {
 			options.add(Feature.CALL, () -> this.createCall(this.pick(methods), vars, DEFAULT_DEPTH - 1, false));
 		}
-		List<Supplier<Expression>> memberCalls = this.classes.calls(vars, returned -> true, DEFAULT_DEPTH - 1);
+		List<Supplier<Expression>> memberCalls = this.memberCalls(vars, returned -> true, DEFAULT_DEPTH - 1);
 		if (!memberCalls.isEmpty()) {
 			options.add(Feature.CALL, () -> this.pick(memberCalls).get());
 		}

@@ -72,6 +72,9 @@ public class Creator {
 	private boolean isolated = false;
 	// local classes that the code being generated can't extend or create an instance of
 	private Set<NestedClass> uncreatable = Set.of();
+	// the enum of the constant whose body it is in, also in a local class in that
+	private @Nullable EnumMethods constantBodyOf;
+	private final EnumCreator enumCreator;
 	private final LocalTypeCreator localTypes;
 
 	public Creator(String className, GeneratorConfig config, long seed) {
@@ -82,7 +85,8 @@ public class Creator {
 		this.typeCreator = new TypeCreator(new Random(this.random.nextLong()), this.selector, this.members);
 		this.expressionCreator = new ExpressionCreator(new Random(this.random.nextLong()), this.selector, this.typeCreator);
 		this.expressionCreator.setCreator(this);
-		this.localTypes = new LocalTypeCreator(new Random(this.random.nextLong()), this.selector, this.members, this.expressionCreator, this);
+		this.enumCreator = new EnumCreator(new Random(this.random.nextLong()), this.selector, this.typeCreator, this);
+		this.localTypes = new LocalTypeCreator(new Random(this.random.nextLong()), this.selector, this.members, this.expressionCreator, this.enumCreator, this);
 	}
 
 	SimpleSingleCompletingStatement createExpressionStatement(VarsEntry vars) {
@@ -955,6 +959,7 @@ public class Creator {
 			this.members.add(this.declareClass(null));
 		}
 		this.members.classes().forEach(this::maybeMakeAbstract);
+		this.members.enumMethods().forEach(declaration -> this.inStaticType(() -> this.enumCreator.declareMethods(declaration)));
 		while (this.members.fieldCount() < MAX_FIELDS && this.selector.maybe(Feature.FIELD)) {
 			this.members.add(this.createField());
 		}
@@ -995,6 +1000,7 @@ public class Creator {
 				}
 			}
 		}
+		this.members.enumMethods().forEach(declaration -> this.enumCreator.bodies(declaration).forEach(body -> order.put(body, this.random.nextDouble())));
 		// a constructor of a class can create instances of a class before it
 		double last = 0;
 		for (NestedClass declaration : this.members.classes()) {
@@ -1023,7 +1029,7 @@ public class Creator {
 		VarsEntry vars = new VarsEntry().freeze();
 		return new Members.Enum(type, constants.stream()
 			.map(constant -> fields.stream().map(field -> this.expressionCreator.createFieldInitializer(field.type(), vars)).toList())
-			.toList());
+			.toList(), new EnumMethods(type));
 	}
 
 	/**
@@ -1061,6 +1067,35 @@ public class Creator {
 
 	List<EnumType> enums() {
 		return this.members.enums();
+	}
+
+	List<EnumMethods> enumMethods() {
+		return this.members.enumMethods();
+	}
+
+	/**
+	 * The enum of the constant whose body the code being generated is in, or null.
+	 */
+	@Nullable EnumMethods constantBodyOf() {
+		return this.constantBodyOf;
+	}
+
+	/**
+	 * Rather than in another class in it, where {@code super} is something else.
+	 */
+	boolean isDirectlyInConstantBody() {
+		return this.constantBodyOf != null && this.nested == null && !this.expressionCreator.isInAnonymousClass();
+	}
+
+	/**
+	 * The static fields of the generated class that no class around the code hides.
+	 */
+	VarsEntry visibleStaticFields() {
+		VarsEntry out = new VarsEntry();
+		this.members.visibleFields(true).vars.keySet().stream()
+			.filter(field -> Stream.iterate(this.innermostClass(), Objects::nonNull, NestedClass::around).noneMatch(declaration -> declaration.hidesField(field.name())))
+			.forEach(field -> out.create(field, true));
+		return out;
 	}
 
 	/**
@@ -1187,7 +1222,7 @@ public class Creator {
 			if (supertype != null) {
 				for (Members.Method inherited : out.parent().inheritableMethods(supertype)) {
 					if (this.selector.maybe(Feature.CLASS_OVERRIDE) || surroundings != null && out.parent().leavesAbstract(inherited.name())) {
-						this.declareOverride(out, inherited);
+						out.addMethod(this.createOverride(out.type(), inherited), false);
 					}
 				}
 			}
@@ -1247,21 +1282,19 @@ public class Creator {
 	/**
 	 * With a narrower return type now and then, for which javac adds a bridge method.
 	 */
-	private Members.Method declareOverride(NestedClass owner, Members.Method inherited) {
+	Members.Method createOverride(Type owner, Members.Method inherited) {
 		Type returnType = inherited.returnType();
 		if (this.random.nextInt(3) == 0) {
 			if (returnType == BasicType.OBJECT) {
 				returnType = this.typeCreator.createValueTypeArgument();
 			} else if (returnType == BasicType.NUMBER && this.selector.canChoose(Feature.BOXED)) {
 				returnType = this.typeCreator.createNumericalPrimitiveType().box();
-			} else if (returnType instanceof ClassType declared && owner.type().isSubclassOf(declared)) {
-				returnType = owner.type();
+			} else if (returnType instanceof ClassType declared && owner instanceof ClassType declaring && declaring.isSubclassOf(declared)) {
+				returnType = owner;
 			}
 		}
-		Members.Method out = new Members.Method(owner.type(), inherited.name(), false, List.of(),
+		return new Members.Method(owner, inherited.name(), false, List.of(),
 			this.createParameters(inherited.parameters().stream().map(Var::type).toList()), inherited.varargs(), returnType);
-		owner.addMethod(out, false);
-		return out;
 	}
 
 	/**
@@ -1280,7 +1313,7 @@ public class Creator {
 			for (NestedClass child : declaration.children()) {
 				if (!child.declaresMethod(method.name())) {
 					Members.Method inherited = declaration.inheritableMethods(child.type().supertype()).stream().filter(other -> other.name().equals(method.name())).findFirst().orElseThrow();
-					this.declareOverride(child, inherited);
+					child.addMethod(this.createOverride(child.type(), inherited), false);
 				}
 			}
 		}
@@ -1344,10 +1377,20 @@ public class Creator {
 	 * Generates the code of a local record or enum, which has no instance of what's around it.
 	 */
 	void inStaticType(Runnable generation) {
+		this.inEnum(null, generation);
+	}
+
+	/**
+	 * @param constantBodyOf the enum when it's code in the body of one of its constants, otherwise null
+	 */
+	void inEnum(@Nullable EnumMethods constantBodyOf, Runnable generation) {
 		List<NestedClass> locals = this.members.removeLocalClasses();
+		EnumMethods previous = this.constantBodyOf;
+		this.constantBodyOf = constantBodyOf;
 		try {
 			this.inPlace(null, this.innermostClass(), true, List.of(), generation);
 		} finally {
+			this.constantBodyOf = previous;
 			locals.forEach(this.members::add);
 		}
 	}
@@ -1496,7 +1539,7 @@ public class Creator {
 		}
 	}
 
-	private Scope createClassMember(boolean completesNormally, @Nullable Type returnType, VarsEntry vars) {
+	Scope createClassMember(boolean completesNormally, @Nullable Type returnType, VarsEntry vars) {
 		return this.createBody(completesNormally, true, returnType, this.config.size() * CLASS_MEMBER_SIZE, vars);
 	}
 
@@ -1643,7 +1686,7 @@ public class Creator {
 	/**
 	 * @return whether it added a last parameter for them
 	 */
-	private boolean maybeAddVarargs(List<Type> types) {
+	boolean maybeAddVarargs(List<Type> types) {
 		boolean varargs = this.selector.maybe(Feature.METHOD_VARARGS);
 		if (varargs) {
 			types.add(ArrayType.ofDepth(this.typeCreator.createElementType(), 1));
@@ -1651,14 +1694,14 @@ public class Creator {
 		return varargs;
 	}
 
-	private List<Var> createParameters(List<Type> types) {
+	List<Var> createParameters(List<Type> types) {
 		VarsEntry names = new VarsEntry();
 		return types.stream().map(type -> type == BasicType.RANDOM
 			? new Var(RANDOM_PARAMETER, type, FinalType.IMPLICIT_FINAL)
 			: new Var(names.nextName(), type, this.chooseFinal())).toList();
 	}
 
-	private List<Type> createParameterTypes(List<TypeVariable> typeParameters) {
+	List<Type> createParameterTypes(List<TypeVariable> typeParameters) {
 		List<Type> out = new ArrayList<>();
 		if (this.random.nextInt(4) != 0) {
 			out.add(BasicType.RANDOM);

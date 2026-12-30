@@ -84,6 +84,11 @@
 # "enum" = 0.6
 # Fields that the constants of an enum give a value, `A(1), B(2)`.
 # "enum.field" = 0.7
+# A method of such an enum, up to 2. When constants can have a body, a third of them are abstract.
+# "enum.method" = 0.5
+# A body of a constant that overrides some of those methods, `A { int call1() { ... } }`. An abstract method gives every
+# constant one.
+# "enum.body" = 0.3
 # Another record in the class, up to 2, used as a type like the others and in patterns.
 # "record" = 0.7  # Java 16+
 # A compact constructor for such a record, `Record1 { ... }`, which can change its arguments or throw.

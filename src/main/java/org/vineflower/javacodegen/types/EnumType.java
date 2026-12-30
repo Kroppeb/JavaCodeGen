@@ -25,16 +25,17 @@ public record EnumType(String name, List<String> constants, List<RecordType.Comp
 	}
 
 	/**
-	 * @param arguments for each constant, what it passes to the constructor
-	 * @param result    what the method of its interface returns, null without one
+	 * @param constantSuffixes for each constant, what it passes to the constructor and its body
+	 * @param result           what the method of its interface returns, null without one
+	 * @param methods          the other methods it declares
 	 */
-	public void declarationJavaLike(List<String> arguments, @Nullable String result, StringBuilder builder, String indentation) {
+	public void declarationJavaLike(List<String> constantSuffixes, @Nullable String result, String methods, StringBuilder builder, String indentation) {
 		String inner = indentation + "\t";
 		builder.append(indentation).append("enum ").append(this.name).append(SealedType.implementsClause(this.parent)).append(" {\n").append(inner);
 		for (int i = 0; i < this.constants.size(); i++) {
-			builder.append(i > 0 ? ", " : "").append(this.constants.get(i)).append(arguments.get(i));
+			builder.append(i > 0 ? ", " : "").append(this.constants.get(i)).append(constantSuffixes.get(i));
 		}
-		builder.append(this.fields.isEmpty() && result == null ? "\n" : ";\n");
+		builder.append(this.fields.isEmpty() && result == null && methods.isEmpty() ? "\n" : ";\n");
 		if (!this.fields.isEmpty()) {
 			for (RecordType.Component field : this.fields) {
 				builder.append(inner).append(this.privateFields ? "private " : "").append("final ").append(field.type().toJava())
@@ -53,6 +54,7 @@ public record EnumType(String name, List<String> constants, List<RecordType.Comp
 		if (result != null) {
 			SealedType.implementationJavaLike(this.parent, result, builder, inner);
 		}
+		builder.append(methods);
 		builder.append(indentation).append("}\n\n");
 	}
 }

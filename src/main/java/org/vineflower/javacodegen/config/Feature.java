@@ -46,6 +46,10 @@ public enum Feature {
 	ENUM("enum", Group.MAYBE, 0.6),
 	// fields that the constants of an enum give a value, A(1)
 	ENUM_FIELD("enum.field", Group.MAYBE, 0.7),
+	// another method of an enum, up to two; it can be abstract when the constants can have a body
+	ENUM_METHOD("enum.method", Group.MAYBE, 0.5),
+	// a body of a constant, A { ... }, which overrides methods of the enum
+	ENUM_BODY("enum.body", Group.MAYBE, 0.3),
 	// another record declaration, up to two
 	RECORD("record", Group.MAYBE, 0.7, 16),
 	// Point(int x, var y) instead of Point p, also for a component that is a record
