@@ -84,7 +84,7 @@ final class LocalTypeCreator {
 		this.members.add(out.get(0));
 		EnumMethods methods = out.get(0).methods();
 		this.creator.inStaticType(() -> this.enums.declareMethods(methods));
-		List<Runnable> bodies = this.enums.bodies(methods);
+		List<Runnable> bodies = this.enums.bodies(methods, true);
 		Collections.shuffle(bodies, this.random);
 		this.expressions.inLocalType(VarsEntry.empty(), () -> bodies.forEach(Runnable::run));
 		return (builder, indentation) -> out.get(0).javaLike(null, builder, indentation);

@@ -55,30 +55,33 @@ final class EnumCreator {
 	}
 
 	/**
+	 * @param local whether the enum is declared in a block
 	 * @return creates the code of each method, which can be done in any order
 	 */
-	List<Runnable> bodies(EnumMethods declaration) {
+	List<Runnable> bodies(EnumMethods declaration, boolean local) {
 		List<Runnable> out = new ArrayList<>();
 		for (Members.Method method : declaration.methods()) {
 			if (!declaration.isAbstract(method)) {
-				out.add(() -> this.define(declaration, method, false));
+				out.add(() -> this.define(declaration, method, false, local));
 			}
 		}
-		declaration.overrides().values().forEach(overriding -> overriding.forEach(method -> out.add(() -> this.define(declaration, method, true))));
+		declaration.overrides().values().forEach(overriding -> overriding.forEach(method -> out.add(() -> this.define(declaration, method, true, local))));
 		return out;
 	}
 
-	private void define(EnumMethods declaration, Members.Method method, boolean inConstant) {
+	private void define(EnumMethods declaration, Members.Method method, boolean inConstant, boolean local) {
 		this.creator.inEnum(inConstant ? declaration : null, () -> declaration.define(method,
-			this.creator.createClassMember(method.returnType() == null && this.random.nextBoolean(), method.returnType(), this.vars(declaration, method, inConstant))));
+			this.creator.createClassMember(method.returnType() == null && this.random.nextBoolean(), method.returnType(), this.vars(declaration, method, inConstant, local))));
 	}
 
-	private VarsEntry vars(EnumMethods declaration, Members.Method method, boolean inConstant) {
+	private VarsEntry vars(EnumMethods declaration, Members.Method method, boolean inConstant, boolean local) {
 		VarsEntry out = this.creator.visibleStaticFields();
 		if (!inConstant) {
 			// also in an anonymous class
 			out.create(new Var(declaration.type().name() + ".this", declaration.type(), FinalType.IMPLICIT_FINAL, Var.Kind.FIELD), true);
-		} else if (!declaration.type().privateFields()) {
+		} else if (!local && !declaration.type().privateFields()) {
+			// javac says that a final field of a local enum might not have been initialized when the enum is in a switch
+			// expression in a loop
 			declaration.type().fields().forEach(field -> out.create(new Var(field.name(), field.type(), FinalType.IMPLICIT_FINAL, Var.Kind.FIELD), true));
 		}
 		method.parameters().forEach(parameter -> out.create(parameter, true));

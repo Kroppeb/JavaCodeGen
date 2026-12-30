@@ -1000,7 +1000,7 @@ public class Creator {
 				}
 			}
 		}
-		this.members.enumMethods().forEach(declaration -> this.enumCreator.bodies(declaration).forEach(body -> order.put(body, this.random.nextDouble())));
+		this.members.enumMethods().forEach(declaration -> this.enumCreator.bodies(declaration, false).forEach(body -> order.put(body, this.random.nextDouble())));
 		// a constructor of a class can create instances of a class before it
 		double last = 0;
 		for (NestedClass declaration : this.members.classes()) {
