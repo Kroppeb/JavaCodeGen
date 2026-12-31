@@ -25,6 +25,7 @@ import org.vineflower.javacodegen.types.FunctionalType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.SealedType;
+import org.vineflower.javacodegen.types.Supertypes;
 import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.types.TypeVariable;
 import org.vineflower.javacodegen.vars.FinalType;
@@ -581,6 +582,8 @@ public class Creator {
 		}
 		List<Type> types = new ArrayList<>(List.of(BasicType.SCANNER));
 		this.members.classes().stream().map(declaration -> this.typeCreator.withTypeArguments(declaration.type())).filter(this::canClose).forEach(types::add);
+		this.members.records().stream().map(this.typeCreator::withTypeArguments).filter(this::canClose).forEach(types::add);
+		this.members.enums().stream().filter(this::canClose).forEach(types::add);
 		Type type = types.get(this.random.nextInt(types.size()));
 		VarDefStatement.VarDeclaration declaration;
 		if (type == BasicType.SCANNER) {
@@ -594,7 +597,7 @@ public class Creator {
 	}
 
 	private boolean canClose(Type type) {
-		return type instanceof ClassType declared && !this.isIsolated() && this.members.declaration(declared).canClose(declared);
+		return ClassType.of(type) instanceof ClassType declared && !this.isIsolated() && this.members.declaration(declared).canClose(declared);
 	}
 
 	private Statement createTryCatchStatement(boolean completesNormally, Context context, Params params, VarsEntry inVars) {
@@ -996,6 +999,8 @@ public class Creator {
 		}
 		this.declareClasses();
 		this.members.classes().forEach(this::maybeMakeAbstract);
+		this.members.records().forEach(type -> this.implementInterfaces(type, null));
+		this.members.enumMethods().forEach(declaration -> this.implementInterfaces(declaration, null));
 		this.members.enumMethods().forEach(declaration -> this.inStaticType(() -> this.enumCreator.declareMethods(declaration)));
 		while (this.members.fieldCount() < MAX_FIELDS && this.selector.maybe(Feature.FIELD)) {
 			this.members.add(this.createField());
@@ -1020,6 +1025,26 @@ public class Creator {
 			return base instanceof Return || base instanceof Throw;
 		});
 		return new GeneratedMethod(this.members, scope, this.selector.swarmDescription());
+	}
+
+	/**
+	 * @param surroundings for a local record, otherwise null
+	 * @return null when it implements none
+	 */
+	@Nullable NestedClass implementInterfaces(RecordType type, @Nullable NestedClass.Surroundings surroundings) {
+		NestedClass out = this.interfaces.implement(type, type.supertypes(), type.typeArguments().stream().map(TypeVariable.class::cast).toList(), false, surroundings);
+		if (out != null) {
+			this.members.addImplementation(out);
+		}
+		return out;
+	}
+
+	void implementInterfaces(EnumMethods declaration, @Nullable NestedClass.Surroundings surroundings) {
+		NestedClass out = this.interfaces.implement(declaration.type(), declaration.type().supertypes(), List.of(), this.selector.canChoose(Feature.ENUM_BODY), surroundings);
+		if (out != null) {
+			declaration.setImplementation(out);
+			this.members.addImplementation(out);
+		}
 	}
 
 	/**
@@ -1048,7 +1073,7 @@ public class Creator {
 		// a class can only be created once its constructors have their code, so those mostly come early
 		Map<Runnable, Double> order = new LinkedHashMap<>();
 		this.members.methods().forEach(method -> order.put(() -> this.members.define(method, this.createBody(method)), this.random.nextDouble()));
-		for (NestedClass declaration : this.members.classes()) {
+		for (NestedClass declaration : Stream.concat(this.members.classes().stream(), this.members.implementations().stream()).toList()) {
 			for (Members.Method method : declaration.methods()) {
 				if (!declaration.isAbstract(method)) {
 					order.put(() -> this.inClass(declaration, () -> this.createClassMethod(declaration, method)), this.random.nextDouble());
@@ -1082,7 +1107,7 @@ public class Creator {
 				fields.add(new RecordType.Component("value" + (fields.size() + 1), type));
 			}
 		}
-		EnumType type = new EnumType(this.members.nextTypeName("Enum"), constants, fields, this.random.nextBoolean(), this.isPermitted() ? sealed : null);
+		EnumType type = new EnumType(this.members.nextTypeName("Enum"), constants, fields, this.random.nextBoolean(), this.isPermitted() ? sealed : null, new Supertypes());
 		this.permit(type);
 		VarsEntry vars = new VarsEntry().freeze();
 		return new Members.Enum(type, constants.stream()
@@ -1146,6 +1171,13 @@ public class Creator {
 	}
 
 	/**
+	 * Whether a local class in the body of a constant has a method with the same name as one of the enum.
+	 */
+	boolean isHiddenInConstantBody(String name) {
+		return this.nested != null && this.isMethodHidden(name);
+	}
+
+	/**
 	 * The static fields of the generated class that no class around the code hides.
 	 */
 	VarsEntry visibleStaticFields() {
@@ -1170,7 +1202,7 @@ public class Creator {
 			components.add(new RecordType.Component("part" + (components.size() + 1), type));
 		}
 		SealedType parent = typeParameters.isEmpty() && (permitted || this.isPermitted()) ? this.members.sealed() : null;
-		RecordType type = new RecordType(this.members.nextTypeName("Record"), List.copyOf(typeParameters), components, parent);
+		RecordType type = new RecordType(this.members.nextTypeName("Record"), List.copyOf(typeParameters), components, parent, new Supertypes());
 		this.permit(type);
 		return type;
 	}
@@ -1292,7 +1324,7 @@ public class Creator {
 			}
 			for (Members.Method inherited : out.inheritedMethods(type)) {
 				if (this.selector.maybe(Feature.CLASS_OVERRIDE) || out.leavesAbstract(inherited.name())) {
-					out.addMethod(this.createOverride(type, inherited), false);
+					out.addMethod(this.createOverride(type, inherited, type), false);
 				}
 			}
 			if (closeable) {
@@ -1371,22 +1403,24 @@ public class Creator {
 
 	/**
 	 * With a narrower return type now and then, for which javac adds a bridge method.
+	 *
+	 * @param self what an instance has as its type
 	 */
-	Members.Method createOverride(Type owner, Members.Method inherited) {
+	Members.Method createOverride(Type owner, Members.Method inherited, Type self) {
 		Type returnType = inherited.returnType();
 		if (this.random.nextInt(3) == 0) {
 			if (returnType == BasicType.OBJECT) {
 				returnType = this.typeCreator.createValueTypeArgument();
 			} else if (returnType == BasicType.NUMBER && this.selector.canChoose(Feature.BOXED)) {
 				returnType = this.typeCreator.createNumericalPrimitiveType().box();
-			} else if (returnType instanceof ClassType declared && owner instanceof ClassType declaring && declaring.isSubclassOf(declared)) {
-				returnType = owner;
+			} else if (returnType instanceof ClassType && Type.isSubtype(self, returnType)) {
+				returnType = self;
 			}
 		}
-		return this.createOverride(owner, inherited, returnType);
+		return this.createOverrideReturning(owner, inherited, returnType);
 	}
 
-	private Members.Method createOverride(Type owner, Members.Method inherited, @Nullable Type returnType) {
+	private Members.Method createOverrideReturning(Type owner, Members.Method inherited, @Nullable Type returnType) {
 		return new Members.Method(owner, inherited.name(), false, List.of(),
 			this.createParameters(inherited.parameters().stream().map(Var::type).toList()), inherited.varargs(), returnType);
 	}
@@ -1408,8 +1442,8 @@ public class Creator {
 				if (!child.declaresMethod(method.name())) {
 					Members.Method inherited = declaration.inheritableMethods(child.type().supertype()).stream().filter(other -> other.name().equals(method.name())).findFirst().orElseThrow();
 					// an override further down returns what the inherited method does
-					child.addMethod(child.isOverriddenBelow(method.name()) ? this.createOverride(child.type(), inherited, inherited.returnType())
-						: this.createOverride(child.type(), inherited), false);
+					child.addMethod(child.isOverriddenBelow(method.name()) ? this.createOverrideReturning(child.type(), inherited, inherited.returnType())
+						: this.createOverride(child.type(), inherited, child.type()), false);
 				}
 			}
 		}
@@ -1570,7 +1604,7 @@ public class Creator {
 
 	void createClassMethod(NestedClass declaration, Members.Method method) {
 		declaration.define(method, this.createClassMember(method.returnType() == null && this.random.nextBoolean(), method.returnType(),
-			this.classVars(declaration, declaration.fields(), method)));
+			this.classVars(declaration, Stream.concat(declaration.fields().stream(), declaration.implicitFields().stream()).toList(), method)));
 	}
 
 	/**
@@ -1710,6 +1744,10 @@ public class Creator {
 
 	List<NestedClass> classes() {
 		return this.members.classes();
+	}
+
+	List<NestedClass> implementations() {
+		return this.members.implementations();
 	}
 
 	NestedClass declaration(ClassType type) {

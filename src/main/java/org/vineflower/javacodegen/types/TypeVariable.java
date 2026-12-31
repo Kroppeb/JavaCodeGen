@@ -86,7 +86,7 @@ public record TypeVariable(String name, Bound bound) implements Type {
 			return ArrayType.ofDepth(substitute(array.base(), values), array.depth());
 		} else if (type instanceof RecordType record && record.isGeneric()) {
 			return new RecordType(record.name(), substitute(record.typeArguments(), values), record.components().stream()
-				.map(component -> new RecordType.Component(component.name(), substitute(component.type(), values))).toList(), record.parent());
+				.map(component -> new RecordType.Component(component.name(), substitute(component.type(), values))).toList(), record.parent(), record.supertypes());
 		} else if (type instanceof ClassType declared && declared.isGeneric()) {
 			return declared.withTypeArguments(substitute(declared.typeArguments(), values));
 		} else if (type instanceof FunctionalType function && !function.typeArguments().isEmpty()) {

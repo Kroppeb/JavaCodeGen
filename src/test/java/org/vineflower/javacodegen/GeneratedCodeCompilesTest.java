@@ -60,6 +60,7 @@ class GeneratedCodeCompilesTest {
 				.withWeight(Feature.INSTANCEOF, 1)),
 			Arguments.of("interfaces", defaults.withWeight(Feature.INTERFACE, 6).withWeight(Feature.INTERFACE_CONSTANT, 1).withWeight(Feature.INTERFACE_STATIC, 1)
 				.withWeight(Feature.INTERFACE_IMPLEMENTED, 3).withWeight(Feature.INTERFACE_GENERIC, 1).withWeight(Feature.LOCAL_INTERFACE, 0.1).withWeight(Feature.LOCAL_CLASS, 0.1)
+				.withWeight(Feature.RECORD, 2).withWeight(Feature.ENUM, 2).withWeight(Feature.ENUM_BODY, 0.6).withWeight(Feature.LOCAL_RECORD, 0.05).withWeight(Feature.LOCAL_ENUM, 0.05)
 				.withWeight(Feature.CLASS, 2).withWeight(Feature.CLASS_EXTENDS, 2).withWeight(Feature.CALL, 3).withWeight(Feature.LAMBDA_VALUE, 2).withWeight(Feature.METHOD_REFERENCE, 2)
 				.withWeight(Feature.GENERIC, 0.5).withWeight(Feature.METHOD_OVERLOAD, 1).withWeight(Feature.VAR, 1).withWeight(Feature.INSTANCEOF, 1)),
 			Arguments.of("exceptions-and-resources", defaults.withWeight(Feature.EXCEPTION, 2).withWeight(Feature.CLOSEABLE, 2).withWeight(Feature.CLASS, 5).withWeight(Feature.INTERFACE, 1)

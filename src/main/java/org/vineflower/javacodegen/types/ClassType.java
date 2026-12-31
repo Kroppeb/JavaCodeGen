@@ -23,6 +23,22 @@ public record ClassType(String name, List<TypeVariable> typeParameters, List<Typ
 		return !this.typeParameters.isEmpty();
 	}
 
+	/**
+	 * This type itself when it's a class, or a record or enum with the interfaces it implements. Null when it has none, and for any other type.
+	 */
+	public static @Nullable ClassType of(Type type) {
+		return type instanceof ClassType declared ? declared
+			: type instanceof RecordType record ? record.supertypes().with(record.typeArguments())
+			: type instanceof EnumType declared ? declared.supertypes().with(List.of()) : null;
+	}
+
+	/**
+	 * Every interface that it implements directly, or extends as an interface.
+	 */
+	public List<Type> implemented() {
+		return Stream.<Type>concat(this.libraryTypes.stream().filter(type -> !type.isException()), this.interfaces.stream()).toList();
+	}
+
 	public ClassType withTypeArguments(List<Type> arguments) {
 		return new ClassType(this.name, this.typeParameters, arguments, this.parent, this.interfaces, this.libraryTypes, this.isInterface);
 	}

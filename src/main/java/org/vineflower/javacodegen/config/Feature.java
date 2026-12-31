@@ -82,7 +82,7 @@ public enum Feature {
 	EXCEPTION("exception", Group.MAYBE, 0.2),
 	// such an exception for a throw or catch, against one of the library
 	EXCEPTION_USED("exception.used", Group.MAYBE, 1),
-	// a nested class or interface that is AutoCloseable
+	// a nested type that is AutoCloseable
 	CLOSEABLE("closeable", Group.MAYBE, 0.2),
 	// another interface with methods of its own, up to two
 	INTERFACE("interface", Group.MAYBE, 0.4),
@@ -96,7 +96,7 @@ public enum Feature {
 	INTERFACE_GENERIC("interface.generic", Group.MAYBE, 0.3),
 	// a generated method that is a static one of an interface
 	INTERFACE_STATIC("interface.static", Group.MAYBE, 0.2),
-	// an interface for a nested class to implement or for another interface to extend, for each of them, up to two
+	// an interface for a class, record or enum to implement or for another interface to extend, for each of them, up to two
 	INTERFACE_IMPLEMENTED("interface.implemented", Group.MAYBE, 1),
 	// a class declared in a block, before any of its statements
 	LOCAL_CLASS("local.class", Group.MAYBE, 0.03),

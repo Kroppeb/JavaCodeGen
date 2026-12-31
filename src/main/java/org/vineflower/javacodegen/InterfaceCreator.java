@@ -5,6 +5,9 @@ import org.vineflower.javacodegen.config.Feature;
 import org.vineflower.javacodegen.expression.Expression;
 import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.types.ClassType;
+import org.vineflower.javacodegen.types.EnumType;
+import org.vineflower.javacodegen.types.RecordType;
+import org.vineflower.javacodegen.types.Supertypes;
 import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.types.TypeVariable;
 import org.vineflower.javacodegen.vars.FinalType;
@@ -20,7 +23,7 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 /**
- * Declares interfaces, and chooses which ones a class implements or another interface extends.
+ * Declares interfaces, and chooses which ones a class, record or enum implements or another interface extends.
  */
 final class InterfaceCreator {
 	private static final String NAME = "Interface";
@@ -70,7 +73,7 @@ final class InterfaceCreator {
 			constants.forEach(out::addConstant);
 			for (Members.Method inherited : out.inheritedMethods(type)) {
 				if (this.selector.maybe(Feature.CLASS_OVERRIDE)) {
-					this.add(out, this.creator.createOverride(type, inherited), this.selector.maybe(Feature.INTERFACE_DEFAULT), false);
+					this.add(out, this.creator.createOverride(type, inherited, type), this.selector.maybe(Feature.INTERFACE_DEFAULT), false);
 				}
 			}
 			if (closeable) {
@@ -83,6 +86,47 @@ final class InterfaceCreator {
 				Type returnType = this.random.nextInt(4) == 0 ? null : this.types.createType();
 				this.add(out, new Members.Method(type, "run" + suffix + i, false, List.of(), this.creator.createParameters(parameters), varargs, returnType), hasBody,
 					this.expressions.javaVersion() >= 9);
+			}
+			return out;
+		} finally {
+			this.types.setTypeVariables(surrounding);
+		}
+	}
+
+	/**
+	 * Lets a record or enum implement interfaces. The methods for those don't have their code yet.
+	 *
+	 * @param typeParameters those of a record
+	 * @param canBeAbstract  whether an enum can leave a method to its constants
+	 * @param surroundings   for a local type, otherwise null
+	 * @return null when it implements none
+	 */
+	@Nullable NestedClass implement(Type type, Supertypes supertypes, List<TypeVariable> typeParameters, boolean canBeAbstract, @Nullable NestedClass.Surroundings surroundings) {
+		List<TypeVariable> surrounding = this.types.typeVariables();
+		this.types.setTypeVariables(typeParameters);
+		try {
+			List<ClassType> interfaces = this.chooseInterfaces(null, true);
+			boolean closeable = this.chooseCloseable(null, interfaces);
+			if (interfaces.isEmpty() && !closeable) {
+				return null;
+			}
+			String name = type instanceof RecordType record ? record.name() : ((EnumType) type).name();
+			ClassType declared = new ClassType(name, typeParameters, List.copyOf(typeParameters), null, interfaces, closeable ? List.of(BasicType.AUTO_CLOSEABLE) : List.of(), false);
+			supertypes.set(declared);
+			NestedClass out = new NestedClass(type, declared, interfaces.stream().map(this.members::declaration).toList(), surroundings);
+			for (Members.Method inherited : out.inheritedMethods(declared)) {
+				boolean needed = out.leavesAbstract(inherited.name());
+				if (needed ? !(canBeAbstract && this.random.nextInt(3) == 0) : this.selector.maybe(Feature.CLASS_OVERRIDE)) {
+					out.addMethod(this.creator.createOverride(declared, inherited, type), false);
+				}
+			}
+			if (closeable) {
+				out.addMethod(createClose(declared), false);
+			}
+			// also in an anonymous class
+			out.addImplicitField(new Var(name + ".this", type, FinalType.IMPLICIT_FINAL, Var.Kind.FIELD));
+			if (type instanceof RecordType record) {
+				record.components().forEach(component -> out.addImplicitField(new Var(component.name(), component.type(), FinalType.IMPLICIT_FINAL, Var.Kind.FIELD)));
 			}
 			return out;
 		} finally {
@@ -130,7 +174,7 @@ final class InterfaceCreator {
 	 * Interfaces that have nothing in common with each other or the superclass, as a class can inherit only one body of a method.
 	 *
 	 * @param superclass   null for none
-	 * @param forInterface whether an interface extends them; javac 21 crashes on one that extends the local interface it's in
+	 * @param forInterface whether it's not for a class; javac 21 crashes on an interface, record or enum that has the local interface it's in
 	 */
 	List<ClassType> chooseInterfaces(@Nullable NestedClass superclass, boolean forInterface) {
 		List<NestedClass> candidates = new ArrayList<>(this.members.classes().stream()

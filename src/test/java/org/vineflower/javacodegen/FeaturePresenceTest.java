@@ -87,6 +87,8 @@ class FeaturePresenceTest {
 			Arguments.of(Feature.INTERFACE_GENERIC, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.INTERFACE).stream()
 				.anyMatch(p -> !((ClassTree) p.getLeaf()).getTypeParameters().isEmpty())),
 			Arguments.of(Feature.INTERFACE_IMPLEMENTED, nestedClass(type -> !type.getImplementsClause().isEmpty())),
+			Arguments.of(Feature.INTERFACE_IMPLEMENTED, implementsInterface(Tree.Kind.RECORD)),
+			Arguments.of(Feature.INTERFACE_IMPLEMENTED, implementsInterface(Tree.Kind.ENUM)),
 			// used by the code, rather than only declared
 			Arguments.of(Feature.FIELD, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.IDENTIFIER).stream()
 				.anyMatch(p -> p.getLeaf().toString().startsWith("field"))),
@@ -226,6 +228,8 @@ class FeaturePresenceTest {
 				config = config.withWeight(Feature.LAMBDA_VALUE, 20);
 			} else if (feature == Feature.INTERFACE_DEFAULT) {
 				config = config.withWeight(Feature.INTERFACE_IMPLEMENTED, 20).withWeight(Feature.INTERFACE_METHOD, 20).withWeight(Feature.CLASS, 20).withWeight(Feature.CLASS_METHOD, 20);
+			} else if (feature == Feature.INTERFACE_IMPLEMENTED) {
+				config = config.withWeight(Feature.RECORD, 5).withWeight(Feature.ENUM, 5);
 			}
 		} else if (feature == Feature.METHOD_GENERIC || feature == Feature.METHOD_OVERLOAD) {
 			config = config.withWeight(Feature.METHOD, 5);
@@ -282,6 +286,11 @@ class FeaturePresenceTest {
 	private static Predicate<CompilationUnitTree> isImplementedByLambda() {
 		return unit -> SourceTrees.find(unit, Tree.Kind.TYPE_CAST).stream()
 			.anyMatch(p -> p.getLeaf().toString().matches("(?s)\\(Interface\\d(<.*>)?\\)\\(?\\(.*\\) ?->.*"));
+	}
+
+	private static Predicate<CompilationUnitTree> implementsInterface(Tree.Kind kind) {
+		return unit -> SourceTrees.find(unit, kind).stream()
+			.anyMatch(p -> ((ClassTree) p.getLeaf()).getImplementsClause().stream().anyMatch(type -> type.toString().startsWith("Interface")));
 	}
 
 	private static Predicate<CompilationUnitTree> isResource(Predicate<Tree> filter) {

@@ -250,10 +250,10 @@ public final class TypeCreator {
 	}
 
 	/**
-	 * The classes that a value of this one can be tested for.
+	 * The classes, records and enums that a value of this class can be tested for.
 	 */
-	List<ClassType> plainSubclasses(ClassType type) {
-		return this.plainClasses().stream().filter(other -> other.isSubclassOf(type)).toList();
+	List<Type> plainSubclasses(ClassType type) {
+		return this.testableTypes().stream().filter(other -> ClassType.of(other) instanceof ClassType declared && declared.isSubclassOf(type)).toList();
 	}
 
 	public Type createEnumType() {
@@ -283,7 +283,7 @@ public final class TypeCreator {
 		if (sealed != null) {
 			out.removeAll(this.random.nextBoolean() ? sealed.permitted() : List.of(sealed));
 		}
-		for (ClassType type : this.plainClasses()) {
+		for (Type type : this.testableTypes()) {
 			if (out.stream().anyMatch(other -> Type.isSubtype(type, other) && !type.equals(other)) && out.contains(type)) {
 				if (this.random.nextBoolean()) {
 					out.remove(type);

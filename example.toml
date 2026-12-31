@@ -126,10 +126,10 @@
 # "exception" = 0.2
 # Such an exception for a throw or catch, rather than one of the library.
 # "exception.used" = 1
-# A nested class or interface that is `AutoCloseable`, which try statements can have as a resource.
+# A nested type that is `AutoCloseable`, which try statements can have as a resource.
 # "closeable" = 0.2
-# Another interface besides the sealed one, up to 2, used as a type like the others. Classes, anonymous classes, lambdas
-# and method references implement it.
+# Another interface besides the sealed one, up to 2, used as a type like the others. Classes, records, enums, anonymous
+# classes, lambdas and method references implement it.
 # "interface" = 0.4
 # Another method of such an interface, up to 3.
 # "interface.method" = 2
@@ -139,7 +139,7 @@
 # "interface.constant" = 0.3
 # Whether a method of "method" is a static one of an interface.
 # "interface.static" = 0.2
-# An interface for a nested class to implement or for another interface to extend, for each of them, up to 2.
+# An interface for a class, record or enum to implement or for another interface to extend, for each of them, up to 2.
 # "interface.implemented" = 1
 # A class, record or enum declared in a block, before any of its statements. At most 6 in the class. A local class gets
 # its members like a nested one, and can use the variables around it.

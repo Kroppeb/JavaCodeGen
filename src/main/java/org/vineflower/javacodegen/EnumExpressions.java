@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 /**
  * Uses the methods of the enums.
@@ -46,13 +47,20 @@ final class EnumExpressions {
 				out.add(() -> this.call(this.expressions.createEnumConstant(declaration.type()), method, vars, depth));
 				instances.forEach(instance -> out.add(() -> this.call(this.expressions.read(instance), method, vars, depth)));
 			});
+			NestedClass implementation = declaration.implementation();
+			if (implementation != null) {
+				implementation.callableOn(implementation.type()).stream().filter(usable)
+					.forEach(method -> out.add(() -> this.call(this.expressions.createEnumConstant(declaration.type()), method, vars, depth)));
+			}
 		}
 		EnumMethods own = this.creator.constantBodyOf();
 		if (own != null) {
-			own.callable().stream().filter(usable).forEach(method -> out.add(() ->
+			NestedClass implementation = own.implementation();
+			Stream.concat(own.callable().stream(), implementation == null ? Stream.of() : implementation.callableOn(implementation.type()).stream()).filter(usable)
+				.filter(method -> !this.creator.isHiddenInConstantBody(method.name())).forEach(method -> out.add(() ->
 				new MethodCallExpression("this", false, List.of(), method.name(), this.arguments(method, vars, depth), method.returnType(), false)));
 			if (this.creator.isDirectlyInConstantBody()) {
-				own.callableBySuper().stream().filter(usable).forEach(method -> out.add(() ->
+				Stream.concat(own.callableBySuper().stream(), implementation == null ? Stream.of() : implementation.callableBySuper(implementation.type()).stream()).filter(usable).forEach(method -> out.add(() ->
 					new MethodCallExpression("super", true, List.of(), method.name(), this.arguments(method, vars, depth), method.returnType(), false)));
 			}
 		}

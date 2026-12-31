@@ -7,6 +7,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * A sealed interface declared in the generated class. Its records can have components of the interface itself, so
@@ -90,8 +91,11 @@ public final class SealedType implements Type {
 	/**
 	 * The {@code implements} clause of a declaration of this type, empty when it has none.
 	 */
-	static String implementsClause(@Nullable SealedType parent) {
-		return parent == null ? "" : " implements " + parent.name;
+	static String implementsClause(Type type) {
+		ClassType declared = ClassType.of(type);
+		List<String> interfaces = Stream.concat(Stream.ofNullable(parentOf(type)), declared == null ? Stream.of() : declared.implemented().stream())
+			.map(Type::toJava).toList();
+		return interfaces.isEmpty() ? "" : " implements " + String.join(", ", interfaces);
 	}
 
 	/**

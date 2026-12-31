@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
 
 /**
  * What the class being generated has besides its test method, in the order of declaration.
@@ -29,6 +30,7 @@ public final class Members {
 	private final List<RecordType> records = new ArrayList<>();
 	private final List<Enum> enums = new ArrayList<>();
 	private final List<NestedClass> classes = new ArrayList<>();
+	private final List<NestedClass> interfaceMembers = new ArrayList<>();
 	private final Map<String, Integer> typeNumbers = new HashMap<>();
 	private final List<Field> fields = new ArrayList<>();
 	private final List<Method> methods = new ArrayList<>();
@@ -169,11 +171,11 @@ public final class Members {
 	/**
 	 * How many types of each kind there are, to remove those of a block again after it.
 	 */
-	record TypeCounts(int records, int enums, int classes) {
+	record TypeCounts(int records, int enums, int classes, int implementations) {
 	}
 
 	TypeCounts typeCounts() {
-		return new TypeCounts(this.records.size(), this.enums.size(), this.classes.size());
+		return new TypeCounts(this.records.size(), this.enums.size(), this.classes.size(), this.interfaceMembers.size());
 	}
 
 	/**
@@ -199,6 +201,7 @@ public final class Members {
 		this.records.subList(counts.records(), this.records.size()).clear();
 		this.enums.subList(counts.enums(), this.enums.size()).clear();
 		this.classes.subList(counts.classes(), this.classes.size()).clear();
+		this.interfaceMembers.subList(counts.implementations(), this.interfaceMembers.size()).clear();
 	}
 
 	/**
@@ -290,8 +293,29 @@ public final class Members {
 		return Collections.unmodifiableList(this.classes);
 	}
 
+	/**
+	 * Also for a record or enum as a class.
+	 */
 	NestedClass declaration(ClassType type) {
-		return this.classes.stream().filter(declaration -> declaration.type().name().equals(type.name())).findFirst().orElseThrow();
+		return Stream.concat(this.classes.stream(), this.interfaceMembers.stream()).filter(declaration -> declaration.type().name().equals(type.name())).findFirst().orElseThrow();
+	}
+
+	void addImplementation(NestedClass declaration) {
+		this.interfaceMembers.add(declaration);
+	}
+
+	/**
+	 * The records and enums declared so far that implement interfaces besides the sealed one.
+	 */
+	List<NestedClass> implementations() {
+		return Collections.unmodifiableList(this.interfaceMembers);
+	}
+
+	private void implementationJavaLike(Type type, StringBuilder builder, String indentation) {
+		ClassType declared = ClassType.of(type);
+		if (declared != null) {
+			this.declaration(declared).methodsJavaLike(builder, indentation);
+		}
 	}
 
 	int fieldCount() {
@@ -368,6 +392,7 @@ public final class Members {
 		for (RecordType type : this.records) {
 			StringBuilder body = new StringBuilder();
 			this.recordBodies.get(type).javaLike(type, body, indentation + "\t");
+			this.implementationJavaLike(type, body, indentation + "\t");
 			this.methodsJavaLike(type, body, indentation + "\t");
 			type.declarationJavaLike(this.implementation(type), body.toString(), builder, indentation);
 		}

@@ -416,13 +416,13 @@ public class ExpressionCreator {
 			if (!subclasses.isEmpty()) {
 				options.add(1, () -> this.pick(subclasses).get());
 			}
-			List<Var> narrower = readable(vars, t -> t instanceof ClassType other && other.isSubclassOf(type));
+			List<Supplier<Expression>> implementing = this.implementing(declared, vars, depth);
+			if (!implementing.isEmpty()) {
+				options.add(1, () -> this.pick(implementing).get());
+			}
+			List<Var> narrower = readable(vars, t -> ClassType.of(t) instanceof ClassType other && other.isSubclassOf(type));
 			if (!narrower.isEmpty()) {
 				options.add(1, () -> this.read(this.pick(narrower)));
-			}
-			List<Var> wider = readable(vars, declared::isSubclassOf);
-			if (!wider.isEmpty()) {
-				options.add(Feature.CAST, () -> new CastExpression(type, this.read(this.pick(wider))));
 			}
 			options.add(0.1, () -> new LiteralExpression(type, null));
 			if (declared.isInterface()) {
@@ -443,6 +443,13 @@ public class ExpressionCreator {
 			}
 		} else {
 			options.add(1, () -> new LiteralExpression(type, null));
+		}
+
+		if (ClassType.of(type) instanceof ClassType declared) {
+			List<Var> wider = readable(vars, declared::isSubclassOf);
+			if (!wider.isEmpty()) {
+				options.add(Feature.CAST, () -> new CastExpression(type, this.read(this.pick(wider))));
+			}
 		}
 
 		List<Expression> components = this.componentsOf(readable(vars, RecordType.class::isInstance), type);
@@ -587,6 +594,26 @@ public class ExpressionCreator {
 			diamond = !hasNull(arguments);
 		}
 		return new NewRecordExpression(record, diamond, arguments);
+	}
+
+	/**
+	 * Records and enum constants that implement this interface.
+	 */
+	private List<Supplier<Expression>> implementing(ClassType type, VarsEntry vars, int depth) {
+		List<Supplier<Expression>> out = new ArrayList<>();
+		for (RecordType record : depth > 0 ? this.creator.records() : List.<RecordType>of()) {
+			ClassType declared = ClassType.of(record);
+			Map<TypeVariable, Type> values = declared == null ? null : this.classes.typeArgumentsAs(declared, type);
+			if (values != null) {
+				out.add(() -> this.createRecord((RecordType) TypeVariable.substitute(record, values), vars, depth, false));
+			}
+		}
+		for (EnumType declared : this.creator.enums()) {
+			if (Type.isSubtype(declared, type)) {
+				out.add(() -> this.createEnumConstant(declared));
+			}
+		}
+		return out;
 	}
 
 	/**

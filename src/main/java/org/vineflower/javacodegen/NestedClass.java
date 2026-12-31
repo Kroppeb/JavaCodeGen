@@ -19,12 +19,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiFunction;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 /**
  * A static or inner class of the generated class, a local class, or an interface. All of its members are declared before any gets its code.
+ * Also the methods of a record or enum that implement interfaces.
  */
 final class NestedClass {
 	static final String CLOSE = "close";
@@ -61,6 +63,9 @@ final class NestedClass {
 	private final @Nullable NestedClass parent;
 	private final List<NestedClass> interfaces;
 	private final List<NestedClass> children = new ArrayList<>();
+	private final Type valueType;
+	private final List<Var> implicitFields = new ArrayList<>();
+	private final List<Predicate<String>> overridden = new ArrayList<>();
 	private boolean isAbstract = false;
 	private boolean created = false;
 	private final Set<Members.Method> abstractMethods = new HashSet<>();
@@ -83,6 +88,19 @@ final class NestedClass {
 	 * @param surroundings null for a class that isn't local
 	 */
 	NestedClass(ClassType type, @Nullable NestedClass parent, List<NestedClass> interfaces, boolean isStatic, @Nullable Surroundings surroundings) {
+		this(type, type, parent, interfaces, isStatic, surroundings);
+	}
+
+	/**
+	 * @param valueType the record or enum
+	 * @param type      that one as a class
+	 */
+	NestedClass(Type valueType, ClassType type, List<NestedClass> interfaces, @Nullable Surroundings surroundings) {
+		this(valueType, type, null, interfaces, true, surroundings);
+	}
+
+	private NestedClass(Type valueType, ClassType type, @Nullable NestedClass parent, List<NestedClass> interfaces, boolean isStatic, @Nullable Surroundings surroundings) {
+		this.valueType = valueType;
 		this.surroundings = surroundings;
 		this.type = type;
 		this.parent = parent;
@@ -93,6 +111,24 @@ final class NestedClass {
 
 	ClassType type() {
 		return this.type;
+	}
+
+	/**
+	 * What an instance has as its type: this class, or the record or enum.
+	 */
+	Type valueType() {
+		return this.valueType;
+	}
+
+	/**
+	 * What code in it can use besides its fields: the components of a record, and a record or enum itself.
+	 */
+	List<Var> implicitFields() {
+		return Collections.unmodifiableList(this.implicitFields);
+	}
+
+	void addImplicitField(Var field) {
+		this.implicitFields.add(field);
 	}
 
 	@Nullable Surroundings surroundings() {
@@ -382,12 +418,22 @@ final class NestedClass {
 	 */
 	private boolean isComplete(Members.Method method) {
 		return (this.methodBodies.containsKey(method) || this.isAbstract(method))
-			&& (this.isPrivate(method) || this.children.stream().allMatch(child -> child.isCompleteBelow(method.name())));
+			&& (this.isPrivate(method) || this.areOverridesComplete(method.name()));
 	}
 
 	private boolean isCompleteBelow(String name) {
-		return this.methods.stream().filter(method -> method.name().equals(name)).allMatch(this::isComplete)
-			&& this.children.stream().allMatch(child -> child.isCompleteBelow(name));
+		return this.methods.stream().filter(method -> method.name().equals(name)).allMatch(this::isComplete) && this.areOverridesComplete(name);
+	}
+
+	private boolean areOverridesComplete(String name) {
+		return this.overridden.stream().allMatch(test -> test.test(name)) && this.children.stream().allMatch(child -> child.isCompleteBelow(name));
+	}
+
+	/**
+	 * @param isComplete whether every override of a method with this name has its body, in something other than a subclass
+	 */
+	void addOverrides(Predicate<String> isComplete) {
+		this.overridden.add(isComplete);
 	}
 
 	/**
@@ -446,7 +492,7 @@ final class NestedClass {
 			builder.append(" extends ").append(this.type.supertype().toJava());
 		}
 		this.type.libraryTypes().stream().filter(BasicType::isException).forEach(type -> builder.append(" extends ").append(type.toJava()));
-		List<Type> interfaces = Stream.<Type>concat(this.type.libraryTypes().stream().filter(type -> !type.isException()), this.type.interfaces().stream()).toList();
+		List<Type> interfaces = this.type.implemented();
 		if (!interfaces.isEmpty()) {
 			builder.append(this.isInterface() ? " extends " : " implements ").append(interfaces.stream().map(Type::toJava).collect(Collectors.joining(", ")));
 		}
@@ -481,13 +527,17 @@ final class NestedClass {
 			body.body().forEach(statement -> statement.javaLike(builder, inner + "\t"));
 			builder.append(inner).append("}\n\n");
 		}
+		this.methodsJavaLike(builder, inner);
+		builder.append(staticMethods).append(indentation).append("}\n\n");
+	}
+
+	void methodsJavaLike(StringBuilder builder, String indentation) {
 		for (Members.Method method : this.methods) {
 			if (this.isAbstract(method)) {
-				method.abstractJavaLike(this.methodModifiers(method), builder, inner);
+				method.abstractJavaLike(this.methodModifiers(method), builder, indentation);
 			} else {
-				method.javaLike(this.methodModifiers(method), this.methodBodies.get(method).statements(), null, builder, inner);
+				method.javaLike(this.methodModifiers(method), this.methodBodies.get(method).statements(), null, builder, indentation);
 			}
 		}
-		builder.append(staticMethods).append(indentation).append("}\n\n");
 	}
 }

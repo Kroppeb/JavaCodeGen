@@ -9,9 +9,9 @@ import java.util.List;
  *
  * @param fields        final fields that the constructor sets
  * @param privateFields whether the fields are private, which before Java 11 takes a synthetic accessor to read
- * @param parent        the interface it implements, or null
+ * @param parent        the sealed interface it implements, or null
  */
-public record EnumType(String name, List<String> constants, List<RecordType.Component> fields, boolean privateFields, @Nullable SealedType parent) implements Type {
+public record EnumType(String name, List<String> constants, List<RecordType.Component> fields, boolean privateFields, @Nullable SealedType parent, Supertypes supertypes) implements Type {
 	/**
 	 * Whether this is an enum, of the generated class or of the library.
 	 */
@@ -31,7 +31,7 @@ public record EnumType(String name, List<String> constants, List<RecordType.Comp
 	 */
 	public void declarationJavaLike(List<String> constantSuffixes, @Nullable String result, String methods, StringBuilder builder, String indentation) {
 		String inner = indentation + "\t";
-		builder.append(indentation).append("enum ").append(this.name).append(SealedType.implementsClause(this.parent)).append(" {\n").append(inner);
+		builder.append(indentation).append("enum ").append(this.name).append(SealedType.implementsClause(this)).append(" {\n").append(inner);
 		for (int i = 0; i < this.constants.size(); i++) {
 			builder.append(i > 0 ? ", " : "").append(this.constants.get(i)).append(constantSuffixes.get(i));
 		}

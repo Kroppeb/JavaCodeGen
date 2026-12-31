@@ -9,6 +9,7 @@ import org.vineflower.javacodegen.vars.VarsEntry;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import java.util.stream.Stream;
 
 /**
  * Gives enums methods, and their constants bodies that override those.
@@ -41,12 +42,14 @@ final class EnumCreator {
 			boolean isAbstract = this.random.nextInt(3) == 0 && this.selector.canChoose(Feature.ENUM_BODY);
 			declaration.add(new Members.Method(declaration.type(), name, false, List.of(), this.creator.createParameters(types), varargs, returnType), isAbstract);
 		}
-		boolean needsBodies = declaration.methods().stream().anyMatch(declaration::isAbstract);
+		NestedClass implementation = declaration.implementation();
+		List<Members.Method> implemented = implementation == null ? List.of() : implementation.inheritableMethods(implementation.type());
+		boolean needsBodies = declaration.methods().stream().anyMatch(declaration::isAbstract) || implemented.stream().anyMatch(method -> implementation.leavesAbstract(method.name()));
 		for (String constant : declaration.type().constants()) {
 			if (needsBodies || this.selector.maybe(Feature.ENUM_BODY)) {
-				declaration.addConstantBody(constant, declaration.methods().stream()
-					.filter(method -> declaration.isAbstract(method) || this.random.nextInt(3) != 0)
-					.map(method -> this.creator.createOverride(declaration.type(), method)).toList());
+				declaration.addConstantBody(constant, Stream.concat(declaration.methods().stream(), implemented.stream())
+					.filter(method -> declaration.isAbstract(method) || implementation != null && implementation.leavesAbstract(method.name()) || this.random.nextInt(3) != 0)
+					.map(method -> this.creator.createOverride(declaration.type(), method, declaration.type())).toList());
 			}
 		}
 		if (needsBodies) {
@@ -65,7 +68,11 @@ final class EnumCreator {
 				out.add(() -> this.define(declaration, method, false, local));
 			}
 		}
-		declaration.overrides().values().forEach(overriding -> overriding.forEach(method -> out.add(() -> this.define(declaration, method, true, local))));
+		declaration.overrides().values().forEach(overriding -> overriding.forEach(method -> {
+			Runnable body = () -> this.define(declaration, method, true, local);
+			// existing code can call the method of an interface, and the override that code
+			out.add(local && declaration.isInterfaceMethod(method.name()) ? () -> this.creator.isolate(body) : body);
+		}));
 		return out;
 	}
 

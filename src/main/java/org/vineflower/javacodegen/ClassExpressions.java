@@ -104,22 +104,35 @@ final class ClassExpressions {
 	List<Supplier<Expression>> subclasses(ClassType type, VarsEntry vars, int depth) {
 		List<Supplier<Expression>> out = new ArrayList<>();
 		for (ClassType created : this.creatable()) {
-			for (ClassType supertype : created.allSupertypes().toList()) {
-				Map<TypeVariable, Type> values = new HashMap<>();
-				// the type can have a type variable of the code here with the same name
-				boolean isFixed = created.typeParameters().stream().noneMatch(parameter -> TypeVariable.isIn(supertype, parameter));
-				if (isFixed ? supertype.equals(type) : TypeVariable.match(supertype, type, TypeCreator::isValueTypeArgument, values) && keepsOtherVariables(created, values)) {
-					created.typeParameters().forEach(parameter -> values.computeIfAbsent(parameter, this.typeCreator::createTypeArgumentFor));
-					ClassType instance = (ClassType) TypeVariable.substitute(created, values);
-					List<MethodInstance> constructors = this.constructors(instance, vars);
-					if (!constructors.isEmpty()) {
-						out.add(() -> this.create(instance, constructors, vars, depth, false));
-					}
-					break;
+			Map<TypeVariable, Type> values = this.typeArgumentsAs(created, type);
+			if (values != null) {
+				ClassType instance = (ClassType) TypeVariable.substitute(created, values);
+				List<MethodInstance> constructors = this.constructors(instance, vars);
+				if (!constructors.isEmpty()) {
+					out.add(() -> this.create(instance, constructors, vars, depth, false));
 				}
 			}
 		}
 		return out;
+	}
+
+	/**
+	 * Type arguments that make the first one a subtype of the other.
+	 *
+	 * @param created with its type parameters
+	 * @return null when there are none
+	 */
+	@Nullable Map<TypeVariable, Type> typeArgumentsAs(ClassType created, ClassType type) {
+		for (ClassType supertype : created.allSupertypes().toList()) {
+			Map<TypeVariable, Type> values = new HashMap<>();
+			// the type can have a type variable of the code here with the same name
+			boolean isFixed = created.typeParameters().stream().noneMatch(parameter -> TypeVariable.isIn(supertype, parameter));
+			if (isFixed ? supertype.equals(type) : TypeVariable.match(supertype, type, TypeCreator::isValueTypeArgument, values) && keepsOtherVariables(created, values)) {
+				created.typeParameters().forEach(parameter -> values.computeIfAbsent(parameter, this.typeCreator::createTypeArgumentFor));
+				return values;
+			}
+		}
+		return null;
 	}
 
 	/**
@@ -145,6 +158,13 @@ final class ClassExpressions {
 
 	private static List<Var> instances(VarsEntry vars) {
 		return ExpressionCreator.readable(vars, ClassType.class::isInstance);
+	}
+
+	/**
+	 * Also the records and enums that implement interfaces.
+	 */
+	private static List<Var> receivers(VarsEntry vars) {
+		return ExpressionCreator.readable(vars, type -> ClassType.of(type) != null);
 	}
 
 	/**
@@ -186,7 +206,7 @@ final class ClassExpressions {
 		if (this.creator.isIsolated()) {
 			return out;
 		}
-		for (Var instance : instances(vars)) {
+		for (Var instance : receivers(vars)) {
 			for (Members.Method method : this.callable(instance)) {
 				if (filter.test(method.returnType()) && ExpressionCreator.hasRandomFor(method, vars)) {
 					out.add(() -> this.call(this.expressions.read(instance), method, vars, depth));
@@ -209,7 +229,7 @@ final class ClassExpressions {
 	}
 
 	private List<Members.Method> callable(Var instance) {
-		ClassType type = (ClassType) instance.type();
+		ClassType type = ClassType.of(instance.type());
 		return this.creator.declaration(type).callableOn(type);
 	}
 
@@ -218,7 +238,7 @@ final class ClassExpressions {
 		if (this.creator.isIsolated()) {
 			return out;
 		}
-		for (Var instance : instances(vars)) {
+		for (Var instance : receivers(vars)) {
 			for (Members.Method method : this.callable(instance)) {
 				if (MethodReferences.fits(type, method)) {
 					out.add(() -> new MethodReferenceExpression(type, this.expressions.read(instance), null, method.name()));
@@ -247,12 +267,17 @@ final class ClassExpressions {
 					}
 				}
 			}
-			for (Members.Method method : declaration.callableOn(declaration.type())) {
-				if (MethodReferences.fitsUnbound(type, declaration.type(), method)) {
-					out.add(() -> new MethodReferenceExpression(type, null, name, method.name()));
-				}
+			this.addUnboundReferences(declaration, type, out);
+		}
+		this.creator.implementations().stream().filter(declaration -> !declaration.type().isGeneric()).forEach(declaration -> this.addUnboundReferences(declaration, type, out));
+		return out;
+	}
+
+	private void addUnboundReferences(NestedClass declaration, FunctionalType type, List<Supplier<Expression>> out) {
+		for (Members.Method method : declaration.callableOn(declaration.type())) {
+			if (MethodReferences.fitsUnbound(type, declaration.valueType(), method)) {
+				out.add(() -> new MethodReferenceExpression(type, null, declaration.type().name(), method.name()));
 			}
 		}
-		return out;
 	}
 }

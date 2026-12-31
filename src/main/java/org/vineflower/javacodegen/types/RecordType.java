@@ -11,9 +11,9 @@ import java.util.stream.Collectors;
  * A record declared in the generated class.
  *
  * @param typeArguments the type parameters themselves for the declaration, empty for a record that isn't generic
- * @param parent        the interface it implements, or null
+ * @param parent        the sealed interface it implements, or null
  */
-public record RecordType(String name, List<Type> typeArguments, List<Component> components, @Nullable SealedType parent) implements Type {
+public record RecordType(String name, List<Type> typeArguments, List<Component> components, @Nullable SealedType parent, Supertypes supertypes) implements Type {
 	public record Component(String name, Type type) {
 	}
 
@@ -58,7 +58,7 @@ public record RecordType(String name, List<Type> typeArguments, List<Component> 
 			component.type().javaLike(builder);
 			builder.append(' ').append(component.name());
 		}
-		builder.append(')').append(SealedType.implementsClause(this.parent)).append(" {\n").append(body);
+		builder.append(')').append(SealedType.implementsClause(this)).append(" {\n").append(body);
 		if (result != null) {
 			SealedType.implementationJavaLike(this.parent, result, builder, indentation + "\t");
 		}

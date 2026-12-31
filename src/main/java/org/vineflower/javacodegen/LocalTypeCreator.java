@@ -15,6 +15,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Random;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 /**
  * Declares classes, interfaces, records and enums in a block. They get their code right away, while only what comes before them can
@@ -112,8 +113,14 @@ final class LocalTypeCreator {
 		this.expressions.inLocalType(VarsEntry.empty(), () -> this.creator.inStaticType(() -> this.creator.isolate(() -> out.add(this.creator.createEnum(null)))));
 		this.members.add(out.get(0));
 		EnumMethods methods = out.get(0).methods();
-		this.creator.inStaticType(() -> this.enums.declareMethods(methods));
+		this.creator.inStaticType(() -> {
+			this.creator.implementInterfaces(methods, this.staticSurroundings());
+			this.enums.declareMethods(methods);
+		});
 		List<Runnable> bodies = this.enums.bodies(methods, true);
+		if (methods.implementation() != null) {
+			bodies.addAll(this.staticMethodBodies(methods.implementation()));
+		}
 		Collections.shuffle(bodies, this.random);
 		this.expressions.inLocalType(VarsEntry.empty(), () -> bodies.forEach(Runnable::run));
 		return (builder, indentation) -> out.get(0).javaLike(null, builder, indentation);
@@ -128,11 +135,18 @@ final class LocalTypeCreator {
 		this.members.setSealed(sealed);
 		RecordType type = types.get(0);
 		List<Members.RecordBody> bodies = new ArrayList<>();
-		this.expressions.inLocalType(VarsEntry.empty(), () -> this.creator.inStaticType(() -> bodies.add(this.creator.createRecordBody(type))));
+		Runnable constructor = () -> bodies.add(this.creator.createRecordBody(type));
+		// the methods of an interface that already exists can create the record
+		boolean callable = this.members.classes().stream().anyMatch(NestedClass::isInterface);
+		this.expressions.inLocalType(VarsEntry.empty(), () -> this.creator.inStaticType(callable ? () -> this.creator.isolate(constructor) : constructor));
 		this.members.add(type);
+		List<NestedClass> implementation = new ArrayList<>();
+		this.creator.inStaticType(() -> Stream.ofNullable(this.creator.implementInterfaces(type, this.staticSurroundings())).forEach(implementation::add));
+		this.expressions.inLocalType(VarsEntry.empty(), () -> implementation.forEach(declaration -> this.staticMethodBodies(declaration).forEach(Runnable::run)));
 		return (builder, indentation) -> {
 			StringBuilder body = new StringBuilder();
 			bodies.get(0).javaLike(type, body, indentation + "\t");
+			implementation.forEach(declaration -> declaration.methodsJavaLike(body, indentation + "\t"));
 			type.declarationJavaLike(null, body.toString(), builder, indentation);
 		};
 	}
@@ -140,13 +154,25 @@ final class LocalTypeCreator {
 	private LocalTypeStatement.Declaration declareInterface() {
 		List<NestedClass> out = new ArrayList<>();
 		this.expressions.inLocalType(VarsEntry.empty(), () -> this.creator.inStaticType(() ->
-			out.add(this.interfaces.declare(this.creator.surroundings(this.creator.visibleStaticFields().freeze())))));
+			out.add(this.interfaces.declare(this.staticSurroundings()))));
 		NestedClass declaration = out.get(0);
 		this.members.add(declaration);
-		List<Runnable> bodies = this.methodBodies(declaration);
+		List<Runnable> bodies = this.staticMethodBodies(declaration);
 		Collections.shuffle(bodies, this.random);
-		this.expressions.inLocalType(VarsEntry.empty(), () -> this.creator.inStaticType(() -> bodies.forEach(body -> this.creator.inClass(declaration, body))));
+		this.expressions.inLocalType(VarsEntry.empty(), () -> bodies.forEach(Runnable::run));
 		return (builder, indentation) -> declaration.javaLike("", builder, indentation);
+	}
+
+	private NestedClass.Surroundings staticSurroundings() {
+		return this.creator.surroundings(this.creator.visibleStaticFields().freeze());
+	}
+
+	/**
+	 * Of a type that has no instance of what's around it.
+	 */
+	private List<Runnable> staticMethodBodies(NestedClass declaration) {
+		return new ArrayList<>(this.methodBodies(declaration).stream()
+			.<Runnable>map(body -> () -> this.creator.inStaticType(() -> this.creator.inClass(declaration, body))).toList());
 	}
 
 	private List<Runnable> methodBodies(NestedClass declaration) {
