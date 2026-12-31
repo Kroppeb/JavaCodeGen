@@ -187,6 +187,8 @@
 # "local.interface" = 0.01  # Java 16+
 # Another field in the class, up to 6. Statements and expressions use fields like local variables.
 # "field" = 1.5
+# `static final int A = B * 3;`: a field with a constant expression as its value, which javac puts in its place.
+# "constant" = 0.3
 # Another field of an anonymous class, up to 2.
 # "anonymous.field" = 0.7
 # Another method of an anonymous class for its own use, up to 2.
@@ -223,6 +225,8 @@
 # "sync.value" = 0.5
 # A switch statement without any case, when one comes up.
 # "switch.empty" = 1
+# A constant expression as a label of a switch over ints or strings, `case A:` or `case A + 1:`.
+# "switch.constant" = 0.3
 # In a pattern switch, case null after a case with a type pattern.
 # "switch.nullAfterPattern" = 1
 # A pattern switch with only default.

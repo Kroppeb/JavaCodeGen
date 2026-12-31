@@ -10,6 +10,7 @@ import org.vineflower.javacodegen.expression.AssignExpression;
 import org.vineflower.javacodegen.expression.BooleanBinaryOperatorExpression;
 import org.vineflower.javacodegen.expression.CaseLabels;
 import org.vineflower.javacodegen.expression.CompareBinaryOperatorExpression;
+import org.vineflower.javacodegen.expression.ConstantValue;
 import org.vineflower.javacodegen.expression.Expression;
 import org.vineflower.javacodegen.expression.LiteralExpression;
 import org.vineflower.javacodegen.expression.NewExpression;
@@ -138,7 +139,7 @@ public class Creator {
 					return new VarDefStatement(declaration.var().type(), List.of(declaration), vars);
 				}
 			}
-			final Var var = new Var(vars.nextName(), outerType, withInitializer(finalType, outerType, value));
+			final Var var = withInitializer(vars.nextName(), outerType, finalType, value);
 			vars.create(var, value != null);
 			vars.freeze();
 			return new VarDefStatement(
@@ -154,7 +155,7 @@ public class Creator {
 				int depth = this.typeCreator.isReifiable(outerType) && this.random.nextInt(5) == 0 ? this.poisson(3) : 0;
 				Type innerType = ArrayType.ofDepth(outerType, depth);
 				Expression value = this.random.nextInt(3) == 0 ? null : this.createInitializer(innerType, inVars, false);
-				final Var var = new Var(vars.nextName(), innerType, withInitializer(finalType, innerType, value));
+				final Var var = withInitializer(vars.nextName(), innerType, finalType, value);
 				vars.create(var, value != null);
 				varDeclarations.add(new VarDefStatement.VarDeclaration(var, depth, value, false));
 			}
@@ -181,7 +182,7 @@ public class Creator {
 			if (type == null) {
 				return null;
 			}
-			var = new Var(name, type, withInitializer(finalType, type, value));
+			var = withInitializer(name, type, finalType, value);
 		}
 		return new VarDefStatement.VarDeclaration(var, 0, value, true);
 	}
@@ -199,15 +200,16 @@ public class Creator {
 		return this.expressionCreator.chooseFinal(FinalType.NOT_FINAL);
 	}
 
-	private static FinalType withInitializer(FinalType finalType, Type type, @Nullable Expression value) {
-		return finalType == FinalType.FINAL && value != null && isConstant(type, value) ? FinalType.CONSTANT : finalType;
+	private static Var withInitializer(String name, Type type, FinalType finalType, @Nullable Expression value) {
+		boolean constant = finalType == FinalType.FINAL && value != null && isConstant(type, value);
+		return new Var(name, type, constant ? FinalType.CONSTANT : finalType).withConstantValue(constant ? ConstantValue.of(type, value) : null);
 	}
 
 	/**
 	 * Whether reading a final variable with this initializer is a constant expression.
 	 */
 	static boolean isConstant(Type type, Expression value) {
-		return value.isConstant() && (type instanceof PrimitiveTypes || type == BasicType.STRING);
+		return value.isConstant() && ConstantExpressions.canBeConstant(type);
 	}
 
 	/**
@@ -431,7 +433,8 @@ public class Creator {
 
 		params.div(Math.sqrt(branchAmt));
 
-		List<Expression> exprsAll = new ArrayList<>();
+		// not a set: a guard can contain a loop that a continue in it refers to, which has no hash code
+		List<Object> labels = new ArrayList<>();
 
 		VarsEntry previousCaseVars = VarsEntry.never();
 		List<SwitchStatement.CaseBranch> caseBranches = new ArrayList<>();
@@ -461,14 +464,13 @@ public class Creator {
 					continue;
 				}
 
-				Expression litex = switchContext.makeCaseLiteral(this.expressionCreator);
 				// FIXME: this is unbelievably bad
-				while (exprsAll.contains(litex)) {
-					litex = switchContext.makeCaseLiteral(this.expressionCreator);
-				}
-
-				caseExprs.add(litex);
-				exprsAll.add(litex);
+				Expression label;
+				do {
+					label = this.expressionCreator.maybeConstantLabel(switchContext.makeCaseLiteral(this.expressionCreator), type, inVars);
+				} while (labels.contains(ConstantExpressions.labelKey(label)));
+				labels.add(ConstantExpressions.labelKey(label));
+				caseExprs.add(label);
 			}
 
 			boolean shouldCaseCompleteNormally = i == 1 ? lastCompletesNormally : completesNormally && switchContext.shouldCaseCompleteNormally(this.random);
@@ -1710,13 +1712,15 @@ public class Creator {
 		Type type = this.random.nextInt(8) == 0 ? owner.type()
 			: Stream.generate(this.typeCreator::createType).filter(candidate -> !FunctionalType.isIn(candidate)).findFirst().orElseThrow();
 		boolean isFinal = this.selector.maybe(Feature.FINAL);
-		boolean constant = isFinal && this.random.nextInt(3) == 0 && (type instanceof PrimitiveTypes || type == BasicType.STRING);
+		boolean constant = isFinal && this.random.nextInt(3) == 0 && ConstantExpressions.canBeConstant(type);
 		Var field = new Var("field" + (owner.fields().size() + 1), type,
 			constant ? FinalType.CONSTANT : isFinal ? FinalType.FINAL : FinalType.NOT_FINAL, Var.Kind.FIELD);
 		owner.addField(field, this.selector.maybe(Feature.CLASS_PRIVATE));
 		if (constant) {
-			owner.initialize(field, type instanceof PrimitiveTypes primitive
-				? this.expressionCreator.createPrimitiveConstantExpression(primitive) : this.expressionCreator.createRandomString(3));
+			Expression value = this.selector.maybe(Feature.CONSTANT) ? this.expressionCreator.createConstant(type, VarsEntry.empty())
+				: type instanceof PrimitiveTypes primitive ? this.expressionCreator.createPrimitiveConstantExpression(primitive) : this.expressionCreator.createRandomString(3);
+			owner.initialize(field, value);
+			field.withConstantValue(ConstantValue.of(type, value));
 		}
 	}
 
@@ -2156,7 +2160,8 @@ public class Creator {
 			owner = owner.around();
 		}
 		String instance = owner != null ? owner.type().name() + ".this" : field.kind() == Var.Kind.STATIC_FIELD ? this.className : this.className + ".this";
-		return new Var(instance + "." + field.name(), field.type(), field.finalType(), field.kind());
+		// only the name of a static field can be a constant expression
+		return field.withName(instance + "." + field.name(), field.finalType() == FinalType.CONSTANT && field.kind() == Var.Kind.FIELD ? FinalType.FINAL : field.finalType());
 	}
 
 	/**
@@ -2262,27 +2267,31 @@ public class Creator {
 
 	private Members.Field createField() {
 		NestedClass owner = this.chooseClassForStatic();
-		boolean isStatic = owner != null || this.random.nextInt(3) == 0;
+		boolean constant = this.selector.maybe(Feature.CONSTANT);
+		boolean isStatic = owner != null || (constant ? this.random.nextInt(4) != 0 : this.random.nextInt(3) == 0);
 		this.inStatic = isStatic;
-		Type type = this.typeCreator.createType();
+		Type type = !constant ? this.typeCreator.createType() : this.random.nextInt(3) == 0 ? BasicType.STRING : this.typeCreator.createPrimitiveType();
 		// a function that can be replaced could end up calling itself
 		boolean fixed = FunctionalType.isIn(type);
-		boolean isFinal = !fixed && this.selector.maybe(Feature.FINAL);
+		boolean isFinal = constant || !fixed && this.selector.maybe(Feature.FINAL);
 		Expression initializer = !fixed && !isFinal && this.random.nextInt(4) == 0 ? null
-			: this.createFieldInitializer(type, isStatic, owner);
+			: this.createFieldInitializer(type, constant, isStatic, owner);
 		FinalType finalType = fixed ? FinalType.IMPLICIT_FINAL : !isFinal ? FinalType.NOT_FINAL : isConstant(type, initializer) ? FinalType.CONSTANT : FinalType.FINAL;
 		String name = (owner == null ? "field" : STATIC_MEMBER) + (this.members.fieldCount() + 1);
-		Var var = new Var(owner == null ? name : owner.type().name() + "." + name, type, finalType, isStatic ? Var.Kind.STATIC_FIELD : Var.Kind.FIELD);
+		Var var = new Var(owner == null ? name : owner.type().name() + "." + name, type, finalType, isStatic ? Var.Kind.STATIC_FIELD : Var.Kind.FIELD)
+			.withConstantValue(finalType == FinalType.CONSTANT ? ConstantValue.of(type, initializer) : null);
 		return new Members.Field(owner == null ? null : owner.type(), name, var, initializer);
 	}
 
 	/**
-	 * @param owner the nested class the static field is in, or null
+	 * @param constant whether it has to be a constant expression
+	 * @param owner    the nested class the static field is in, or null
 	 */
-	private Expression createFieldInitializer(Type type, boolean isStatic, @Nullable NestedClass owner) {
+	private Expression createFieldInitializer(Type type, boolean constant, boolean isStatic, @Nullable NestedClass owner) {
 		this.around = owner;
 		try {
-			return this.expressionCreator.createFieldInitializer(type, (isStatic ? this.visibleStaticFields() : this.members.visibleFields(false)).freeze());
+			VarsEntry vars = (isStatic ? this.visibleStaticFields() : this.members.visibleFields(false)).freeze();
+			return constant ? this.expressionCreator.createConstant(type, vars) : this.expressionCreator.createFieldInitializer(type, vars);
 		} finally {
 			this.around = null;
 		}

@@ -82,7 +82,7 @@ class GeneratedCodeCompilesTest {
 				.withWeight(Feature.CLASS_FIELD, 3).withWeight(Feature.CLASS_METHOD, 2).withWeight(Feature.CLASS_CONSTRUCTOR, 2).withWeight(Feature.CALL, 3).withWeight(Feature.FIELD, 3)
 				.withWeight(Feature.LOCAL_CLASS, 0.1).withWeight(Feature.LOCAL_RECORD, 0.05).withWeight(Feature.GENERIC, 0.5).withWeight(Feature.CLASS_GENERIC, 1).withWeight(Feature.VAR, 1)),
 			Arguments.of("strings-and-literals", defaults.withWeight(Feature.LITERAL_SPECIAL, 1).withWeight(Feature.TEXT_BLOCK, 1).withWeight(Feature.STRING_CALL, 3)
-				.withWeight(Feature.STRING_BUILDER, 2).withWeight(Feature.CONCAT, 3).withWeight(Feature.SWITCH, 5).withWeight(Feature.SWITCH_STRING, 3).withWeight(Feature.SYNC, 4)
+				.withWeight(Feature.STRING_BUILDER, 2).withWeight(Feature.CONCAT, 3).withWeight(Feature.CONSTANT, 1).withWeight(Feature.SWITCH_CONSTANT, 2).withWeight(Feature.SWITCH, 5).withWeight(Feature.SWITCH_STRING, 3).withWeight(Feature.SYNC, 4)
 				.withWeight(Feature.GENERIC, 0.5).withWeight(Feature.BOXED, 1).withWeight(Feature.TERNARY, 1).withWeight(Feature.SWITCH_EXPRESSION, 0.4)),
 			Arguments.of("static-members", defaults.withWeight(Feature.CLASS, 9).withWeight(Feature.CLASS_STATIC, 2).withWeight(Feature.CLASS_STATIC_BLOCK, 2).withWeight(Feature.FIELD, 5)
 				.withWeight(Feature.METHOD, 5).withWeight(Feature.METHOD_OVERLOAD, 1).withWeight(Feature.CALL, 3).withWeight(Feature.FINAL, 1).withWeight(Feature.CLASS_FIELD, 3)

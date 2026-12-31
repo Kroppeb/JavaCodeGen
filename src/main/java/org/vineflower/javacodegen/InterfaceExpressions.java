@@ -70,7 +70,7 @@ final class InterfaceExpressions {
 		for (NestedClass declaration : this.creator.classes()) {
 			for (Members.Field constant : declaration.constants()) {
 				if (constant.var().type().equals(type)) {
-					out.add(new Var(declaration.type().name() + "." + constant.var().name(), type, constant.var().finalType(), Var.Kind.STATIC_FIELD));
+					out.add(new Var(declaration.type().name() + "." + constant.var().name(), type, constant.var().finalType(), Var.Kind.STATIC_FIELD).withConstantValue(constant.var().constantValue()));
 				}
 			}
 		}

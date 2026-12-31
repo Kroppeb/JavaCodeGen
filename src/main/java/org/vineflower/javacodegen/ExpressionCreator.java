@@ -63,6 +63,7 @@ public class ExpressionCreator {
 	private final TypeCreator typeCreator;
 	private final ListExpressions lists;
 	private final Literals literals;
+	private final ConstantExpressions constants;
 	private final StringExpressions strings;
 	private final StreamExpressions streams;
 	private final LibraryCalls library;
@@ -92,6 +93,7 @@ public class ExpressionCreator {
 		this.typeCreator = typeCreator;
 		this.lists = new ListExpressions(random, selector, typeCreator, this);
 		this.literals = new Literals(random, selector);
+		this.constants = new ConstantExpressions(random, selector, this.literals);
 		this.strings = new StringExpressions(random, typeCreator, this);
 		this.library = new LibraryCalls(random, typeCreator, this);
 		this.streams = new StreamExpressions(random, selector, typeCreator, this);
@@ -189,7 +191,7 @@ public class ExpressionCreator {
 		}
 		// only a simple name or one of a static field can be a constant expression (JLS 15.29)
 		FinalType finalType = var.finalType() == FinalType.CONSTANT && var.kind() == Var.Kind.FIELD ? FinalType.FINAL : var.finalType();
-		return new Var(owner + "." + var.name(), var.type(), finalType, var.kind());
+		return var.withName(owner + "." + var.name(), finalType);
 	}
 
 	public static List<Var> readable(VarsEntry vars, Predicate<Type> type) {
@@ -1521,6 +1523,7 @@ public class ExpressionCreator {
 			}
 		}
 
+		Type labelType = selectorType instanceof PrimitiveTypes primitive && Boxing.isBoxed(selector) ? primitive.box() : selectorType;
 		boolean recordPatterns = this.canSwitchOnRecordPatterns() && !this.selector.isInside(Frame.SWITCH);
 		VarsEntry frozen = vars.copy().freeze();
 		List<SwitchExpression.Case> cases = new ArrayList<>();
@@ -1537,8 +1540,8 @@ public class ExpressionCreator {
 				List<Expression> labels = new ArrayList<>();
 				int labelCount = this.random.nextInt(4) == 0 ? 2 : 1;
 				for (int j = 0; j < labelCount; j++) {
-					Expression label = this.createCaseLabel(selectorType);
-					if (used.add(label)) {
+					Expression label = this.maybeConstantLabel(this.createCaseLabel(selectorType), labelType, vars);
+					if (used.add(ConstantExpressions.labelKey(label))) {
 						labels.add(label);
 					}
 				}
@@ -1935,7 +1938,7 @@ public class ExpressionCreator {
 		});
 		superclass.inheritableFields(type).forEach(field -> {
 			// one of its own, as the field of another instance is a different one
-			Var inherited = new Var(field.name(), field.type(), field.finalType(), field.kind());
+			Var inherited = field.withName(field.name(), field.finalType());
 			this.inheritedByAnonymousClasses.add(inherited);
 			out.create(inherited, true);
 		});
@@ -2220,7 +2223,31 @@ public class ExpressionCreator {
 		};
 	}
 
-	// ---- literals
+	// ---- literals and constants
+
+	/**
+	 * A constant expression, which can use the constants among the variables and those of interfaces.
+	 */
+	Expression createConstant(Type type, VarsEntry vars) {
+		return this.constants.create(type, this.readableConstants(vars));
+	}
+
+	/**
+	 * Replaces a literal as a case label.
+	 *
+	 * @param selector the type of what the switch is on
+	 */
+	Expression maybeConstantLabel(Expression label, Type selector, VarsEntry vars) {
+		return label.isConstant() && this.selector.maybe(Feature.SWITCH_CONSTANT)
+			? this.constants.createLabel(selector, this.readableConstants(vars)) : label;
+	}
+
+	private List<Expression> readableConstants(VarsEntry vars) {
+		List<Var> out = new ArrayList<>(readable(vars, ConstantExpressions::canBeConstant));
+		List.of(PrimitiveTypes.values()).forEach(type -> out.addAll(this.interfaces.constants(type)));
+		out.addAll(this.interfaces.constants(BasicType.STRING));
+		return out.stream().filter(var -> var.constantValue() != null).<Expression>map(VariableExpression::new).toList();
+	}
 
 	public LiteralExpression createPrimitiveConstantExpression(PrimitiveTypes type) {
 		return this.literals.create(type);

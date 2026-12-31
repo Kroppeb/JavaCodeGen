@@ -2,6 +2,7 @@ package org.vineflower.javacodegen;
 
 import org.jetbrains.annotations.Nullable;
 import org.vineflower.javacodegen.config.Feature;
+import org.vineflower.javacodegen.expression.ConstantValue;
 import org.vineflower.javacodegen.expression.Expression;
 import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.types.ClassType;
@@ -202,8 +203,10 @@ final class InterfaceCreator {
 		Type type = this.types.createComponentType();
 		List<Expression> value = new ArrayList<>();
 		// an exception in it would make every later use of the constants fail
-		this.creator.isolate(() -> value.add(this.expressions.createFieldInitializer(type, VarsEntry.empty())));
-		return new Members.Field(new Var(name, type, Creator.isConstant(type, value.get(0)) ? FinalType.CONSTANT : FinalType.IMPLICIT_FINAL, Var.Kind.FIELD), value.get(0));
+		this.creator.isolate(() -> value.add(ConstantExpressions.canBeConstant(type) && this.selector.maybe(Feature.CONSTANT)
+			? this.expressions.createConstant(type, VarsEntry.empty()) : this.expressions.createFieldInitializer(type, VarsEntry.empty())));
+		return new Members.Field(new Var(name, type, Creator.isConstant(type, value.get(0)) ? FinalType.CONSTANT : FinalType.IMPLICIT_FINAL, Var.Kind.FIELD)
+			.withConstantValue(ConstantValue.of(type, value.get(0))), value.get(0));
 	}
 
 	private static boolean shareLibraryInterface(ClassType a, ClassType b) {

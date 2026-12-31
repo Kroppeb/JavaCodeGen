@@ -106,6 +106,8 @@ class FeaturePresenceTest {
 			Arguments.of(Feature.INTERFACE_IMPLEMENTED, implementsInterface(Tree.Kind.RECORD)),
 			Arguments.of(Feature.INTERFACE_IMPLEMENTED, implementsInterface(Tree.Kind.ENUM)),
 			// used by the code, rather than only declared
+			Arguments.of(Feature.CONSTANT, has(Tree.Kind.VARIABLE, "(?s)static final (int|long|String) (field|static)\\d+ = .*(field|static)\\d+.*")),
+			Arguments.of(Feature.SWITCH_CONSTANT, has(Tree.Kind.CASE, "(?s)case \\(*field\\d+.*")),
 			Arguments.of(Feature.FIELD, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.IDENTIFIER).stream()
 				.anyMatch(p -> p.getLeaf().toString().startsWith("field"))),
 			Arguments.of(Feature.METHOD_VARARGS, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.METHOD).stream()
@@ -232,6 +234,8 @@ class FeaturePresenceTest {
 			config = config.withWeight(Feature.SWITCH_EXPRESSION, 2);
 		} else if (feature == Feature.SEALED) {
 			config = config.withWeight(Feature.SWITCH, 5).withWeight(Feature.SWITCH_PATTERN, 5);
+		} else if (feature == Feature.CONSTANT || feature == Feature.SWITCH_CONSTANT) {
+			config = config.withWeight(Feature.CONSTANT, 2).withWeight(Feature.FIELD, 5).withWeight(Feature.SWITCH, 5);
 		} else if (feature == Feature.COMPARABLE) {
 			config = config.withWeight(Feature.CLASS, 20).withWeight(Feature.CALL, 5);
 		} else if (List.of(Feature.ITERABLE, Feature.ITERATOR, Feature.FOR_ITERATOR, Feature.FOREACH_ITERABLE).contains(feature)) {

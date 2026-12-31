@@ -409,7 +409,7 @@ final class NestedClass {
 	List<Var> fieldsOf(ClassType instance) {
 		Map<TypeVariable, Type> values = instance.values();
 		List<Var> out = new ArrayList<>(this.fields.stream()
-			.map(field -> values.isEmpty() ? field : new Var(field.name(), TypeVariable.substitute(field.type(), values), field.finalType(), field.kind())).toList());
+			.map(field -> values.isEmpty() ? field : new Var(field.name(), TypeVariable.substitute(field.type(), values), field.finalType(), field.kind()).withConstantValue(field.constantValue())).toList());
 		out.addAll(this.inheritedFields(instance));
 		return out;
 	}

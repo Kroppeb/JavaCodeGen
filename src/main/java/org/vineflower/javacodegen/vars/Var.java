@@ -1,5 +1,6 @@
 package org.vineflower.javacodegen.vars;
 
+import org.jetbrains.annotations.Nullable;
 import org.vineflower.javacodegen.types.Type;
 
 /**
@@ -14,6 +15,7 @@ public final class Var {
 	private final Type type;
 	private final FinalType finalType;
 	private final Kind kind;
+	private @Nullable Object constantValue;
 	private boolean modified;
 	private boolean captured;
 	private boolean initialized;
@@ -38,6 +40,30 @@ public final class Var {
 		this.type = type;
 		this.finalType = finalType;
 		this.kind = kind;
+	}
+
+	/**
+	 * The same variable as code refers to it in another way.
+	 */
+	public Var withName(String name, FinalType finalType) {
+		Var out = new Var(name, this.type, finalType, this.kind);
+		out.constantValue = this.constantValue;
+		return out;
+	}
+
+	/**
+	 * @param value of its initializer, null when that isn't a constant expression
+	 */
+	public Var withConstantValue(@Nullable Object value) {
+		this.constantValue = value;
+		return this;
+	}
+
+	/**
+	 * What reading it gives as a constant expression, or null.
+	 */
+	public @Nullable Object constantValue() {
+		return this.finalType == FinalType.CONSTANT ? this.constantValue : null;
 	}
 
 	public Kind kind() {

@@ -123,6 +123,8 @@ public enum Feature {
 	LOCAL_INTERFACE("local.interface", Group.MAYBE, 0.01, 16),
 	// another field, up to six; 1.5 against 1 gives 1.4 on average
 	FIELD("field", Group.MAYBE, 1.5),
+	// a field that is a constant with a constant expression as its value
+	CONSTANT("constant", Group.MAYBE, 0.3),
 
 	// another method, up to three, that later ones and the test method can call
 	METHOD("method", Group.MAYBE, 1.5),
@@ -155,6 +157,8 @@ public enum Feature {
 	SYNC_VALUE("sync.value", Group.MAYBE, 0.5),
 	// keep a switch statement without any case when one comes up, instead of giving it one
 	SWITCH_EMPTY("switch.empty", Group.MAYBE, 1),
+	// a constant expression as a label of a switch over ints or strings, against a literal
+	SWITCH_CONSTANT("switch.constant", Group.MAYBE, 0.3),
 	// in a pattern switch, case null after a type pattern case, instead of only before them
 	SWITCH_NULL_AFTER_PATTERN("switch.nullAfterPattern", Group.MAYBE, 1),
 	// a switch whose only label is default, instead of giving it a second branch; only decided for
