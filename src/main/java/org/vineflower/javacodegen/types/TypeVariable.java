@@ -51,7 +51,15 @@ public record TypeVariable(String name, Bound bound) implements Type {
 	}
 
 	/**
-	 * Whether this type is within the bound.
+	 * Whether javac takes this type as a type argument. Also a generated class with its own compareTo, which generic code
+	 * could end up calling recursively.
+	 */
+	public boolean isWithinBound(Type type) {
+		return this.accepts(type) || this.bound == Bound.COMPARABLE && ClassType.of(type) instanceof ClassType declared && declared.libraryTypes().contains(BasicType.COMPARABLE);
+	}
+
+	/**
+	 * Whether it's within the bound, and generated code can use it as a type argument.
 	 */
 	public boolean accepts(Type type) {
 		return (!this.bound.isNumber() || Type.isNumber(type)) && (!this.bound.isComparable() || isComparable(type));

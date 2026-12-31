@@ -165,7 +165,7 @@ final class Overloads {
 		boolean isApplicable(Members.Method method, List<Type> typeArguments, List<Type> arguments) {
 			// a method that isn't generic ignores the type arguments
 			if (!typeArguments.isEmpty() && !method.typeParameters().isEmpty()
-				&& !Overloads.allMatch(method.typeParameters(), typeArguments, TypeVariable::accepts)) {
+				&& !Overloads.allMatch(method.typeParameters(), typeArguments, TypeVariable::isWithinBound)) {
 				return false;
 			}
 			List<Type> parameters = parameters(method, typeArguments);
@@ -233,7 +233,8 @@ final class Overloads {
 		} else if (from instanceof PrimitiveTypes primitive) {
 			return to instanceof PrimitiveTypes wider && ExpressionCreator.isWidening(primitive, wider);
 		} else if (to instanceof TypeVariable variable && variable.name().startsWith(INFERRED)) {
-			return variable.accepts(from);
+			// a class can be comparable to a supertype, so it isn't always a type argument itself
+			return variable.accepts(from) || variable.bound() == TypeVariable.Bound.COMPARABLE && ClassType.of(from) instanceof ClassType declared && declared.isComparable();
 		}
 		return Type.isSubtype(from, to) || from instanceof ArrayType array && to instanceof ArrayType wider && isSubtype(array.componentType(), wider.componentType())
 			// an int[] isn't a long[]
