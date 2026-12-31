@@ -8,10 +8,15 @@ public record BasicType(String name) implements Type {
 	public static final BasicType STRING = new BasicType("String");
 	public static final BasicType SYSTEM = new BasicType("System");
 	public static final BasicType ARRAYS = new BasicType("Arrays");
+	public static final BasicType COLLECTIONS = new BasicType("Collections");
 	public static final BasicType OBJECTS = new BasicType("Objects");
 	public static final BasicType RANDOM = new BasicType("Random");
 	public static final BasicType SCANNER = new BasicType("Scanner");
 	public static final BasicType AUTO_CLOSEABLE = new BasicType("AutoCloseable");
+	/**
+	 * Of the type itself, which is the only way that a generated type implements it.
+	 */
+	public static final BasicType COMPARABLE = new BasicType("Comparable");
 	public static final BasicType ELEMENT_TYPE = new BasicType("ElementType");
 
 	public static final BasicType THROWABLE = new BasicType("Throwable");

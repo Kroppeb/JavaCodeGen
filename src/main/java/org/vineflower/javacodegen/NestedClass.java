@@ -30,6 +30,11 @@ import java.util.stream.Stream;
  */
 final class NestedClass {
 	static final String CLOSE = "close";
+	static final String COMPARE_TO = "compareTo";
+	static final String ITERATOR = "iterator";
+	static final String HAS_NEXT = "hasNext";
+	static final String NEXT = "next";
+	private static final Set<String> LIBRARY_METHODS = Set.of(CLOSE, COMPARE_TO, ITERATOR, HAS_NEXT, NEXT);
 
 	/**
 	 * @param explicitCall the call of another constructor it starts with, or null
@@ -353,7 +358,7 @@ final class NestedClass {
 		if (this.isInterface()) {
 			return this.isAbstract(method) || this.isPrivate(method) ? modifiers : "default ";
 		}
-		return (this.isDeclaredInInterface(method.name()) || method.name().equals(CLOSE) ? "public " : modifiers) + (this.isAbstract(method) ? "abstract " : "");
+		return (this.isDeclaredInInterface(method.name()) || LIBRARY_METHODS.contains(method.name()) ? "public " : modifiers) + (this.isAbstract(method) ? "abstract " : "");
 	}
 
 	private boolean isDeclaredInInterface(String name) {
@@ -503,7 +508,7 @@ final class NestedClass {
 		if (this.parent != null) {
 			builder.append(" extends ").append(this.type.supertype().toJava());
 		}
-		this.type.libraryTypes().stream().filter(BasicType::isException).forEach(type -> builder.append(" extends ").append(type.toJava()));
+		this.type.libraryTypes().stream().filter(type -> type instanceof BasicType basic && basic.isException()).forEach(type -> builder.append(" extends ").append(type.toJava()));
 		List<Type> interfaces = this.type.implemented();
 		if (!interfaces.isEmpty()) {
 			builder.append(this.isInterface() ? " extends " : " implements ").append(interfaces.stream().map(Type::toJava).collect(Collectors.joining(", ")));

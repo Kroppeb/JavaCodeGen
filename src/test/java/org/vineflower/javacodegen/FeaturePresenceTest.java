@@ -71,6 +71,12 @@ class FeaturePresenceTest {
 				.anyMatch(member -> member instanceof MethodTree method && method.getModifiers().getFlags().contains(Modifier.ABSTRACT)))),
 			Arguments.of(Feature.CLASS_INNER, nestedClass(type -> !type.getModifiers().getFlags().contains(Modifier.STATIC))),
 			// used by the code, rather than only declared
+			Arguments.of(Feature.COMPARABLE, has(Tree.Kind.METHOD_INVOCATION, "(?s)((vvv|field)\\d+|this)\\.compareTo\\(.*")),
+			Arguments.of(Feature.FOREACH_ITERABLE, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.ENHANCED_FOR_LOOP).stream()
+				.anyMatch(p -> ((EnhancedForLoopTree) p.getLeaf()).getExpression().toString().matches("(?s)(.*\\.)?new (Class|Interface|Record).*"))),
+			Arguments.of(Feature.ITERABLE, nestedClass(type -> type.getImplementsClause().toString().contains("Iterable<"))),
+			Arguments.of(Feature.ITERATOR, has(Tree.Kind.METHOD_INVOCATION, "(vvv|field)\\d+\\.next\\(\\)")),
+			Arguments.of(Feature.FOR_ITERATOR, has(Tree.Kind.FOR_LOOP, "(?s)for \\(.*Iterator<.*\\.hasNext\\(\\).*")),
 			Arguments.of(Feature.CLASS_FIELD, has(Tree.Kind.MEMBER_SELECT, "(vvv|field)\\d+\\.field\\d")),
 			Arguments.of(Feature.CLASS_CONSTRUCTOR, has(Tree.Kind.METHOD_INVOCATION, "this\\(.*")),
 			Arguments.of(Feature.CLASS_METHOD, has(Tree.Kind.METHOD_INVOCATION, "(?s)(vvv|field)\\d+\\.method\\d.*")),
@@ -225,6 +231,10 @@ class FeaturePresenceTest {
 			config = config.withWeight(Feature.SWITCH_EXPRESSION, 2);
 		} else if (feature == Feature.SEALED) {
 			config = config.withWeight(Feature.SWITCH, 5).withWeight(Feature.SWITCH_PATTERN, 5);
+		} else if (feature == Feature.COMPARABLE) {
+			config = config.withWeight(Feature.CLASS, 20).withWeight(Feature.CALL, 5);
+		} else if (List.of(Feature.ITERABLE, Feature.ITERATOR, Feature.FOR_ITERATOR, Feature.FOREACH_ITERABLE).contains(feature)) {
+			config = config.withWeight(Feature.GENERIC, 1).withWeight(Feature.CLASS, 5).withWeight(Feature.ITERABLE, 2).withWeight(Feature.FOREACH, 5).withWeight(Feature.FOR, 5);
 		} else if (feature == Feature.SEALED_GENERIC) {
 			config = config.withWeight(Feature.GENERIC, 1).withWeight(Feature.SWITCH_EXPRESSION, 2);
 		} else if (feature == Feature.SEALED_METHOD) {

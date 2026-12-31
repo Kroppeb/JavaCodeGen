@@ -70,7 +70,7 @@ public interface Type {
 	 * Whether this is a parameterized type or a type variable, which an array can't have as its elements.
 	 */
 	static boolean isParameterized(Type type) {
-		return type instanceof ListType || type instanceof TypeVariable || type instanceof RecordType record && record.isGeneric()
+		return type instanceof ListType || type instanceof IterableType || type instanceof TypeVariable || type instanceof RecordType record && record.isGeneric()
 			|| type instanceof ClassType declared && declared.isGeneric()
 			|| type instanceof SealedType sealed && sealed.isGeneric()
 			|| type instanceof FunctionalType functional && !functional.typeArguments().isEmpty();

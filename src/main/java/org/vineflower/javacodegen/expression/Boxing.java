@@ -56,6 +56,8 @@ public final class Boxing {
 	 */
 	private static boolean hasGenericResult(Expression expression) {
 		return anyResult(expression, result -> result instanceof MethodCallExpression call && call.returnsTypeVariable()
+			// Collections.max and min
+			|| result instanceof StaticMethodInvocationExpression library && library.owner() == BasicType.COLLECTIONS
 			|| result instanceof InstanceMethodInvocationExpression member && WildcardType.isIn(member.instance().type()));
 	}
 

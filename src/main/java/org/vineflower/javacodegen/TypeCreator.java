@@ -6,6 +6,7 @@ import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.types.ClassType;
 import org.vineflower.javacodegen.types.EnumType;
 import org.vineflower.javacodegen.types.FunctionalType;
+import org.vineflower.javacodegen.types.IterableType;
 import org.vineflower.javacodegen.types.ListType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
@@ -64,6 +65,9 @@ public final class TypeCreator {
 			List<ClassType> genericClasses = this.members.classes().stream().filter(declaration -> !declaration.isReifiable()).map(NestedClass::type).toList();
 			if (!genericClasses.isEmpty() && this.random.nextInt(3) == 0) {
 				return this.withTypeArguments(this.pick(genericClasses));
+			}
+			if (this.selector.canChoose(Feature.ITERATOR) && this.random.nextInt(8) == 0) {
+				return IterableType.iterator(this.createValueTypeArgument());
 			}
 			boolean functions = this.selector.canChoose(Feature.LAMBDA_VALUE, Feature.METHOD_REFERENCE) && this.selector.canChoose(Feature.FUNCTIONAL);
 			return functions && this.random.nextInt(3) == 0 ? this.createGenericFunctionalType() : this.createListType();
@@ -152,7 +156,7 @@ public final class TypeCreator {
 	/**
 	 * Also without lists: a type argument of a record or method can end up in an Object, see {@link #createComponentType}.
 	 */
-	Type createValueTypeArgument() {
+	public Type createValueTypeArgument() {
 		return this.createValueTypeArgument(MAX_NESTING);
 	}
 
@@ -213,7 +217,7 @@ public final class TypeCreator {
 	}
 
 	static boolean isValueTypeArgument(Type type) {
-		return !(type instanceof PrimitiveTypes || type instanceof ArrayType || type instanceof ListType || type instanceof FunctionalType
+		return !(type instanceof PrimitiveTypes || type instanceof ArrayType || type instanceof ListType || type instanceof IterableType || type instanceof FunctionalType
 			|| type instanceof WildcardType);
 	}
 
@@ -428,6 +432,7 @@ public final class TypeCreator {
 			|| type instanceof ClassType
 			|| type instanceof FunctionalType
 			|| type instanceof ListType
+			|| IterableType.isIterator(type)
 			|| type instanceof TypeVariable
 			|| type == BasicType.STRING
 			|| type == BasicType.OBJECT

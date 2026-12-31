@@ -85,6 +85,8 @@ public record TypeVariable(String name, Bound bound) implements Type {
 			return values.getOrDefault(variable, variable);
 		} else if (type instanceof ListType list) {
 			return new ListType(substitute(list.element(), values));
+		} else if (type instanceof IterableType iterable) {
+			return new IterableType(iterable.isIterator(), substitute(iterable.element(), values));
 		} else if (type instanceof WildcardType wildcard && wildcard.bound() != null) {
 			return new WildcardType(wildcard.kind(), substitute(wildcard.bound(), values));
 		} else if (type instanceof ArrayType array) {
@@ -144,6 +146,8 @@ public record TypeVariable(String name, Bound bound) implements Type {
 	static List<Type> arguments(Type type) {
 		if (type instanceof ListType list) {
 			return List.of(list.element());
+		} else if (type instanceof IterableType iterable) {
+			return List.of(iterable.element());
 		} else if (type instanceof RecordType record) {
 			return record.typeArguments();
 		} else if (type instanceof ClassType declared) {
@@ -163,6 +167,8 @@ public record TypeVariable(String name, Bound bound) implements Type {
 			return declared.name();
 		} else if (type instanceof SealedType sealed) {
 			return sealed.name();
+		} else if (type instanceof IterableType iterable) {
+			return iterable.name();
 		} else if (type instanceof WildcardType wildcard) {
 			return wildcard.kind().name();
 		}

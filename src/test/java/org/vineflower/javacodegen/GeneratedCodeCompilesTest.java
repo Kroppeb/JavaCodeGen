@@ -48,6 +48,8 @@ class GeneratedCodeCompilesTest {
 			Arguments.of("sealed", defaults.withWeight(Feature.SEALED, 20).withWeight(Feature.SEALED_GENERIC, 1).withWeight(Feature.RECORD, 4).withWeight(Feature.SWITCH, 4)
 				.withWeight(Feature.SWITCH_PATTERN, 6).withWeight(Feature.SWITCH_EXPRESSION, 0.6).withWeight(Feature.INSTANCEOF, 1)
 				.withWeight(Feature.METHOD_OVERLOAD, 1).withWeight(Feature.CALL, 2).withWeight(Feature.GENERIC, 0.5).withWeight(Feature.FUNCTIONAL, 0.3)),
+			Arguments.of("iterators-and-comparables", defaults.withWeight(Feature.ITERABLE, 2).withWeight(Feature.ITERATOR, 1).withWeight(Feature.COMPARABLE, 1).withWeight(Feature.FOR_ITERATOR, 1)
+				.withWeight(Feature.CLASS, 5).withWeight(Feature.INTERFACE, 1).withWeight(Feature.FOREACH, 5).withWeight(Feature.FOR, 4).withWeight(Feature.GENERIC, 1).withWeight(Feature.CLASS_GENERIC, 1)),
 			Arguments.of("records", defaults.withWeight(Feature.RECORD, 5).withWeight(Feature.RECORD_CONSTRUCTOR, 3).withWeight(Feature.RECORD_ACCESSOR, 1)
 				.withWeight(Feature.RECORD_METHOD, 1).withWeight(Feature.METHOD, 4).withWeight(Feature.METHOD_OVERLOAD, 1).withWeight(Feature.CALL, 2)
 				.withWeight(Feature.GENERIC, 0.5).withWeight(Feature.RECORD_GENERIC, 1).withWeight(Feature.FUNCTIONAL, 0.3).withWeight(Feature.SEALED, 1)),

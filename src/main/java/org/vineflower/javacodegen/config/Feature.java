@@ -92,6 +92,12 @@ public enum Feature {
 	EXCEPTION_CHECKED("exception.checked", Group.MAYBE, 0.5),
 	// a nested type that is AutoCloseable
 	CLOSEABLE("closeable", Group.MAYBE, 0.2),
+	// a nested type that is Comparable to itself
+	COMPARABLE("comparable", Group.MAYBE, 0.15),
+	// a nested type that is Iterable; only with generic
+	ITERABLE("iterable", Group.MAYBE, 0.2),
+	// a nested class that is an Iterator; only with generic
+	ITERATOR("iterator", Group.MAYBE, 0.1),
 	// another interface with methods of its own, up to two
 	INTERFACE("interface", Group.MAYBE, 0.4),
 	// another method of such an interface, up to three
@@ -127,6 +133,10 @@ public enum Feature {
 
 	// a for-each over a List instead of an array
 	FOREACH_LIST("foreach.list", Group.MAYBE, 1),
+	// a for-each over an instance of a generated class or record
+	FOREACH_ITERABLE("foreach.iterable", Group.MAYBE, 1),
+	// a for with an iterator, for (Iterator<String> i = ...; i.hasNext(); )
+	FOR_ITERATOR("for.iterator", Group.MAYBE, 0.15),
 
 	TRY_RESOURCE("try.resource", Group.MAYBE, 0.5),
 	// another resource of the same try, up to three

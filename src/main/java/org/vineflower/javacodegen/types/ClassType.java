@@ -15,10 +15,10 @@ import java.util.stream.Stream;
  * @param typeArguments  the type parameters themselves for the declaration
  * @param parent         the class it extends, in terms of the type parameters, or null
  * @param interfaces     those it implements, or extends as an interface, likewise
- * @param libraryTypes   an exception that it extends, and AutoCloseable
+ * @param libraryTypes   an exception that it extends, and interfaces: AutoCloseable, {@link BasicType#COMPARABLE} and {@link IterableType}
  */
 public record ClassType(String name, List<TypeVariable> typeParameters, List<Type> typeArguments, @Nullable ClassType parent, List<ClassType> interfaces,
-	List<BasicType> libraryTypes, boolean isInterface) implements Type {
+	List<Type> libraryTypes, boolean isInterface) implements Type {
 	public boolean isGeneric() {
 		return !this.typeParameters.isEmpty();
 	}
@@ -36,7 +36,8 @@ public record ClassType(String name, List<TypeVariable> typeParameters, List<Typ
 	 * Every interface that it implements directly, or extends as an interface.
 	 */
 	public List<Type> implemented() {
-		return Stream.<Type>concat(this.libraryTypes.stream().filter(type -> !type.isException()), this.interfaces.stream()).toList();
+		return Stream.<Type>concat(this.libraryTypes.stream().filter(type -> !(type instanceof BasicType basic && basic.isException()))
+			.map(type -> type == BasicType.COMPARABLE ? builder -> builder.append("Comparable<").append(this.toJava()).append('>') : type), this.interfaces.stream()).toList();
 	}
 
 	public ClassType withTypeArguments(List<Type> arguments) {
@@ -77,7 +78,20 @@ public record ClassType(String name, List<TypeVariable> typeParameters, List<Typ
 	}
 
 	private Stream<BasicType> allLibraryTypes() {
-		return Stream.concat(Stream.of(this), this.allSupertypes()).flatMap(type -> type.libraryTypes.stream());
+		return Stream.concat(Stream.of(this), this.allSupertypes()).flatMap(type -> type.libraryTypes.stream()).filter(BasicType.class::isInstance).map(BasicType.class::cast);
+	}
+
+	/**
+	 * What it's an Iterator or Iterable of, or null.
+	 */
+	public @Nullable Type elementAs(boolean iterator) {
+		return Stream.concat(Stream.of(this), this.allSupertypes())
+			.flatMap(type -> type.libraryTypes.stream().filter(IterableType.class::isInstance).map(iterable -> (IterableType) TypeVariable.substitute(iterable, type.values())))
+			.filter(iterable -> iterable.isIterator() == iterator).map(IterableType::element).findFirst().orElse(null);
+	}
+
+	public boolean isComparable() {
+		return this.isSubclassOf(BasicType.COMPARABLE);
 	}
 
 	public boolean isException() {

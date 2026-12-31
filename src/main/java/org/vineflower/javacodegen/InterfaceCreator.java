@@ -6,6 +6,8 @@ import org.vineflower.javacodegen.expression.Expression;
 import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.types.ClassType;
 import org.vineflower.javacodegen.types.EnumType;
+import org.vineflower.javacodegen.types.IterableType;
+import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.Supertypes;
 import org.vineflower.javacodegen.types.Type;
@@ -64,9 +66,9 @@ final class InterfaceCreator {
 		List<TypeVariable> surrounding = this.types.typeVariables();
 		this.types.setTypeVariables(typeParameters);
 		try {
-			List<ClassType> extended = this.chooseInterfaces(null, true);
-			boolean closeable = this.chooseCloseable(null, extended);
-			ClassType type = new ClassType(name, typeParameters, List.copyOf(typeParameters), null, extended, closeable ? List.of(BasicType.AUTO_CLOSEABLE) : List.of(), true);
+			List<ClassType> extended = this.chooseInterfaces(null, true, true);
+			List<Type> libraryTypes = this.chooseLibraryInterfaces(null, extended, true);
+			ClassType type = new ClassType(name, typeParameters, List.copyOf(typeParameters), null, extended, libraryTypes, true);
 			NestedClass out = new NestedClass(type, null, extended.stream().map(this.members::declaration).toList(), true, surroundings);
 			out.setAbstract();
 			out.setInitializable();
@@ -76,8 +78,8 @@ final class InterfaceCreator {
 					this.add(out, this.creator.createOverride(type, inherited, type), this.selector.maybe(Feature.INTERFACE_DEFAULT), false);
 				}
 			}
-			if (closeable) {
-				this.add(out, createClose(type), this.selector.maybe(Feature.INTERFACE_DEFAULT), false);
+			for (Members.Method method : this.createLibraryMethods(type, type)) {
+				this.add(out, method, this.selector.maybe(Feature.INTERFACE_DEFAULT), false);
 			}
 			for (int i = 1; i <= MAX_METHODS && this.selector.maybe(Feature.INTERFACE_METHOD); i++) {
 				boolean hasBody = this.selector.maybe(Feature.INTERFACE_DEFAULT);
@@ -105,13 +107,15 @@ final class InterfaceCreator {
 		List<TypeVariable> surrounding = this.types.typeVariables();
 		this.types.setTypeVariables(typeParameters);
 		try {
-			List<ClassType> interfaces = this.chooseInterfaces(null, true);
-			boolean closeable = this.chooseCloseable(null, interfaces);
-			if (interfaces.isEmpty() && !closeable) {
+			// an enum already is Comparable
+			boolean canCompare = !(type instanceof EnumType);
+			List<ClassType> interfaces = this.chooseInterfaces(null, true, canCompare);
+			List<Type> libraryTypes = this.chooseLibraryInterfaces(null, interfaces, canCompare);
+			if (interfaces.isEmpty() && libraryTypes.isEmpty()) {
 				return null;
 			}
 			String name = type instanceof RecordType record ? record.name() : ((EnumType) type).name();
-			ClassType declared = new ClassType(name, typeParameters, List.copyOf(typeParameters), null, interfaces, closeable ? List.of(BasicType.AUTO_CLOSEABLE) : List.of(), false);
+			ClassType declared = new ClassType(name, typeParameters, List.copyOf(typeParameters), null, interfaces, libraryTypes, false);
 			supertypes.set(declared);
 			NestedClass out = new NestedClass(type, declared, interfaces.stream().map(this.members::declaration).toList(), surroundings);
 			for (Members.Method inherited : out.inheritedMethods(declared)) {
@@ -120,9 +124,7 @@ final class InterfaceCreator {
 					out.addMethod(this.creator.createOverride(declared, inherited, type), false);
 				}
 			}
-			if (closeable) {
-				out.addMethod(createClose(declared), false);
-			}
+			this.createLibraryMethods(declared, type).forEach(method -> out.addMethod(method, false));
 			// also in an anonymous class
 			out.addImplicitField(new Var(name + ".this", type, FinalType.IMPLICIT_FINAL, Var.Kind.FIELD));
 			if (type instanceof RecordType record) {
@@ -142,17 +144,50 @@ final class InterfaceCreator {
 	}
 
 	/**
-	 * Whether a new class or interface also is AutoCloseable. When one of its supertypes is, it inherits that.
+	 * The interfaces of the library that a new type implements itself. Not one that a supertype of it already does.
+	 *
+	 * @param canCompare whether it can be Comparable
 	 */
-	boolean chooseCloseable(@Nullable NestedClass superclass, List<ClassType> interfaces) {
-		return !(superclass != null && superclass.type().isCloseable()) && interfaces.stream().noneMatch(ClassType::isCloseable) && this.selector.maybe(Feature.CLOSEABLE);
+	List<Type> chooseLibraryInterfaces(@Nullable NestedClass superclass, List<ClassType> interfaces, boolean canCompare) {
+		List<ClassType> supertypes = Stream.concat(Stream.ofNullable(superclass).map(NestedClass::type), interfaces.stream()).toList();
+		List<Type> out = new ArrayList<>();
+		if (supertypes.stream().noneMatch(ClassType::isCloseable) && this.selector.maybe(Feature.CLOSEABLE)) {
+			out.add(BasicType.AUTO_CLOSEABLE);
+		}
+		if (canCompare && supertypes.stream().noneMatch(ClassType::isComparable) && this.selector.maybe(Feature.COMPARABLE)) {
+			out.add(BasicType.COMPARABLE);
+		}
+		if (supertypes.stream().noneMatch(type -> type.elementAs(false) != null) && this.selector.canChoose(Feature.GENERIC) && this.selector.maybe(Feature.ITERABLE)) {
+			out.add(IterableType.iterable(this.types.createValueTypeArgument()));
+		}
+		return List.copyOf(out);
 	}
 
 	/**
-	 * Mostly without checked exceptions, unlike the one of AutoCloseable.
+	 * The methods of the interfaces of the library that this type itself implements.
+	 *
+	 * @param self what an instance has as its type
 	 */
-	Members.Method createClose(ClassType owner) {
-		return new Members.Method(owner, NestedClass.CLOSE, false, List.of(), List.of(), false, null, this.creator.chooseThrown());
+	List<Members.Method> createLibraryMethods(ClassType owner, Type self) {
+		List<Members.Method> out = new ArrayList<>();
+		for (Type type : owner.libraryTypes()) {
+			if (type == BasicType.AUTO_CLOSEABLE) {
+				// mostly without checked exceptions, unlike the one of AutoCloseable
+				out.add(createLibraryMethod(owner, NestedClass.CLOSE, List.of(), null, this.creator.chooseThrown()));
+			} else if (type == BasicType.COMPARABLE) {
+				out.add(createLibraryMethod(owner, NestedClass.COMPARE_TO, List.of(self), PrimitiveTypes.INT, List.of()));
+			} else if (type instanceof IterableType iterable && !iterable.isIterator()) {
+				out.add(createLibraryMethod(owner, NestedClass.ITERATOR, List.of(), IterableType.iterator(iterable.element()), List.of()));
+			} else if (type instanceof IterableType iterator) {
+				out.add(createLibraryMethod(owner, NestedClass.HAS_NEXT, List.of(), PrimitiveTypes.BOOLEAN, List.of()));
+				out.add(createLibraryMethod(owner, NestedClass.NEXT, List.of(), iterator.element(), List.of()));
+			}
+		}
+		return out;
+	}
+
+	private Members.Method createLibraryMethod(ClassType owner, String name, List<Type> parameters, @Nullable Type returnType, List<Type> thrown) {
+		return new Members.Method(owner, name, false, List.of(), this.creator.createParameters(parameters), false, returnType, thrown);
 	}
 
 	/**
@@ -170,22 +205,26 @@ final class InterfaceCreator {
 		return new Members.Field(new Var(name, type, Creator.isConstant(type, value.get(0)) ? FinalType.CONSTANT : FinalType.IMPLICIT_FINAL, Var.Kind.FIELD), value.get(0));
 	}
 
+	private static boolean shareLibraryInterface(ClassType a, ClassType b) {
+		return a.isCloseable() && b.isCloseable() || a.isComparable() && b.isComparable() || a.elementAs(false) != null && b.elementAs(false) != null;
+	}
+
 	/**
 	 * Interfaces that have nothing in common with each other or the superclass, as a class can inherit only one body of a method.
 	 *
 	 * @param superclass   null for none
 	 * @param forInterface whether it's not for a class; javac 21 crashes on an interface, record or enum that has the local interface it's in
+	 * @param canCompare   whether they can be Comparable
 	 */
-	List<ClassType> chooseInterfaces(@Nullable NestedClass superclass, boolean forInterface) {
+	List<ClassType> chooseInterfaces(@Nullable NestedClass superclass, boolean forInterface, boolean canCompare) {
 		List<NestedClass> candidates = new ArrayList<>(this.members.classes().stream()
-			.filter(declaration -> declaration.isInterface() && !this.creator.extendsGenericAround(declaration) && !(forInterface && this.creator.extendsLocalAround(declaration))).toList());
+			.filter(declaration -> declaration.isInterface() && (canCompare || !declaration.type().isComparable()) && !this.creator.extendsGenericAround(declaration) && !(forInterface && this.creator.extendsLocalAround(declaration))).toList());
 		Collections.shuffle(candidates, this.random);
 		Set<NestedClass> inherited = new HashSet<>(superclass == null ? List.of() : superclass.withSupertypes().toList());
 		List<ClassType> out = new ArrayList<>();
 		for (NestedClass candidate : candidates) {
-			boolean closesTwice = candidate.type().isCloseable()
-				&& (superclass != null && superclass.type().isCloseable() || out.stream().anyMatch(ClassType::isCloseable));
-			if (out.size() < MAX_SUPERINTERFACES && !closesTwice && candidate.withSupertypes().noneMatch(inherited::contains) && this.selector.maybe(Feature.INTERFACE_IMPLEMENTED)) {
+			boolean implementsTwice = Stream.concat(Stream.ofNullable(superclass).map(NestedClass::type), out.stream()).anyMatch(other -> shareLibraryInterface(other, candidate.type()));
+			if (out.size() < MAX_SUPERINTERFACES && !implementsTwice && candidate.withSupertypes().noneMatch(inherited::contains) && this.selector.maybe(Feature.INTERFACE_IMPLEMENTED)) {
 				candidate.withSupertypes().forEach(inherited::add);
 				out.add(this.types.withTypeArguments(candidate.type()));
 			}

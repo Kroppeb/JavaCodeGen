@@ -150,14 +150,27 @@ final class ClassExpressions {
 	@Nullable Map<TypeVariable, Type> typeArgumentsAs(ClassType created, ClassType type) {
 		for (ClassType supertype : created.allSupertypes().toList()) {
 			Map<TypeVariable, Type> values = new HashMap<>();
-			// the type can have a type variable of the code here with the same name
-			boolean isFixed = created.typeParameters().stream().noneMatch(parameter -> TypeVariable.isIn(supertype, parameter));
-			if (isFixed ? supertype.equals(type) : TypeVariable.match(supertype, type, TypeCreator::isValueTypeArgument, values) && keepsOtherVariables(created, values)) {
-				created.typeParameters().forEach(parameter -> values.computeIfAbsent(parameter, this.typeCreator::createTypeArgumentFor));
+			if (this.matches(created, supertype, type, values)) {
 				return values;
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * Whether there are type arguments that make the supertype equal to the type.
+	 *
+	 * @param supertype one of the created type, or a type argument of one
+	 * @param values    receives those
+	 */
+	boolean matches(ClassType created, Type supertype, Type type, Map<TypeVariable, Type> values) {
+		// the type can have a type variable of the code here with the same name
+		boolean isFixed = created.typeParameters().stream().noneMatch(parameter -> TypeVariable.isIn(supertype, parameter));
+		boolean matches = isFixed ? supertype.equals(type) : TypeVariable.match(supertype, type, TypeCreator::isValueTypeArgument, values) && keepsOtherVariables(created, values);
+		if (matches) {
+			created.typeParameters().forEach(parameter -> values.computeIfAbsent(parameter, this.typeCreator::createTypeArgumentFor));
+		}
+		return matches;
 	}
 
 	/**

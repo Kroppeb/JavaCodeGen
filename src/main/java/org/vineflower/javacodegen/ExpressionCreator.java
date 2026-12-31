@@ -13,6 +13,7 @@ import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.types.ClassType;
 import org.vineflower.javacodegen.types.EnumType;
 import org.vineflower.javacodegen.types.FunctionalType;
+import org.vineflower.javacodegen.types.IterableType;
 import org.vineflower.javacodegen.types.ListType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
@@ -69,6 +70,7 @@ public class ExpressionCreator {
 	private ClassExpressions classes;
 	private EnumExpressions enums;
 	private InterfaceExpressions interfaces;
+	private IteratorExpressions iterators;
 	private int bodyNesting = 0;
 	private int assignedLocals = 0;
 	// how many calls of generated methods and constructors the code being generated is an argument of
@@ -99,6 +101,7 @@ public class ExpressionCreator {
 		this.classes = new ClassExpressions(this.random, this.selector, this.typeCreator, this, creator);
 		this.enums = new EnumExpressions(this, creator);
 		this.interfaces = new InterfaceExpressions(this.random, creator);
+		this.iterators = new IteratorExpressions(this, this.classes, this.typeCreator, creator);
 	}
 
 	public Random getRandom() {
@@ -215,7 +218,7 @@ public class ExpressionCreator {
 		return to.equals(from) || to instanceof PrimitiveTypes && from != null && this.usableAs(from) == to;
 	}
 
-	private <T> T pick(List<T> list) {
+	<T> T pick(List<T> list) {
 		return list.get(this.random.nextInt(list.size()));
 	}
 
@@ -287,6 +290,15 @@ public class ExpressionCreator {
 			return null;
 		}
 		return new CastExpression(BasicType.OBJECT, value);
+	}
+
+	/**
+	 * Whether a list of these can be sorted without a Comparator.
+	 */
+	boolean isSortable(Type type) {
+		return type instanceof PrimitiveTypes.Boxed || type == BasicType.STRING || EnumType.isEnum(type)
+			|| type instanceof TypeVariable variable && variable.bound().isComparable()
+			|| ClassType.of(type) instanceof ClassType declared && declared.isComparable() && !this.creator.isIsolated() && this.creator.canCallAll(declared, List.of(NestedClass.COMPARE_TO));
 	}
 
 	/**
@@ -414,6 +426,8 @@ public class ExpressionCreator {
 					return new StaticMethodInvocationExpression(BasicType.STRING, "valueOf", List.of(argument), type);
 				});
 			}
+		} else if (type instanceof IterableType iterator) {
+			options.add(2, () -> this.pick(this.iterators.iterators(iterator, vars, depth)).get());
 		} else if (EnumType.isEnum(type)) {
 			options.add(1, () -> this.createEnumConstant(type));
 			options.add(0.05, () -> new LiteralExpression(type, null));
@@ -572,6 +586,11 @@ public class ExpressionCreator {
 			options.add(0.5, () -> this.lists.get(this.pick(lists), vars));
 		}
 
+		List<Var> iterators = readable(vars, t -> t instanceof IterableType iterator && this.isUsableAs(iterator.element(), type));
+		if (!iterators.isEmpty()) {
+			options.add(0.5, () -> IteratorExpressions.next(this.read(this.pick(iterators))));
+		}
+
 		if (depth > 0) {
 			List<Var> functions = readable(vars, t -> t instanceof FunctionalType f && this.isUsableAs(f.returnType(), type));
 			if (!functions.isEmpty()) {
@@ -593,6 +612,9 @@ public class ExpressionCreator {
 			}
 			if (LibraryCalls.returns(type)) {
 				options.add(Feature.LIBRARY_CALL, () -> this.library.create(type, vars, depth));
+			}
+			if (this.isSortable(type)) {
+				options.add(Feature.LIBRARY_CALL, () -> this.lists.extreme(type, vars, depth));
 			}
 			if (this.canStream() && StreamExpressions.returns(type)) {
 				options.add(Feature.STREAM, () -> this.streams.create(type, vars, depth));
@@ -800,6 +822,11 @@ public class ExpressionCreator {
 			options.add(0.3, () -> this.lists.size(this.pick(lists)));
 		} else if (!lists.isEmpty() && type == PrimitiveTypes.BOOLEAN) {
 			options.add(0.3, () -> this.lists.test(this.pick(lists), vars, depth));
+		}
+
+		List<Var> iterators = type == PrimitiveTypes.BOOLEAN ? readable(vars, IterableType.class::isInstance) : List.of();
+		if (!iterators.isEmpty()) {
+			options.add(0.5, () -> IteratorExpressions.hasNext(this.read(this.pick(iterators))));
 		}
 
 		List<Var> measurable = type == PrimitiveTypes.INT ? readable(vars, ArrayType.class::isInstance) : List.of();
@@ -1749,6 +1776,33 @@ public class ExpressionCreator {
 	@Nullable Expression createInstance(ClassType type, VarsEntry vars) {
 		List<MethodInstance> constructors = this.classes.constructors(type, vars);
 		return constructors.isEmpty() ? null : this.classes.create(type, constructors, vars, DEFAULT_DEPTH, false);
+	}
+
+	public Expression createNext(Var iterator) {
+		return IteratorExpressions.next(this.read(iterator));
+	}
+
+	public Expression createHasNext(Var iterator) {
+		return IteratorExpressions.hasNext(this.read(iterator));
+	}
+
+	Expression createRecordInstance(RecordType type, VarsEntry vars) {
+		return this.createRecord(type, vars, DEFAULT_DEPTH, false);
+	}
+
+	/**
+	 * What a for-each over an instance of a generated type iterates over, null without one.
+	 *
+	 * @param element receives the type of its elements
+	 */
+	public @Nullable Expression createIterable(VarsEntry vars, List<Type> element) {
+		List<IteratorExpressions.Iterated> iterables = this.iterators.iterables(vars);
+		if (iterables.isEmpty()) {
+			return null;
+		}
+		IteratorExpressions.Iterated out = this.pick(iterables);
+		element.add(out.element());
+		return out.value().get();
 	}
 
 	@Nullable Object lambda() {

@@ -7,14 +7,18 @@ import org.vineflower.javacodegen.config.GeneratorConfig;
 import org.jetbrains.annotations.Nullable;
 import org.vineflower.javacodegen.creating.*;
 import org.vineflower.javacodegen.expression.AssignExpression;
+import org.vineflower.javacodegen.expression.BooleanBinaryOperatorExpression;
 import org.vineflower.javacodegen.expression.CaseLabels;
+import org.vineflower.javacodegen.expression.CompareBinaryOperatorExpression;
 import org.vineflower.javacodegen.expression.Expression;
+import org.vineflower.javacodegen.expression.LiteralExpression;
 import org.vineflower.javacodegen.expression.NewExpression;
 import org.vineflower.javacodegen.expression.NewListExpression;
 import org.vineflower.javacodegen.expression.StaticMethodInvocationExpression;
 import org.vineflower.javacodegen.expression.StaticTypes;
 import org.vineflower.javacodegen.expression.SuperExpression;
 import org.vineflower.javacodegen.expression.ThisExpression;
+import org.vineflower.javacodegen.expression.UnaryOperatorExpression;
 import org.vineflower.javacodegen.expression.VariableExpression;
 import org.vineflower.javacodegen.naming.NameReuse;
 import org.vineflower.javacodegen.statement.*;
@@ -23,6 +27,7 @@ import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.types.ClassType;
 import org.vineflower.javacodegen.types.EnumType;
 import org.vineflower.javacodegen.types.FunctionalType;
+import org.vineflower.javacodegen.types.IterableType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.SealedType;
@@ -36,6 +41,7 @@ import org.vineflower.javacodegen.vars.VarsEntry;
 import java.util.*;
 import java.util.function.Predicate;
 import java.util.random.RandomGenerator;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 public class Creator {
@@ -1435,17 +1441,17 @@ public class Creator {
 			boolean canBeException = typeParameters.isEmpty() && (surroundings == null || surroundings.reifiable());
 			ClassType supertype = this.chooseSuperclass(isStatic, surroundings != null, canBeException);
 			NestedClass parent = supertype == null ? null : this.members.declaration(supertype);
-			List<ClassType> interfaces = this.interfaces.chooseInterfaces(parent, false);
-			List<BasicType> libraryTypes = new ArrayList<>();
+			List<ClassType> interfaces = this.interfaces.chooseInterfaces(parent, false, true);
+			List<Type> libraryTypes = new ArrayList<>();
 			if (supertype == null && canBeException && this.selector.maybe(Feature.EXCEPTION)) {
 				boolean checked = this.selector.maybe(Feature.EXCEPTION_CHECKED);
 				List<BasicType> specific = checked ? BasicType.CHECKED_EXCEPTIONS : BasicType.UNRELATED_EXCEPTIONS;
 				libraryTypes.add(this.random.nextInt(2) != 0 ? specific.get(this.random.nextInt(specific.size()))
 					: checked ? BasicType.EXCEPTION : BasicType.RUNTIME_EXCEPTION);
 			}
-			boolean closeable = this.interfaces.chooseCloseable(parent, interfaces);
-			if (closeable) {
-				libraryTypes.add(BasicType.AUTO_CLOSEABLE);
+			libraryTypes.addAll(this.interfaces.chooseLibraryInterfaces(parent, interfaces, true));
+			if ((parent == null || parent.type().elementAs(true) == null) && this.selector.canChoose(Feature.GENERIC) && this.selector.maybe(Feature.ITERATOR)) {
+				libraryTypes.add(IterableType.iterator(this.typeCreator.createValueTypeArgument()));
 			}
 			ClassType type = new ClassType(this.members.nextTypeName("Class"), typeParameters, List.copyOf(typeParameters), supertype, interfaces, List.copyOf(libraryTypes), false);
 			NestedClass out = new NestedClass(type, parent, interfaces.stream().map(this.members::declaration).toList(), isStatic, surroundings);
@@ -1464,12 +1470,15 @@ public class Creator {
 				this.declareConstructor(out, constructors > 1);
 			}
 			for (Members.Method inherited : out.inheritedMethods(type)) {
-				if (this.selector.maybe(Feature.CLASS_OVERRIDE) || out.leavesAbstract(inherited.name())) {
+				if (!inherited.name().equals(NestedClass.HAS_NEXT) && this.selector.maybe(Feature.CLASS_OVERRIDE) || out.leavesAbstract(inherited.name())) {
 					out.addMethod(this.createOverride(type, inherited, type), false);
 				}
 			}
-			if (closeable) {
-				out.addMethod(this.interfaces.createClose(type), false);
+			this.interfaces.createLibraryMethods(type, type).forEach(method -> out.addMethod(method, false));
+			if (libraryTypes.stream().anyMatch(IterableType::isIterator)) {
+				Var left = new Var(REMAINING_FIELD, PrimitiveTypes.INT, FinalType.IMPLICIT_FINAL, Var.Kind.FIELD);
+				out.addField(left, true);
+				out.initialize(left, new LiteralExpression(PrimitiveTypes.INT, this.random.nextInt(4)));
 			}
 			int inherited = this.countMethods(out.parent());
 			for (int i = inherited + 1; i <= inherited + MAX_CLASS_METHODS && this.selector.maybe(Feature.CLASS_METHOD); i++) {
@@ -1589,7 +1598,7 @@ public class Creator {
 		}
 		declaration.setAbstract();
 		for (Members.Method method : declaration.methods()) {
-			if (declaration.isPrivate(method) || this.random.nextBoolean()) {
+			if (declaration.isPrivate(method) || method.name().equals(NestedClass.HAS_NEXT) || this.random.nextBoolean()) {
 				continue;
 			}
 			declaration.setAbstract(method);
@@ -1802,8 +1811,39 @@ public class Creator {
 	}
 
 	void createClassMethod(NestedClass declaration, Members.Method method) {
+		if (method.name().equals(NestedClass.HAS_NEXT)) {
+			declaration.define(method, this.createHasNext(declaration, method));
+			return;
+		}
 		declaration.define(method, this.createClassMember(method.returnType() == null && this.random.nextBoolean(), method.returnType(), method.thrown(),
 			this.classVars(declaration, Stream.concat(declaration.fields().stream(), declaration.implicitFields().stream()).toList(), method)));
+	}
+
+	/**
+	 * It counts down to end the loops over it, whatever else it does.
+	 */
+	private Scope createHasNext(NestedClass declaration, Members.Method method) {
+		VarsEntry vars = this.classVars(declaration, Stream.concat(declaration.fields().stream(), declaration.implicitFields().stream()).toList(), method);
+		List<Statement> statements = new ArrayList<>();
+		if (this.random.nextInt(4) == 0) {
+			statements.addAll(this.createBody(true, false, null, this.config.size() * CLASS_MEMBER_SIZE, vars).statements());
+		}
+		Var left = declaration.fields().stream().filter(field -> field.name().equals(REMAINING_FIELD)).findFirst().orElseThrow();
+		Expression result = new CompareBinaryOperatorExpression(new UnaryOperatorExpression(new VariableExpression(left), UnaryOperatorExpression.Operator.POST_DECREMENT),
+			new LiteralExpression(PrimitiveTypes.INT, 0), CompareBinaryOperatorExpression.Operator.GT);
+		if (this.random.nextInt(3) == 0) {
+			result = new BooleanBinaryOperatorExpression(result, this.expressionCreator.createExpression(PrimitiveTypes.BOOLEAN, vars), BooleanBinaryOperatorExpression.Operator.ANDAND);
+		}
+		statements.add(new Return(vars, result));
+		return new Scope(statements, null, List.of());
+	}
+
+	/**
+	 * Whether code here can call all of these methods on an instance of this type.
+	 */
+	boolean canCallAll(ClassType type, List<String> names) {
+		Set<String> callable = this.members.declaration(type).callableOn(type).stream().map(Members.Method::name).collect(Collectors.toSet());
+		return callable.containsAll(names);
 	}
 
 	/**
@@ -2264,6 +2304,7 @@ public class Creator {
 	// an instance method in the same class can't have the name of a static one
 	private static final String STATIC_MEMBER = "static";
 	public static final String RANDOM_PARAMETER = "rnd";
+	private static final String REMAINING_FIELD = "remaining";
 
 	private int poisson(double size) {
 		return poisson(size, this.random);

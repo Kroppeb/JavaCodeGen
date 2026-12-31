@@ -45,7 +45,7 @@
 # "compoundAssign" = 3
 # "increment" = 1.5
 # "print" = 2
-# A call on a List as a statement: add, set, remove, forEach or removeIf.
+# A call on a List as a statement: add, set, remove, sort, forEach or removeIf.
 # "list.call" = 1.5
 # "lambda.run" = 0.5
 # -- expressions, on top of literals and variables
@@ -95,7 +95,7 @@
 # "array.clone" = 0.2
 # `int[].class` as an Object, or its name.
 # "classLiteral" = 0.05
-# A call of a static method of the library: Math.max, Character.isLetter, Objects.equals, String.join, ...
+# A call of a static method of the library: Math.max, Collections.max, Character.isLetter, Objects.equals, String.join, ...
 # "library.call" = 0.3
 # -- optional parts, each against a fixed weight of 1 for "no"
 # Another enum in the class, up to 2, used like Java's own ElementType.
@@ -155,6 +155,12 @@
 # "exception.checked" = 0.5
 # A nested type that is `AutoCloseable`, which try statements can have as a resource.
 # "closeable" = 0.2
+# A nested type that is `Comparable` to itself, which lists of it can be sorted by.
+# "comparable" = 0.15
+# A nested type that is `Iterable`, which a for-each can iterate over. Only with "generic".
+# "iterable" = 0.2
+# A nested class that is an `Iterator`, with a small number of elements. Only with "generic".
+# "iterator" = 0.1
 # Another interface besides the sealed one, up to 2, used as a type like the others. Classes, records, enums, anonymous
 # classes, lambdas and method references implement it.
 # "interface" = 0.4
@@ -266,6 +272,10 @@
 # "generic" = 0.15
 # A for-each over a List rather than an array; only with "generic".
 # "foreach.list" = 1
+# A for-each over an instance of a generated class or record, when there's one that is `Iterable`.
+# "foreach.iterable" = 1
+# A for statement with an iterator, `for (Iterator<String> i = ...; i.hasNext(); )`; only with "generic".
+# "for.iterator" = 0.15
 # Type parameters for a method, record, nested class or interface of the class, `<T> T method1(T a, List<T> b)`,
 # `record Record1<T>(T part1)` and `class Class1<T>`; only with "generic".
 # "method.generic" = 0.3

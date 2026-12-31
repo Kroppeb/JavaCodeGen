@@ -92,10 +92,10 @@ public record FunctionalType(String name, List<Type> typeArguments, String metho
 	}
 
 	/**
-	 * Whether a value of this type is a function or has functions in it.
+	 * Whether a value of this type is a function or has functions in it. An iterator counts as one, as it can be an instance of a generated class.
 	 */
 	public static boolean isIn(Type type) {
-		return type instanceof FunctionalType || type instanceof ArrayType array && array.base() instanceof FunctionalType;
+		return type instanceof FunctionalType || IterableType.isIterator(type) || type instanceof ArrayType array && array.base() instanceof FunctionalType;
 	}
 
 	@Override

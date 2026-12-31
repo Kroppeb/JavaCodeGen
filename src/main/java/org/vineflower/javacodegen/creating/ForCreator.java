@@ -1,5 +1,6 @@
 package org.vineflower.javacodegen.creating;
 
+import org.vineflower.javacodegen.config.Feature;
 import org.vineflower.javacodegen.config.Frame;
 import org.vineflower.javacodegen.Context;
 import org.vineflower.javacodegen.Creator;
@@ -8,11 +9,15 @@ import org.vineflower.javacodegen.statement.ForStatement;
 import org.vineflower.javacodegen.statement.SimpleSingleNoFallThroughStatement;
 import org.vineflower.javacodegen.statement.Statement;
 import org.vineflower.javacodegen.statement.VarDefStatement;
+import org.vineflower.javacodegen.statement.Scope;
+import org.vineflower.javacodegen.types.IterableType;
+import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.vars.FinalType;
 import org.vineflower.javacodegen.vars.Var;
 import org.vineflower.javacodegen.vars.VarsEntry;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.random.RandomGenerator;
 
@@ -67,6 +72,9 @@ public class ForCreator {
 		// normal for
 		context.catchesUnlabeledBreaks().canBreak().canContinue();
 
+		if (context.selector.canChoose(Feature.GENERIC) && context.selector.maybe(Feature.FOR_ITERATOR)) {
+			return ForCreator.createIteratorFor(creator, rng, context, params, inVars);
+		}
 
 		Type outerType = context.typeCreator.createNumericalType();
 		VarsEntry vars = new VarsEntry(inVars);
@@ -86,6 +94,45 @@ public class ForCreator {
 			context.expressionCreator.buildCondition(var),
 			body,
 			update,
+			breakOuts[1],
+			breakOuts[2],
+			breakOuts[0]
+		);
+	}
+
+	private static ForStatement createIteratorFor(Creator creator, RandomGenerator rng, Context context, Creator.Params params, VarsEntry inVars) {
+		Type elementType = context.typeCreator.createValueTypeArgument();
+		VarsEntry vars = new VarsEntry(inVars);
+		// not assigned, so the loop ends
+		Var iterator = new Var(vars.nextName(), IterableType.iterator(elementType), context.expressionCreator.chooseFinal(FinalType.IMPLICIT_FINAL));
+		vars.create(iterator, true);
+		vars.freeze();
+
+		// the step to the next element is the update of the loop, or else what its body starts with
+		boolean inUpdate = rng.nextInt(4) == 0;
+		VarsEntry bodyVars = new VarsEntry(vars);
+		PrimitiveTypes primitive = PrimitiveTypes.unboxed(elementType);
+		Var element = new Var(vars.nextName(), primitive != null && rng.nextBoolean() ? primitive : elementType, context.expressionCreator.chooseFinal(FinalType.NOT_FINAL));
+		if (!inUpdate) {
+			bodyVars.create(element, true);
+		}
+		Statement body = CreateUtils.createMaybeScopeRestoring(creator, rng, context, params, bodyVars.freeze(), Frame.FOR);
+		if (!inUpdate) {
+			List<Statement> statements = new ArrayList<>();
+			statements.add(new VarDefStatement(element.type(), List.of(new VarDefStatement.VarDeclaration(element, 0, context.expressionCreator.createNext(iterator), false)), bodyVars));
+			statements.addAll(body instanceof Scope scope ? scope.statements() : List.of(body));
+			body = new Scope(statements, VarsEntry.applyScopeTo(vars, body.varsEntry()), applyScopesToBreakOut(vars, body.breakOuts()));
+		}
+
+		List<? extends SimpleSingleNoFallThroughStatement>[] breakOuts = context.splitBreakOuts(
+			rng, body.breakOuts(), false, true, true);
+
+		return ForCreator.createFor(
+			inVars,
+			creator.declare(iterator, inVars),
+			context.expressionCreator.createHasNext(iterator),
+			body,
+			inUpdate ? context.expressionCreator.createNext(iterator) : null,
 			breakOuts[1],
 			breakOuts[2],
 			breakOuts[0]

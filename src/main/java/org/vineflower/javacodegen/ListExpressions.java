@@ -10,6 +10,7 @@ import org.vineflower.javacodegen.expression.NewListExpression;
 import org.vineflower.javacodegen.expression.StaticMethodInvocationExpression;
 import org.vineflower.javacodegen.expression.SwitchExpression;
 import org.vineflower.javacodegen.types.BasicType;
+import org.vineflower.javacodegen.types.ClassType;
 import org.vineflower.javacodegen.types.EnumType;
 import org.vineflower.javacodegen.types.FunctionalType;
 import org.vineflower.javacodegen.types.ListType;
@@ -26,6 +27,7 @@ import java.util.List;
 import java.util.Random;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 /**
  * Creates lists and calls of their methods.
@@ -62,7 +64,7 @@ final class ListExpressions {
 			// a single null is taken for the whole varargs array
 			elements.clear();
 		}
-		inferable &= !mixesEnums(target.element(), elements);
+		inferable &= !mixesComparables(target.element(), elements);
 		boolean explicit = !inferable || this.random.nextInt(3) == 0;
 		if (elements.isEmpty() && this.random.nextInt(4) != 0) {
 			return new NewListExpression(type, explicit, null);
@@ -76,24 +78,46 @@ final class ListExpressions {
 	}
 
 	/**
-	 * javac can fail to infer a type argument from two enums and something else.
+	 * javac can fail to infer a type argument from two enums and something else. Likewise for other types that are Comparable
+	 * or Iterable.
 	 */
-	private static boolean mixesEnums(Type target, List<Expression> elements) {
-		Set<Type> enums = new HashSet<>();
-		if (target instanceof WildcardType wildcard && EnumType.isEnum(wildcard.bound())) {
-			enums.add(wildcard.bound());
+	private static boolean mixesComparables(Type target, List<Expression> elements) {
+		Set<Type> comparables = new HashSet<>();
+		if (target instanceof WildcardType wildcard && implementsGeneric(wildcard.bound())) {
+			comparables.add(wildcard.bound());
 		}
 		elements.forEach(element -> Boxing.anyResult(element, result -> {
-			if (EnumType.isEnum(result.type())) {
-				enums.add(result.type());
+			if (implementsGeneric(result.type())) {
+				comparables.add(result.type());
 			}
 			return false;
 		}));
-		return enums.size() > 1;
+		return comparables.size() > 1;
+	}
+
+	private static boolean implementsGeneric(Type type) {
+		return EnumType.isEnum(type) || ClassType.of(type) instanceof ClassType declared
+			&& (declared.isComparable() || declared.elementAs(false) != null || declared.elementAs(true) != null);
 	}
 
 	Expression get(Var list, VarsEntry vars) {
 		return this.call(list, "get", List.of(this.expressions.createIndex(vars)), ((ListType) list.type()).readType());
+	}
+
+	/**
+	 * The largest or smallest element of a list of this type, which has to be sortable.
+	 */
+	Expression extreme(Type element, VarsEntry vars, int depth) {
+		ListType type = new ListType(element);
+		List<Var> lists = ExpressionCreator.readable(vars, type::equals);
+		Expression list = !lists.isEmpty() && this.random.nextBoolean()
+			? this.expressions.read(lists.get(this.random.nextInt(lists.size()))) : this.createNotEmpty(type, vars, depth - 1);
+		return new StaticMethodInvocationExpression(BasicType.COLLECTIONS, this.random.nextBoolean() ? "max" : "min", List.of(list), element);
+	}
+
+	private Expression createNotEmpty(ListType type, VarsEntry vars, int depth) {
+		List<Expression> elements = Stream.generate(() -> this.expressions.createExpression(type.element(), vars, depth - 1)).limit(2 + this.random.nextInt(2)).toList();
+		return new NewListExpression(type, true, new StaticMethodInvocationExpression(BasicType.ARRAYS, "asList", elements, type));
 	}
 
 	Expression size(Var list) {
@@ -118,6 +142,10 @@ final class ListExpressions {
 			options.add(() -> this.call(list, "add", List.of(this.element(list, vars, depth)), PrimitiveTypes.BOOLEAN));
 			options.add(() -> this.call(list, "add", List.of(this.element(list, vars, depth)), PrimitiveTypes.BOOLEAN));
 			options.add(() -> this.call(list, "set", List.of(this.expressions.createIndex(vars), this.element(list, vars, depth)), element));
+		}
+		if (element.equals(type.writeType()) && this.expressions.isSortable(element)) {
+			options.add(() -> this.call(list, "sort", List.of(new LiteralExpression(BasicType.OBJECT, null)), null));
+			options.add(() -> new StaticMethodInvocationExpression(BasicType.COLLECTIONS, "sort", List.of(this.expressions.read(list)), null));
 		}
 		// by index or by value, depending on the type of the argument
 		options.add(() -> this.call(list, "remove", List.of(Boxing.objectArgument(element, this.element(list, vars, depth))), PrimitiveTypes.BOOLEAN));

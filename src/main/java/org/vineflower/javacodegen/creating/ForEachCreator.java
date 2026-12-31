@@ -21,6 +21,7 @@ import org.vineflower.javacodegen.statement.SimpleSingleNoFallThroughStatement;
 import org.vineflower.javacodegen.statement.Statement;
 import org.vineflower.javacodegen.statement.VarDefStatement;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.random.RandomGenerator;
@@ -42,7 +43,14 @@ public final class ForEachCreator {
 		Type elementType;
 
 		List<Var> lists = ExpressionCreator.readable(inVars, ListType.class::isInstance);
-		if (context.selector.canChoose(Feature.GENERIC) && context.selector.maybe(Feature.FOREACH_LIST)) {
+		List<Type> iterated = new ArrayList<>();
+		Expression iterable = context.selector.maybe(Feature.FOREACH_ITERABLE) ? context.expressionCreator.createIterable(vars, iterated) : null;
+		if (iterable != null) {
+			collection = iterable;
+			elementType = iterated.get(0);
+			PrimitiveTypes primitive = PrimitiveTypes.unboxed(elementType);
+			base = primitive != null && rng.nextBoolean() ? primitive : elementType;
+		} else if (context.selector.canChoose(Feature.GENERIC) && context.selector.maybe(Feature.FOREACH_LIST)) {
 			ListType list;
 			if (lists.isEmpty() || rng.nextInt(4) == 0) {
 				list = context.typeCreator.createListType();
