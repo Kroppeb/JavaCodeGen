@@ -46,7 +46,7 @@ public class IntegralSwitchContext implements SwitchContext {
 		return Math.min(rawIn, this.labelCount() / Math.max(this.branches, 1));
 	}
 
-	// char case labels are 'a' to 'z', see ExpressionCreator.createPrimitiveConstantExpression
+	// ordinary char literals are 'a' to 'z', see Literals
 	private int labelCount() {
 		return this.var != null && PrimitiveTypes.unboxed(this.var.type()) == PrimitiveTypes.CHAR ? 26 : Integer.MAX_VALUE;
 	}

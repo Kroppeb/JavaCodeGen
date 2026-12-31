@@ -56,6 +56,10 @@
 # "inlineAssign" = 0.4
 # "binary" = 1
 # "concat" = 1
+# A call of a method of String: length, indexOf, charAt, substring, equals, replace, ...
+# "string.call" = 0.4
+# `new StringBuilder().append(1).insert(0, 'a').reverse().toString()`, with up to 4 of those calls.
+# "string.builder" = 0.2
 # "ternary" = 0.3
 # "cast" = 0.3
 # A number of any type given to an Object or Number, `Number n = b ? 1 : 2.0`, and variables of type Number.
@@ -170,6 +174,10 @@
 # "method.throws" = 0.25
 # An array for the varargs parameter, rather than separate arguments.
 # "method.varargsArray" = 0.3
+# A limit of its type (Integer.MIN_VALUE, NaN, -0.0) or a character that needs an escape, in place of an ordinary literal.
+# "literal.special" = 0.1
+# A string literal as a text block.
+# "textBlock" = 0.1  # Java 15+
 # "try.resource" = 0.5
 # Another resource of the same try, up to 3.
 # "try.resource.extra" = 0.4
@@ -183,6 +191,8 @@
 # "catch.throwable" = 0.3
 # Throws a variable, like the parameter of a catch clause, rather than a new exception.
 # "throw.variable" = 0.4
+# A synchronized statement on the value of an expression, `synchronized (vvv1)`, rather than on `this`.
+# "sync.value" = 0.5
 # A switch statement without any case, when one comes up.
 # "switch.empty" = 1
 # In a pattern switch, case null after a case with a type pattern.

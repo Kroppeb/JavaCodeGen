@@ -131,6 +131,8 @@ public enum Feature {
 	TRY_FINALLY("try.finally", Group.MAYBE, 2),
 	CATCH_MULTI("catch.multi", Group.MAYBE, 0.3),
 	CATCH_EXTRA("catch.extra", Group.MAYBE, 0.5),
+	// a synchronized statement on the value of an expression, against this
+	SYNC_VALUE("sync.value", Group.MAYBE, 0.5),
 	// keep a switch statement without any case when one comes up, instead of giving it one
 	SWITCH_EMPTY("switch.empty", Group.MAYBE, 1),
 	// in a pattern switch, case null after a type pattern case, instead of only before them
@@ -186,6 +188,14 @@ public enum Feature {
 	ANONYMOUS_FIELD("anonymous.field", Group.MAYBE, 0.7),
 	// another method of an anonymous class that its own code can call, up to two
 	ANONYMOUS_METHOD("anonymous.method", Group.MAYBE, 0.4),
+	// a limit of its type, NaN, or a character that needs an escape, in place of an ordinary literal
+	LITERAL_SPECIAL("literal.special", Group.MAYBE, 0.1),
+	// a string literal as a text block
+	TEXT_BLOCK("textBlock", Group.MAYBE, 0.1, 15),
+	// a call of a method of String: length, charAt, substring, equals, ...
+	STRING_CALL("string.call", Group.EXPRESSION, 0.4),
+	// new StringBuilder().append(1).reverse().toString()
+	STRING_BUILDER("string.builder", Group.EXPRESSION, 0.2),
 	// new int[]{1, 2}, against new int[2]
 	ARRAY_INITIALIZER("arrayInitializer", Group.EXPRESSION, 1.5),
 	INSTANCEOF("instanceof", Group.EXPRESSION, 0.3),

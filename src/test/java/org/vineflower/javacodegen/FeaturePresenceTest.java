@@ -29,6 +29,8 @@ import org.vineflower.javacodegen.config.Feature;
 import org.vineflower.javacodegen.config.GeneratorConfig;
 
 import javax.lang.model.element.Modifier;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
@@ -119,6 +121,11 @@ class FeaturePresenceTest {
 			Arguments.of(Feature.NUMBER, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.VARIABLE).stream()
 				.map(p -> (VariableTree) p.getLeaf())
 				.anyMatch(v -> v.getInitializer() != null && "Number".equals(String.valueOf(v.getType())))),
+			Arguments.of(Feature.SYNC_VALUE, has(Tree.Kind.SYNCHRONIZED, "(?s)synchronized \\((vvv|field)\\d.*")),
+			Arguments.of(Feature.LITERAL_SPECIAL, has(Tree.Kind.MEMBER_SELECT, "(Float|Double)\\.NaN")),
+			Arguments.of(Feature.TEXT_BLOCK, (Predicate<CompilationUnitTree>) FeaturePresenceTest::hasTextBlock),
+			Arguments.of(Feature.STRING_CALL, has(Tree.Kind.METHOD_INVOCATION, "(?s).*\\.charAt\\([^()]*\\)")),
+			Arguments.of(Feature.STRING_BUILDER, has(Tree.Kind.NEW_CLASS, "(?s)new StringBuilder.*")),
 			Arguments.of(Feature.TERNARY, has(Tree.Kind.CONDITIONAL_EXPRESSION)),
 			Arguments.of(Feature.CAST, has(Tree.Kind.TYPE_CAST)),
 			Arguments.of(Feature.INSTANCEOF, has(Tree.Kind.INSTANCE_OF)),
@@ -260,6 +267,8 @@ class FeaturePresenceTest {
 			config = config.withWeight(Feature.METHOD, 5).withWeight(Feature.CALL, 10).withWeight(Feature.TRY, 5).withWeight(Feature.CATCH_EXTRA, 3);
 		} else if (feature == Feature.TRY_RESOURCE_EXTRA || feature == Feature.TRY_RESOURCE_VARIABLE) {
 			config = config.withWeight(Feature.TRY_RESOURCE, 5);
+		} else if (feature == Feature.SYNC_VALUE) {
+			config = config.withWeight(Feature.SYNC, 10);
 		} else if (feature == Feature.CATCH_MULTI) {
 			config = config.withWeight(Feature.CATCH_EXTRA, 3);
 		}
@@ -364,6 +373,14 @@ class FeaturePresenceTest {
 	private static Set<String> methodNames(ClassTree type) {
 		return type.getMembers().stream().filter(MethodTree.class::isInstance).map(member -> ((MethodTree) member).getName().toString())
 			.filter(name -> name.startsWith("method")).collect(Collectors.toSet());
+	}
+
+	private static boolean hasTextBlock(CompilationUnitTree unit) {
+		try {
+			return unit.getSourceFile().getCharContent(true).toString().contains("\"\"\"\n");
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
 	}
 
 	private static boolean hasInferredCall(CompilationUnitTree unit) {

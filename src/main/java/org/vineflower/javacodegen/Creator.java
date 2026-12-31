@@ -508,12 +508,13 @@ public class Creator {
 	}
 
 	private Statement createMonitorStatement(boolean completesNormally, Context context, Params params, VarsEntry vars) {
+		Expression lock = this.selector.maybe(Feature.SYNC_VALUE) ? this.expressionCreator.createLock(vars) : null;
 		Scope st;
 		try (var ignored = this.selector.enter(Frame.SYNC)) {
 			st = this.createScope(completesNormally, false, context, params, vars);
 		}
 
-		return new MonitorStatement(this.inStatic && !this.expressionCreator.isInAnonymousClass(), st);
+		return new MonitorStatement(lock, this.inStatic && !this.expressionCreator.isInAnonymousClass(), st);
 	}
 
 	/**

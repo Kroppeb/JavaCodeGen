@@ -31,7 +31,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
@@ -62,6 +61,8 @@ public class ExpressionCreator {
 	private final FeatureSelector selector;
 	private final TypeCreator typeCreator;
 	private final ListExpressions lists;
+	private final Literals literals;
+	private final StringExpressions strings;
 	private Creator creator;
 	private ClassExpressions classes;
 	private EnumExpressions enums;
@@ -85,6 +86,8 @@ public class ExpressionCreator {
 		this.selector = selector;
 		this.typeCreator = typeCreator;
 		this.lists = new ListExpressions(random, selector, typeCreator, this);
+		this.literals = new Literals(random, selector);
+		this.strings = new StringExpressions(random, typeCreator, this);
 	}
 
 	void setCreator(Creator creator) {
@@ -248,6 +251,28 @@ public class ExpressionCreator {
 	}
 
 	/**
+	 * An object that a synchronized statement locks, null when that has to be another one.
+	 */
+	@Nullable Expression createLock(VarsEntry vars) {
+		List<Var> references = readable(vars, t -> !(t instanceof PrimitiveTypes));
+		if (!references.isEmpty() && this.random.nextBoolean()) {
+			return this.read(this.pick(references));
+		}
+		Set<Type> thrown = this.creator.exceptions().mark();
+		Expression value = this.createExpression(BasicType.OBJECT, vars, DEFAULT_DEPTH - 1);
+		Expression uncast = value;
+		while (uncast instanceof CastExpression cast) {
+			uncast = cast.expression();
+		}
+		if (!Boxing.anyResult(uncast, result -> result.type() != PrimitiveTypes.BOOLEAN)) {
+			// javac crashes on a condition like a && b as the lock when there's a try in the body
+			this.creator.exceptions().reset(thrown);
+			return null;
+		}
+		return new CastExpression(BasicType.OBJECT, value);
+	}
+
+	/**
 	 * A list for a for-each, which doesn't tell javac the type.
 	 */
 	public Expression createListToIterate(ListType type, VarsEntry vars) {
@@ -340,12 +365,13 @@ public class ExpressionCreator {
 				});
 			}
 		} else if (type == BasicType.STRING) {
-			options.add(1, () -> this.createRandomString(3));
+			options.add(1, () -> this.literals.createStringExpression(3));
 			if (depth > 0) {
 				options.add(Feature.CONCAT, () -> new BinaryOperatorExpression(
 					leftOperand(this.createExpression(type, vars, depth - 1)),
 					this.createExpression(this.randomPrintablePrimitiveOrString(), vars, depth - 1),
 					BinaryOperatorExpression.Operator.ADD, type));
+				options.add(Feature.STRING_BUILDER, () -> this.strings.build(vars, depth));
 				options.add(0.3, () -> {
 					PrimitiveTypes from = this.typeCreator.createPrimitiveType();
 					Expression argument = Boxing.overloadedArgument(from, this.createExpression(from, vars, depth - 1));
@@ -524,6 +550,9 @@ public class ExpressionCreator {
 			List<Supplier<Expression>> memberCalls = this.memberCalls(vars, returned -> this.isUsableAs(returned, type), depth - 1);
 			if (!memberCalls.isEmpty()) {
 				options.add(Feature.CALL, () -> this.pick(memberCalls).get());
+			}
+			if (StringExpressions.returns(type)) {
+				options.add(Feature.STRING_CALL, () -> this.strings.call(type, vars, depth));
 			}
 			options.add(Feature.TERNARY, () -> {
 				Set<Type> thrown = this.creator.exceptions().mark();
@@ -2016,26 +2045,11 @@ public class ExpressionCreator {
 	// ---- literals
 
 	public LiteralExpression createPrimitiveConstantExpression(PrimitiveTypes type) {
-		return new LiteralExpression(type, switch (type) {
-			case BOOLEAN -> this.random.nextBoolean();
-			case BYTE -> this.random.nextInt(Byte.MIN_VALUE, Byte.MAX_VALUE + 1);
-			case CHAR -> (char) (this.random.nextInt(26) + 'a');
-			case SHORT -> this.random.nextInt(Short.MIN_VALUE, Short.MAX_VALUE + 1);
-			case INT -> this.random.nextInt(5) == 0 ? this.random.nextInt() : this.random.nextInt(-150, 501);
-			case LONG -> this.random.nextInt(5) == 0 ? this.random.nextLong() : this.random.nextLong(-1000, 1001);
-			case FLOAT -> Math.round(20000 * this.random.nextFloat() - 5000) / 100f;
-			case DOUBLE -> Math.round(20000 * this.random.nextDouble() - 5000) / 100d;
-		});
+		return this.literals.create(type);
 	}
 
 	public LiteralExpression createRandomString(int size) {
-		int length = 1 + Creator.poisson(size, this.random);
-		StringBuilder buf = new StringBuilder();
-		for (int i = length; i > 0; i--) {
-			String letter = String.valueOf((char) ('A' + this.random.nextInt(26)));
-			buf.append(this.random.nextBoolean() ? letter.toLowerCase(Locale.ROOT) : letter);
-		}
-		return new LiteralExpression(BasicType.STRING, buf.toString());
+		return this.literals.createString(size);
 	}
 
 	public List<String> enumConstants(Type type) {

@@ -29,16 +29,42 @@ public record LiteralExpression(Type type, Object value) implements Expression {
 		if (this.value == null) {
 			builder.append("null");
 		} else if (this.type == BasicType.STRING) {
-			builder.append('"').append(this.value).append('"');
+			builder.append('"');
+			((String) this.value).chars().forEach(c -> builder.append(c == '\'' ? "'" : escape((char) c)));
+			builder.append('"');
 		} else if (this.type instanceof PrimitiveTypes primitive) {
 			switch (primitive) {
 				case BYTE -> builder.append("(byte) ").append(this.value);
 				case SHORT -> builder.append("(short) ").append(this.value);
-				case CHAR -> builder.append('\'').append(this.value).append('\'');
+				case CHAR -> builder.append('\'').append((char) this.value == '"' ? "\"" : escape((char) this.value)).append('\'');
 				case LONG -> builder.append(this.value).append('L');
-				case FLOAT -> builder.append(this.value).append('F');
+				case FLOAT, DOUBLE -> {
+					double number = ((Number) this.value).doubleValue();
+					String name = Double.isNaN(number) ? "NaN" : number == Double.POSITIVE_INFINITY ? "POSITIVE_INFINITY" : number == Double.NEGATIVE_INFINITY ? "NEGATIVE_INFINITY" : null;
+					if (name != null) {
+						builder.append(primitive.box().toJava()).append('.').append(name);
+					} else {
+						builder.append(this.value).append(primitive == PrimitiveTypes.FLOAT ? "F" : "");
+					}
+				}
 				default -> builder.append(this.value);
 			}
 		}
+	}
+
+	/**
+	 * A character as it's written in a char, string or text block literal.
+	 */
+	static String escape(char c) {
+		return switch (c) {
+			case '\b' -> "\\b";
+			case '\t' -> "\\t";
+			case '\n' -> "\\n";
+			case '\f' -> "\\f";
+			case '\r' -> "\\r";
+			case '"', '\'', '\\' -> "\\" + c;
+			// always three digits, as the next character can be a digit too
+			default -> c < ' ' ? String.format("\\%03o", (int) c) : c < 127 ? String.valueOf(c) : String.format("\\u%04x", (int) c);
+		};
 	}
 }
