@@ -10,8 +10,13 @@ import java.util.stream.Stream;
  * @param typeArguments empty for an interface that isn't generic
  * @param parameters    the types of the lambda parameters, for a wildcard its bound (JLS 9.9)
  * @param returnType    likewise, null for void
+ * @param thrown        the checked exceptions that the method declares, none for an interface of the library
  */
-public record FunctionalType(String name, List<Type> typeArguments, String method, List<Type> parameters, Type returnType) implements Type {
+public record FunctionalType(String name, List<Type> typeArguments, String method, List<Type> parameters, Type returnType, List<Type> thrown) implements Type {
+	public FunctionalType(String name, List<Type> typeArguments, String method, List<Type> parameters, Type returnType) {
+		this(name, typeArguments, method, parameters, returnType, List.of());
+	}
+
 	private FunctionalType(String name, String method, List<Type> parameters, Type returnType) {
 		this(name, List.of(), method, parameters, returnType);
 	}
@@ -34,8 +39,8 @@ public record FunctionalType(String name, List<Type> typeArguments, String metho
 	/**
 	 * An Object with a method of its own, which only an anonymous class can have.
 	 */
-	public static FunctionalType object(String method, List<Type> parameters, Type returnType) {
-		return new FunctionalType("Object", method, parameters, returnType);
+	public static FunctionalType object(String method, List<Type> parameters, Type returnType, List<Type> thrown) {
+		return new FunctionalType("Object", List.of(), method, parameters, returnType, thrown);
 	}
 
 	public static FunctionalType supplier(Type result) {

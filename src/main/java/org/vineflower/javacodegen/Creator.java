@@ -33,6 +33,7 @@ import org.vineflower.javacodegen.vars.Var;
 import org.vineflower.javacodegen.vars.VarsEntry;
 
 import java.util.*;
+import java.util.function.Predicate;
 import java.util.random.RandomGenerator;
 import java.util.stream.Stream;
 
@@ -55,6 +56,7 @@ public class Creator {
 	private static final int MAX_CLASS_CONSTRUCTORS = 3;
 	private static final int MAX_CLASS_METHODS = 3;
 	private static final int MAX_RESOURCES = 3;
+	private static final int MAX_THROWN = 2;
 	private static final int MAX_FIELDS = 6;
 	private static final int MAX_METHODS = 3;
 	// a call can be in a loop in another method, so big methods would often run out of fuel
@@ -77,6 +79,9 @@ public class Creator {
 	private Set<NestedClass> uncreatable = Set.of();
 	// the enum of the constant whose body it is in, also in a local class in that
 	private @Nullable EnumMethods constantBodyOf;
+	// the methods in that body
+	private List<Members.Method> constantMethods = List.of();
+	private final CheckedExceptions exceptions = new CheckedExceptions();
 	private final EnumCreator enumCreator;
 	private final InterfaceCreator interfaces;
 	private final LocalTypeCreator localTypes;
@@ -511,15 +516,18 @@ public class Creator {
 		return new MonitorStatement(this.inStatic && !this.expressionCreator.isInAnonymousClass(), st);
 	}
 
+	/**
+	 * @param uncaught the checked exceptions that the code before it throws, which loses the ones that these catch
+	 */
 	private List<TryCatchStatement.CatchClause> makeCatches(
-		boolean atLeastOneCompletesNormally, Context context, Params params, VarsEntry vars) {
+		boolean atLeastOneCompletesNormally, Set<Type> uncaught, Context context, Params params, VarsEntry vars) {
 		int catchCount = 1;
 		while (catchCount < 4 && this.selector.maybe(Feature.CATCH_EXTRA)) {
 			catchCount++;
 		}
 		List<TryCatchStatement.CatchClause> catches = new ArrayList<>(catchCount);
 		// no clause catches a subclass of what an earlier one does, so none is unreachable
-		CatchTypes catchTypes = new CatchTypes(this.random, this.selector, this.members.classes());
+		CatchTypes catchTypes = new CatchTypes(this.random, this.selector, this.members.classes(), uncaught);
 
 		Params sub = params.div(Math.sqrt(catchCount));
 
@@ -532,15 +540,15 @@ public class Creator {
 				}
 			}
 
-			List<Type> types;
+			final List<Type> types;
 			Var var;
 			VarsEntry entry = new VarsEntry(vars);
 			boolean multi = catchCount > 1 && this.selector.maybe(Feature.CATCH_MULTI);
 			boolean unnamed = this.selector.maybe(Feature.UNNAMED);
 			String name = unnamed ? Var.UNNAMED : entry.nextName();
 			if (catchCount == 1) {
-				types = List.of(this.selector.maybe(Feature.CATCH_THROWABLE) ? BasicType.THROWABLE
-					: this.random.nextInt(3) == 0 ? BasicType.RUNTIME_EXCEPTION : BasicType.EXCEPTION);
+				types = List.of(this.lastCaught(uncaught));
+				uncaught.removeIf(type -> Type.isSubtype(type, types.get(0)));
 				var = new Var(name, types.get(0), unnamed ? FinalType.NOT_FINAL : this.chooseFinal());
 			} else if (multi) {
 				types = catchTypes.next(2 + this.random.nextInt(2));
@@ -569,6 +577,19 @@ public class Creator {
 	}
 
 	/**
+	 * @param uncaught the checked exceptions that it has to catch when they can't go any further
+	 */
+	private Type lastCaught(Set<Type> uncaught) {
+		if (this.selector.maybe(Feature.CATCH_THROWABLE)) {
+			return BasicType.THROWABLE;
+		} else if (uncaught.contains(BasicType.THROWABLE) && !this.exceptions.allows(BasicType.THROWABLE)) {
+			this.selector.force(Feature.CATCH_THROWABLE);
+			return BasicType.THROWABLE;
+		}
+		return this.random.nextInt(3) == 0 && this.exceptions.allows(List.copyOf(uncaught)) ? BasicType.RUNTIME_EXCEPTION : BasicType.EXCEPTION;
+	}
+
+	/**
 	 * @param vars receives the variable, when it declares one
 	 */
 	private TryCatchStatement.Resource createResource(VarsEntry vars) {
@@ -578,6 +599,7 @@ public class Creator {
 			Var var = existing.get(this.random.nextInt(existing.size()));
 			// from now on nothing can modify it, like when a lambda reads it
 			var.markCaptured();
+			this.recordClose(var.type());
 			return this.expressionCreator.read(var)::javaLike;
 		}
 		List<Type> types = new ArrayList<>(List.of(BasicType.SCANNER));
@@ -593,11 +615,22 @@ public class Creator {
 			declaration = this.declare(new Var(vars.nextName(), type, this.expressionCreator.chooseFinal(FinalType.IMPLICIT_FINAL)), vars.copy().freeze());
 		}
 		vars.create(declaration.var(), true);
+		this.recordClose(type);
 		return declaration::declarationJavaLike;
 	}
 
 	private boolean canClose(Type type) {
-		return ClassType.of(type) instanceof ClassType declared && !this.isIsolated() && this.members.declaration(declared).canClose(declared);
+		return !this.isIsolated() && this.closeMethod(type) instanceof Members.Method close && this.exceptions.allows(close.thrown());
+	}
+
+	private void recordClose(Type type) {
+		if (this.closeMethod(type) instanceof Members.Method close) {
+			this.exceptions.record(close.thrown());
+		}
+	}
+
+	private @Nullable Members.Method closeMethod(Type type) {
+		return ClassType.of(type) instanceof ClassType declared ? this.members.declaration(declared).closeMethod(declared) : null;
 	}
 
 	private Statement createTryCatchStatement(boolean completesNormally, Context context, Params params, VarsEntry inVars) {
@@ -655,6 +688,16 @@ public class Creator {
 			default -> throw new IllegalStateException();
 		}
 
+		// what the rest throws is lost when the finally block jumps
+		boolean finallyDiscards = tryCatchFinallyCase != 0 && !finallyComplete;
+		if (finallyDiscards) {
+			this.exceptions.enterCaught();
+		}
+		boolean withCatches = tryCatchFinallyCase != 1;
+		if (withCatches) {
+			this.exceptions.enterCaught();
+		}
+
 		VarsEntry vars = inVars;
 		List<TryCatchStatement.Resource> resources = new ArrayList<>();
 		if (withResource) {
@@ -681,17 +724,21 @@ public class Creator {
 		VarsEntry postTryVars = VarsEntry.merge(inVars, tryStat.varsEntry()).freeze();
 
 		List<TryCatchStatement.CatchClause> catchClauses;
-		if (tryCatchFinallyCase == 1) {
+		if (!withCatches) {
 			catchClauses = List.of();
 		} else {
 			long preCatch = context.partial(this.random, contextDiv / 2.301); // epsilon for rounding
-			catchClauses = this.makeCatches(catchComplete, context, sub, postTryVars);
+			Set<Type> uncaught = this.exceptions.exit();
+			catchClauses = this.makeCatches(catchComplete, uncaught, context, sub, postTryVars);
+			this.exceptions.record(uncaught);
 			context.restore(preCatch);
 			for (TryCatchStatement.CatchClause catchClause : catchClauses) {
 				context.applyBreakOuts(catchClause.catchStatement().breakOuts());
 			}
 		}
-
+		if (finallyDiscards) {
+			this.exceptions.exit();
+		}
 
 		Scope finallyStat;
 		List<? extends SimpleSingleNoFallThroughStatement> breakOuts;
@@ -1164,6 +1211,13 @@ public class Creator {
 	}
 
 	/**
+	 * The method that a call on the constant itself selects, for one of the enum.
+	 */
+	Members.Method asOverridden(Members.Method method) {
+		return this.constantMethods.stream().filter(override -> override.name().equals(method.name())).findFirst().orElse(method);
+	}
+
+	/**
 	 * Rather than in another class in it, where {@code super} is something else.
 	 */
 	boolean isDirectlyInConstantBody() {
@@ -1299,8 +1353,10 @@ public class Creator {
 			List<ClassType> interfaces = this.interfaces.chooseInterfaces(parent, false);
 			List<BasicType> libraryTypes = new ArrayList<>();
 			if (supertype == null && canBeException && this.selector.maybe(Feature.EXCEPTION)) {
-				libraryTypes.add(this.random.nextBoolean() ? BasicType.RUNTIME_EXCEPTION
-					: BasicType.UNRELATED_EXCEPTIONS.get(this.random.nextInt(BasicType.UNRELATED_EXCEPTIONS.size())));
+				boolean checked = this.selector.maybe(Feature.EXCEPTION_CHECKED);
+				List<BasicType> specific = checked ? BasicType.CHECKED_EXCEPTIONS : BasicType.UNRELATED_EXCEPTIONS;
+				libraryTypes.add(this.random.nextInt(2) != 0 ? specific.get(this.random.nextInt(specific.size()))
+					: checked ? BasicType.EXCEPTION : BasicType.RUNTIME_EXCEPTION);
 			}
 			boolean closeable = this.interfaces.chooseCloseable(parent, interfaces);
 			if (closeable) {
@@ -1315,7 +1371,7 @@ public class Creator {
 			while (constructors < MAX_CLASS_CONSTRUCTORS && this.selector.maybe(Feature.CLASS_CONSTRUCTOR)) {
 				constructors++;
 			}
-			boolean needsConstructor = !blankFields(out).isEmpty() || supertype != null && !hasDefaultConstructor(out.parent());
+			boolean needsConstructor = !blankFields(out).isEmpty() || supertype != null && !hasImplicitCall(out.parent());
 			if (constructors == 0 && needsConstructor) {
 				constructors = 1;
 			}
@@ -1328,14 +1384,14 @@ public class Creator {
 				}
 			}
 			if (closeable) {
-				out.addMethod(InterfaceCreator.createClose(type), false);
+				out.addMethod(this.interfaces.createClose(type), false);
 			}
 			int inherited = this.countMethods(out.parent());
 			for (int i = inherited + 1; i <= inherited + MAX_CLASS_METHODS && this.selector.maybe(Feature.CLASS_METHOD); i++) {
 				List<Type> types = this.createParameterTypes(List.of());
 				boolean varargs = this.maybeAddVarargs(types);
 				Type returnType = this.random.nextInt(4) == 0 ? null : this.typeCreator.createType();
-				out.addMethod(new Members.Method(type, "method" + i, false, List.of(), this.createParameters(types), varargs, returnType),
+				out.addMethod(new Members.Method(type, "method" + i, false, List.of(), this.createParameters(types), varargs, returnType, this.chooseThrown()),
 					this.selector.maybe(Feature.CLASS_PRIVATE));
 			}
 			return out;
@@ -1397,6 +1453,13 @@ public class Creator {
 		return Overloads.isSelectable(this.members.declaration(type).constructors(), MethodInstance.of(constructor, type), type.typeArguments());
 	}
 
+	/**
+	 * Whether a class without a constructor can extend this one.
+	 */
+	private static boolean hasImplicitCall(NestedClass declaration) {
+		return declaration.constructors().stream().anyMatch(constructor -> constructor.parameters().isEmpty() && constructor.thrown().isEmpty());
+	}
+
 	private static boolean hasDefaultConstructor(NestedClass declaration) {
 		return declaration.constructors().stream().anyMatch(constructor -> constructor.parameters().isEmpty());
 	}
@@ -1417,12 +1480,12 @@ public class Creator {
 				returnType = self;
 			}
 		}
-		return this.createOverrideReturning(owner, inherited, returnType);
+		return this.createOverride(owner, inherited, returnType, this.chooseThrownByOverride(inherited.thrown()));
 	}
 
-	private Members.Method createOverrideReturning(Type owner, Members.Method inherited, @Nullable Type returnType) {
+	private Members.Method createOverride(Type owner, Members.Method inherited, @Nullable Type returnType, List<Type> thrown) {
 		return new Members.Method(owner, inherited.name(), false, List.of(),
-			this.createParameters(inherited.parameters().stream().map(Var::type).toList()), inherited.varargs(), returnType);
+			this.createParameters(inherited.parameters().stream().map(Var::type).toList()), inherited.varargs(), returnType, thrown);
 	}
 
 	/**
@@ -1441,12 +1504,45 @@ public class Creator {
 			for (NestedClass child : declaration.children()) {
 				if (!child.declaresMethod(method.name())) {
 					Members.Method inherited = declaration.inheritableMethods(child.type().supertype()).stream().filter(other -> other.name().equals(method.name())).findFirst().orElseThrow();
-					// an override further down returns what the inherited method does
-					child.addMethod(child.isOverriddenBelow(method.name()) ? this.createOverrideReturning(child.type(), inherited, inherited.returnType())
+					// an override further down returns and throws what the inherited method does
+					child.addMethod(child.isOverriddenBelow(method.name()) ? this.createOverride(child.type(), inherited, inherited.returnType(), inherited.thrown())
 						: this.createOverride(child.type(), inherited, child.type()), false);
 				}
 			}
 		}
+	}
+
+	/**
+	 * The checked exceptions that a method declares.
+	 */
+	List<Type> chooseThrown() {
+		return this.chooseThrown(type -> true);
+	}
+
+	List<Type> chooseThrown(Predicate<Type> filter) {
+		List<Type> out = new ArrayList<>();
+		while (out.size() < MAX_THROWN && this.selector.maybe(Feature.METHOD_THROWS)) {
+			Predicate<Type> usable = type -> CheckedExceptions.isChecked(type) && !out.contains(type) && filter.test(type);
+			List<Type> own = this.members.classes().stream().<Type>map(NestedClass::type).filter(usable).toList();
+			List<Type> library = Stream.concat(BasicType.CHECKED_EXCEPTIONS.stream(), Stream.of(BasicType.EXCEPTION)).<Type>map(type -> type).filter(usable).toList();
+			List<Type> candidates = library.isEmpty() || !own.isEmpty() && this.selector.maybe(Feature.EXCEPTION_USED) ? own : library;
+			if (candidates.isEmpty()) {
+				break;
+			}
+			out.add(candidates.get(this.random.nextInt(candidates.size())));
+		}
+		return List.copyOf(out);
+	}
+
+	/**
+	 * @param inherited what the overridden method declares
+	 */
+	List<Type> chooseThrownByOverride(List<Type> inherited) {
+		return inherited.stream().filter(type -> this.random.nextInt(4) != 0).toList();
+	}
+
+	CheckedExceptions exceptions() {
+		return this.exceptions;
 	}
 
 	private void declareClassField(NestedClass owner) {
@@ -1495,7 +1591,12 @@ public class Creator {
 		boolean varargs = overloaded
 			? !types.isEmpty() && types.get(types.size() - 1) instanceof ArrayType && this.selector.maybe(Feature.METHOD_VARARGS)
 			: this.maybeAddVarargs(types);
-		owner.addConstructor(new Members.Method(owner.type(), owner.type().name(), false, owner.type().typeParameters(), this.createParameters(types), varargs, owner.type()),
+		// it can call any of the superclass; code without a constructor to call for a local class can't create it
+		Set<Type> thrown = new LinkedHashSet<>(owner.isLocal() ? List.of() : this.chooseThrown());
+		if (supertype != null) {
+			owner.parent().constructors().forEach(constructor -> thrown.addAll(constructor.thrown()));
+		}
+		owner.addConstructor(new Members.Method(owner.type(), owner.type().name(), false, owner.type().typeParameters(), this.createParameters(types), varargs, owner.type(), List.copyOf(thrown)),
 			this.selector.maybe(Feature.CLASS_PRIVATE));
 	}
 
@@ -1507,20 +1608,24 @@ public class Creator {
 	 * Generates the code of a local record or enum, which has no instance of what's around it.
 	 */
 	void inStaticType(Runnable generation) {
-		this.inEnum(null, generation);
+		this.inEnum(null, List.of(), generation);
 	}
 
 	/**
-	 * @param constantBodyOf the enum when it's code in the body of one of its constants, otherwise null
+	 * @param constantBodyOf  the enum when it's code in the body of one of its constants, otherwise null
+	 * @param constantMethods the methods in that body
 	 */
-	void inEnum(@Nullable EnumMethods constantBodyOf, Runnable generation) {
+	void inEnum(@Nullable EnumMethods constantBodyOf, List<Members.Method> constantMethods, Runnable generation) {
 		List<NestedClass> classes = this.members.removeLocalClasses();
 		EnumMethods previous = this.constantBodyOf;
+		List<Members.Method> previousMethods = this.constantMethods;
 		this.constantBodyOf = constantBodyOf;
+		this.constantMethods = constantMethods;
 		try {
 			this.inPlace(null, this.innermostClass(), true, List.of(), generation);
 		} finally {
 			this.constantBodyOf = previous;
+			this.constantMethods = previousMethods;
 			this.members.restoreClasses(classes);
 		}
 	}
@@ -1534,9 +1639,11 @@ public class Creator {
 		this.around = around;
 		this.inStatic = inStatic;
 		this.typeCreator.setTypeVariables(typeVariables);
+		this.exceptions.enter(List.of());
 		try (var ignored = this.selector.enter(Feature.METHOD)) {
 			generation.run();
 		} finally {
+			this.exceptions.exit();
 			this.nested = previousNested;
 			this.around = previousAround;
 			this.inStatic = previousInStatic;
@@ -1603,7 +1710,7 @@ public class Creator {
 	}
 
 	void createClassMethod(NestedClass declaration, Members.Method method) {
-		declaration.define(method, this.createClassMember(method.returnType() == null && this.random.nextBoolean(), method.returnType(),
+		declaration.define(method, this.createClassMember(method.returnType() == null && this.random.nextBoolean(), method.returnType(), method.thrown(),
 			this.classVars(declaration, Stream.concat(declaration.fields().stream(), declaration.implicitFields().stream()).toList(), method)));
 	}
 
@@ -1642,6 +1749,7 @@ public class Creator {
 		List<Members.Method> constructors = declaration.hasConstructors() ? declaration.constructors() : List.of();
 		for (int i = 0; i < constructors.size(); i++) {
 			Members.Method constructor = constructors.get(i);
+			this.exceptions.enter(constructor.thrown());
 			NestedClass.ConstructorCall call = i > 0 && this.random.nextInt(3) == 0
 				? this.createConstructorCall("this", declaration.type(), constructors.subList(0, i), constructor) : null;
 			boolean delegates = call != null;
@@ -1662,7 +1770,8 @@ public class Creator {
 					body.add(new ExpressionStatement(vars, new AssignExpression(new VariableExpression(field), null, this.expressionCreator.createAssigned(field.type(), vars))));
 				}
 			}
-			body.addAll(this.createClassMember(this.random.nextInt(4) != 0, null, this.classVars(declaration, declaration.fields(), constructor)).statements());
+			body.addAll(this.createClassMember(this.random.nextInt(4) != 0, null, constructor.thrown(), this.classVars(declaration, declaration.fields(), constructor)).statements());
+			this.exceptions.exit();
 			declaration.define(constructor, new NestedClass.Constructor(call, body));
 		}
 		declaration.setInitializable();
@@ -1700,8 +1809,13 @@ public class Creator {
 		}
 	}
 
-	Scope createClassMember(boolean completesNormally, @Nullable Type returnType, VarsEntry vars) {
-		return this.createBody(completesNormally, true, returnType, this.config.size() * CLASS_MEMBER_SIZE, vars);
+	Scope createClassMember(boolean completesNormally, @Nullable Type returnType, List<Type> thrown, VarsEntry vars) {
+		this.exceptions.enter(thrown);
+		try {
+			return this.createBody(completesNormally, true, returnType, this.config.size() * CLASS_MEMBER_SIZE, vars);
+		} finally {
+			this.exceptions.exit();
+		}
 	}
 
 	/**
@@ -1851,7 +1965,7 @@ public class Creator {
 				: this.typeCreator.createType();
 			List<Var> parameters = this.createParameters(types);
 			String name = overloaded == null ? "method" + (this.members.methodCount() + 1) : overloaded.name();
-			return new Members.Method(owner, name, isStatic, typeParameters, parameters, varargs, returnType);
+			return new Members.Method(owner, name, isStatic, typeParameters, parameters, varargs, returnType, this.chooseThrown());
 		} finally {
 			this.typeCreator.setTypeVariables(List.of());
 		}
@@ -1930,6 +2044,7 @@ public class Creator {
 	}
 
 	private Scope createBody(Members.Method method) {
+		this.exceptions.enter(method.thrown());
 		try (var ignored = this.selector.enter(Feature.METHOD)) {
 			this.inStatic = method.isStatic();
 			this.typeCreator.setTypeVariables(method.typeParameters());
@@ -1940,6 +2055,7 @@ public class Creator {
 			Context context = new Context(this.typeCreator, this.expressionCreator, this.selector, params, true, method.returnType());
 			return this.createScope(method.returnType() == null && this.random.nextBoolean(), false, context, params, root);
 		} finally {
+			this.exceptions.exit();
 			this.typeCreator.setTypeVariables(List.of());
 		}
 	}

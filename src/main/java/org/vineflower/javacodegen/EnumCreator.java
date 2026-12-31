@@ -1,5 +1,6 @@
 package org.vineflower.javacodegen;
 
+import org.jetbrains.annotations.Nullable;
 import org.vineflower.javacodegen.config.Feature;
 import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.vars.FinalType;
@@ -40,7 +41,7 @@ final class EnumCreator {
 			// not a name that a method of the class around it has, which it would hide
 			String name = "call" + (declaration.methods().size() + 1);
 			boolean isAbstract = this.random.nextInt(3) == 0 && this.selector.canChoose(Feature.ENUM_BODY);
-			declaration.add(new Members.Method(declaration.type(), name, false, List.of(), this.creator.createParameters(types), varargs, returnType), isAbstract);
+			declaration.add(new Members.Method(declaration.type(), name, false, List.of(), this.creator.createParameters(types), varargs, returnType, this.creator.chooseThrown()), isAbstract);
 		}
 		NestedClass implementation = declaration.implementation();
 		List<Members.Method> implemented = implementation == null ? List.of() : implementation.inheritableMethods(implementation.type());
@@ -65,20 +66,24 @@ final class EnumCreator {
 		List<Runnable> out = new ArrayList<>();
 		for (Members.Method method : declaration.methods()) {
 			if (!declaration.isAbstract(method)) {
-				out.add(() -> this.define(declaration, method, false, local));
+				out.add(() -> this.define(declaration, method, null, local));
 			}
 		}
 		declaration.overrides().values().forEach(overriding -> overriding.forEach(method -> {
-			Runnable body = () -> this.define(declaration, method, true, local);
+			Runnable body = () -> this.define(declaration, method, overriding, local);
 			// existing code can call the method of an interface, and the override that code
 			out.add(local && declaration.isInterfaceMethod(method.name()) ? () -> this.creator.isolate(body) : body);
 		}));
 		return out;
 	}
 
-	private void define(EnumMethods declaration, Members.Method method, boolean inConstant, boolean local) {
-		this.creator.inEnum(inConstant ? declaration : null, () -> declaration.define(method,
-			this.creator.createClassMember(method.returnType() == null && this.random.nextBoolean(), method.returnType(), this.vars(declaration, method, inConstant, local))));
+	/**
+	 * @param constantMethods those in the body of the same constant, null for a method of the enum itself
+	 */
+	private void define(EnumMethods declaration, Members.Method method, @Nullable List<Members.Method> constantMethods, boolean local) {
+		boolean inConstant = constantMethods != null;
+		this.creator.inEnum(inConstant ? declaration : null, inConstant ? constantMethods : List.of(), () -> declaration.define(method,
+			this.creator.createClassMember(method.returnType() == null && this.random.nextBoolean(), method.returnType(), method.thrown(), this.vars(declaration, method, inConstant, local))));
 	}
 
 	private VarsEntry vars(EnumMethods declaration, Members.Method method, boolean inConstant, boolean local) {

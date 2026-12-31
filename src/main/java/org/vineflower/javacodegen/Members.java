@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
@@ -101,8 +102,13 @@ public final class Members {
 	 * @param typeParameters empty for a method that isn't generic
 	 * @param varargs    whether the last parameter, an array, is declared as {@code T...}
 	 * @param returnType null for void
+	 * @param thrown     the checked exceptions it declares
 	 */
-	public record Method(@Nullable Type owner, String name, boolean isStatic, List<TypeVariable> typeParameters, List<Var> parameters, boolean varargs, Type returnType) {
+	public record Method(@Nullable Type owner, String name, boolean isStatic, List<TypeVariable> typeParameters, List<Var> parameters, boolean varargs, Type returnType, List<Type> thrown) {
+		Method(@Nullable Type owner, String name, boolean isStatic, List<TypeVariable> typeParameters, List<Var> parameters, boolean varargs, Type returnType) {
+			this(owner, name, isStatic, typeParameters, parameters, varargs, returnType, List.of());
+		}
+
 		/**
 		 * @param result returned after the body, or null
 		 */
@@ -137,6 +143,9 @@ public final class Members {
 			this.parametersJavaLike(builder);
 		}
 
+		/**
+		 * And what it throws.
+		 */
 		void parametersJavaLike(StringBuilder builder) {
 			builder.append('(');
 			for (int i = 0; i < this.parameters.size(); i++) {
@@ -156,6 +165,9 @@ public final class Members {
 				builder.append(' ').append(parameter.name());
 			}
 			builder.append(')');
+			if (!this.thrown.isEmpty()) {
+				builder.append(" throws ").append(this.thrown.stream().map(Type::toJava).collect(Collectors.joining(", ")));
+			}
 		}
 
 		/**
@@ -164,7 +176,7 @@ public final class Members {
 		Method substitute(Type owner, Map<TypeVariable, Type> values) {
 			return new Method(owner, this.name, this.isStatic, this.typeParameters, this.parameters.stream()
 				.map(parameter -> new Var(parameter.name(), TypeVariable.substitute(parameter.type(), values), parameter.finalType())).toList(),
-				this.varargs, this.returnType == null ? null : TypeVariable.substitute(this.returnType, values));
+				this.varargs, this.returnType == null ? null : TypeVariable.substitute(this.returnType, values), this.thrown);
 		}
 	}
 

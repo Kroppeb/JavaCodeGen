@@ -15,7 +15,7 @@ import java.util.stream.Stream;
  * @param typeArguments  the type parameters themselves for the declaration
  * @param parent         the class it extends, in terms of the type parameters, or null
  * @param interfaces     those it implements, or extends as an interface, likewise
- * @param libraryTypes   an unchecked exception that it extends, and AutoCloseable
+ * @param libraryTypes   an exception that it extends, and AutoCloseable
  */
 public record ClassType(String name, List<TypeVariable> typeParameters, List<Type> typeArguments, @Nullable ClassType parent, List<ClassType> interfaces,
 	List<BasicType> libraryTypes, boolean isInterface) implements Type {
@@ -73,8 +73,7 @@ public record ClassType(String name, List<TypeVariable> typeParameters, List<Typ
 	}
 
 	private boolean extendsLibraryType(BasicType other) {
-		boolean isGeneral = other == BasicType.THROWABLE || other == BasicType.EXCEPTION || other == BasicType.RUNTIME_EXCEPTION;
-		return this.allLibraryTypes().anyMatch(type -> type == other || isGeneral && type.isException());
+		return this.allLibraryTypes().anyMatch(type -> type == other || type.isSubclassOf(other));
 	}
 
 	private Stream<BasicType> allLibraryTypes() {
@@ -85,9 +84,6 @@ public record ClassType(String name, List<TypeVariable> typeParameters, List<Typ
 		return this.isSubclassOf(BasicType.THROWABLE);
 	}
 
-	/**
-	 * Its {@code close} doesn't throw checked exceptions.
-	 */
 	public boolean isCloseable() {
 		return this.isSubclassOf(BasicType.AUTO_CLOSEABLE);
 	}

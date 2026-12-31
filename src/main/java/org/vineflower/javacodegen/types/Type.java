@@ -46,7 +46,8 @@ public interface Type {
 	 * Whether every value of this reference type is one of the other, as far as the types here can tell.
 	 */
 	static boolean isSubtype(Type from, Type to) {
-		return !(from instanceof PrimitiveTypes) && (from.equals(to) || to == BasicType.OBJECT || to.equals(SealedType.parentOf(from)) || ClassType.of(from) instanceof ClassType declared && declared.isSubclassOf(to) || to == BasicType.NUMBER && isNumber(from));
+		return !(from instanceof PrimitiveTypes) && (from.equals(to) || to == BasicType.OBJECT || to.equals(SealedType.parentOf(from)) || ClassType.of(from) instanceof ClassType declared && declared.isSubclassOf(to) || to == BasicType.NUMBER && isNumber(from)
+			|| from instanceof BasicType exception && to instanceof BasicType other && exception.isSubclassOf(other));
 	}
 
 	/**

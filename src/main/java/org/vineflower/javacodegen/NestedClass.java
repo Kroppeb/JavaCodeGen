@@ -464,10 +464,10 @@ final class NestedClass {
 	}
 
 	/**
-	 * Whether a try statement here can have an instance of this type as its resource.
+	 * What a try statement here calls when it has an instance of this type as its resource. Null when it can't have one.
 	 */
-	boolean canClose(ClassType instance) {
-		return instance.isCloseable() && this.callableOn(instance).stream().anyMatch(method -> method.name().equals(CLOSE));
+	@Nullable Members.Method closeMethod(ClassType instance) {
+		return instance.isCloseable() ? this.callableOn(instance).stream().filter(method -> method.name().equals(CLOSE)).findFirst().orElse(null) : null;
 	}
 
 	private boolean isPrivateMethod(String name) {

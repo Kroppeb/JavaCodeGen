@@ -91,7 +91,7 @@ public record TypeVariable(String name, Bound bound) implements Type {
 			return declared.withTypeArguments(substitute(declared.typeArguments(), values));
 		} else if (type instanceof FunctionalType function && !function.typeArguments().isEmpty()) {
 			return new FunctionalType(function.name(), substitute(function.typeArguments(), values), function.method(),
-				substitute(function.parameters(), values), function.returnType() == null ? null : substitute(function.returnType(), values));
+				substitute(function.parameters(), values), function.returnType() == null ? null : substitute(function.returnType(), values), function.thrown());
 		}
 		return type;
 	}

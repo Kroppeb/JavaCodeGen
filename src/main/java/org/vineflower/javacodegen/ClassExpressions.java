@@ -68,7 +68,7 @@ final class ClassExpressions {
 	 */
 	List<MethodInstance> selectable(List<Members.Method> constructors, ClassType type, VarsEntry vars) {
 		return constructors.stream()
-			.filter(constructor -> ExpressionCreator.hasRandomFor(constructor, vars))
+			.filter(constructor -> this.expressions.canCall(constructor, vars))
 			.map(constructor -> MethodInstance.of(constructor, type))
 			.filter(instance -> Overloads.isSelectable(constructors, instance, type.typeArguments()))
 			.toList();
@@ -139,9 +139,13 @@ final class ClassExpressions {
 	 * Instances of the exceptions of the class that are this one of the library.
 	 */
 	List<Supplier<Expression>> exceptions(BasicType type, VarsEntry vars, int depth) {
+		return this.exceptions(type, created -> true, vars, depth);
+	}
+
+	List<Supplier<Expression>> exceptions(BasicType type, Predicate<Type> filter, VarsEntry vars, int depth) {
 		List<Supplier<Expression>> out = new ArrayList<>();
 		for (ClassType created : this.creatable()) {
-			List<MethodInstance> constructors = created.isException() && created.isSubclassOf(type) ? this.constructors(created, vars) : List.of();
+			List<MethodInstance> constructors = created.isException() && created.isSubclassOf(type) && filter.test(created) ? this.constructors(created, vars) : List.of();
 			if (!constructors.isEmpty()) {
 				out.add(() -> this.create(created, constructors, vars, depth, false));
 			}
@@ -208,14 +212,14 @@ final class ClassExpressions {
 		}
 		for (Var instance : receivers(vars)) {
 			for (Members.Method method : this.callable(instance)) {
-				if (filter.test(method.returnType()) && ExpressionCreator.hasRandomFor(method, vars)) {
+				if (filter.test(method.returnType()) && this.expressions.canCall(method, vars)) {
 					out.add(() -> this.call(this.expressions.read(instance), method, vars, depth));
 				}
 			}
 		}
 		for (SuperExpression parent : this.creator.supertypes()) {
 			for (Members.Method method : this.creator.declaration(parent.type()).callableBySuper(parent.type())) {
-				if (filter.test(method.returnType()) && ExpressionCreator.hasRandomFor(method, vars)) {
+				if (filter.test(method.returnType()) && this.expressions.canCall(method, vars)) {
 					out.add(() -> this.call(parent, method, vars, depth));
 				}
 			}

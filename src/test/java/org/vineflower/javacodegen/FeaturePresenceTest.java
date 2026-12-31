@@ -168,6 +168,8 @@ class FeaturePresenceTest {
 			Arguments.of(Feature.EXCEPTION, has(Tree.Kind.MEMBER_SELECT, "vvv\\d+\\.getMessage")),
 			Arguments.of(Feature.EXCEPTION_USED, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.CATCH).stream()
 				.anyMatch(p -> ((CatchTree) p.getLeaf()).getParameter().getType().toString().startsWith("Class"))),
+			Arguments.of(Feature.EXCEPTION_CHECKED, has(Tree.Kind.THROW, "(?s)throw new (CloneNotSupported|Interrupted|ClassNotFound)Exception.*")),
+			Arguments.of(Feature.METHOD_THROWS, (Predicate<CompilationUnitTree>) FeaturePresenceTest::catchesDeclared),
 			Arguments.of(Feature.THROW_VARIABLE, has(Tree.Kind.THROW, "(?s)throw vvv\\d+;.*")),
 			Arguments.of(Feature.CLOSEABLE, isResource(resource -> resource instanceof VariableTree variable && variable.getType() != null
 				&& variable.getType().toString().matches("(?s)(Class|Interface)\\d.*"))),
@@ -249,6 +251,8 @@ class FeaturePresenceTest {
 			config = config.withWeight(Feature.EXCEPTION, 20).withWeight(Feature.CLASS, 20).withWeight(Feature.CATCH_EXTRA, 3);
 		} else if (feature == Feature.CLOSEABLE || feature == Feature.EXCEPTION) {
 			config = config.withWeight(Feature.CLASS, 20).withWeight(Feature.TRY_RESOURCE, 5).withWeight(Feature.EXCEPTION_USED, 5).withWeight(Feature.CATCH_EXTRA, 3);
+		} else if (feature == Feature.METHOD_THROWS) {
+			config = config.withWeight(Feature.METHOD, 5).withWeight(Feature.CALL, 10).withWeight(Feature.TRY, 5).withWeight(Feature.CATCH_EXTRA, 3);
 		} else if (feature == Feature.TRY_RESOURCE_EXTRA || feature == Feature.TRY_RESOURCE_VARIABLE) {
 			config = config.withWeight(Feature.TRY_RESOURCE, 5);
 		} else if (feature == Feature.CATCH_MULTI) {
@@ -341,6 +345,15 @@ class FeaturePresenceTest {
 			Set<String> inherited = superclass == null ? Set.of() : methodNames(superclass);
 			return methodNames(type).stream().anyMatch(inherited::contains);
 		});
+	}
+
+	/**
+	 * A catch clause for a checked exception of the library that some method declares.
+	 */
+	private static boolean catchesDeclared(CompilationUnitTree unit) {
+		Set<String> declared = SourceTrees.find(unit, Tree.Kind.METHOD).stream()
+			.flatMap(p -> ((MethodTree) p.getLeaf()).getThrows().stream()).map(Tree::toString).filter(type -> !type.equals("Exception")).collect(Collectors.toSet());
+		return SourceTrees.find(unit, Tree.Kind.CATCH).stream().anyMatch(p -> declared.contains(((CatchTree) p.getLeaf()).getParameter().getType().toString()));
 	}
 
 	private static Set<String> methodNames(ClassTree type) {

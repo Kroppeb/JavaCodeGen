@@ -122,10 +122,12 @@
 # "class.method" = 1
 # `private` for a field, constructor or method of a nested class.
 # "class.private" = 0.3
-# A nested class that is an unchecked exception. Not a generic one, or one that extends another class.
+# A nested class that is an exception. Not a generic one, or one that extends another class.
 # "exception" = 0.2
 # Such an exception for a throw or catch, rather than one of the library.
 # "exception.used" = 1
+# A checked exception for such a class or a throw, rather than an unchecked one. Only where something catches or declares it.
+# "exception.checked" = 0.5
 # A nested type that is `AutoCloseable`, which try statements can have as a resource.
 # "closeable" = 0.2
 # Another interface besides the sealed one, up to 2, used as a type like the others. Classes, records, enums, anonymous
@@ -160,6 +162,9 @@
 # A method with the name of an earlier one and mostly similar parameters, `method1(int)` and `method1(Object)`.
 # Calls get casts where they would select another one.
 # "method.overload" = 0.3
+# Another checked exception that a method or constructor declares, `throws InterruptedException, Class1`, up to 2. Calls of it
+# are in a try statement that catches it, or in another method that declares it.
+# "method.throws" = 0.25
 # An array for the varargs parameter, rather than separate arguments.
 # "method.varargsArray" = 0.3
 # "try.resource" = 0.5

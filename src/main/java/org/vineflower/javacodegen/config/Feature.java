@@ -78,10 +78,12 @@ public enum Feature {
 	CLASS_PRIVATE("class.private", Group.MAYBE, 0.3),
 	// type parameters for a nested class; only with generic
 	CLASS_GENERIC("class.generic", Group.MAYBE, 0.3),
-	// a nested class that is an unchecked exception; not a generic one or one that extends another class
+	// a nested class that is an exception; not a generic one or one that extends another class
 	EXCEPTION("exception", Group.MAYBE, 0.2),
 	// such an exception for a throw or catch, against one of the library
 	EXCEPTION_USED("exception.used", Group.MAYBE, 1),
+	// a checked exception for such a class or a throw, against an unchecked one
+	EXCEPTION_CHECKED("exception.checked", Group.MAYBE, 0.5),
 	// a nested type that is AutoCloseable
 	CLOSEABLE("closeable", Group.MAYBE, 0.2),
 	// another interface with methods of its own, up to two
@@ -112,6 +114,8 @@ public enum Feature {
 	METHOD_VARARGS("method.varargs", Group.MAYBE, 0.3),
 	// a method with the name of an earlier one, method1(int) and method1(Object)
 	METHOD_OVERLOAD("method.overload", Group.MAYBE, 0.3),
+	// another checked exception that a method or constructor declares, up to two
+	METHOD_THROWS("method.throws", Group.MAYBE, 0.25),
 	// one array for that parameter, against separate arguments
 	METHOD_VARARGS_ARRAY("method.varargsArray", Group.MAYBE, 0.3),
 

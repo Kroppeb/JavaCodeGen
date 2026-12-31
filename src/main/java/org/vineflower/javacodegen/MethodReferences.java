@@ -152,7 +152,11 @@ final class MethodReferences {
 	}
 
 	static boolean fits(FunctionalType type, Members.Method method) {
-		return fits(type, method.parameters().stream().map(parameter -> parameter.type()).toList(), method.varargs(), method.returnType());
+		return fits(type, method.parameters().stream().map(parameter -> parameter.type()).toList(), method.varargs(), method.returnType()) && fitsThrown(type, method);
+	}
+
+	private static boolean fitsThrown(FunctionalType type, Members.Method method) {
+		return method.thrown().stream().allMatch(thrown -> CheckedExceptions.covers(type.thrown(), thrown));
 	}
 
 	/**
@@ -161,7 +165,7 @@ final class MethodReferences {
 	static boolean fitsUnbound(FunctionalType type, Type receiver, Members.Method method) {
 		List<Type> parameters = new ArrayList<>(List.of(receiver));
 		method.parameters().forEach(parameter -> parameters.add(parameter.type()));
-		return fits(type, parameters, method.varargs(), method.returnType());
+		return fits(type, parameters, method.varargs(), method.returnType()) && fitsThrown(type, method);
 	}
 
 	private static boolean fits(FunctionalType type, List<Type> parameters, boolean varargs, Type returnType) {

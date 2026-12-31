@@ -213,14 +213,25 @@ public class ExpressionCreator {
 	 * What a throw statement throws.
 	 */
 	Expression createThrown(VarsEntry vars) {
+		Expression out = this.createException(vars);
+		this.creator.exceptions().record(List.of(out.type()));
+		return out;
+	}
+
+	private Expression createException(VarsEntry vars) {
+		CheckedExceptions exceptions = this.creator.exceptions();
 		// javac knows that a parameter of type Exception or Throwable has an unchecked exception here, but only in the catch clause itself
-		List<Var> variables = readable(vars, t -> t instanceof ClassType declared && declared.isException() || t instanceof BasicType basic && basic.isUncheckedException());
+		List<Var> variables = readable(vars, t -> CheckedExceptions.isException(t) && exceptions.allows(t));
 		if (!variables.isEmpty() && this.selector.maybe(Feature.THROW_VARIABLE)) {
 			return this.read(this.pick(variables));
 		}
-		List<Supplier<Expression>> own = this.classes.exceptions(BasicType.RUNTIME_EXCEPTION, vars, DEFAULT_DEPTH - 1);
+		List<Supplier<Expression>> own = this.classes.exceptions(BasicType.THROWABLE, exceptions::allows, vars, DEFAULT_DEPTH - 1);
 		if (!own.isEmpty() && this.selector.maybe(Feature.EXCEPTION_USED)) {
 			return this.pick(own).get();
+		}
+		List<BasicType> checked = BasicType.CHECKED_EXCEPTIONS.stream().filter(exceptions::allows).toList();
+		if (!checked.isEmpty() && this.selector.maybe(Feature.EXCEPTION_CHECKED)) {
+			return new NewExpression(this.pick(checked), List.of());
 		}
 		int i = this.random.nextInt(BasicType.UNRELATED_EXCEPTIONS.size() + 1);
 		return new NewExpression(i == 0 ? BasicType.RUNTIME_EXCEPTION : BasicType.UNRELATED_EXCEPTIONS.get(i - 1), List.of());
@@ -254,11 +265,13 @@ public class ExpressionCreator {
 	}
 
 	private Optional<Expression> nonConstantCondition(VarsEntry vars, int depth) {
+		Set<Type> thrown = this.creator.exceptions().mark();
 		for (int attempt = 0; attempt < 5; attempt++) {
 			Expression condition = this.createExpression(PrimitiveTypes.BOOLEAN, vars, depth);
 			if (!mayBeDecidedByJavac(condition)) {
 				return Optional.of(condition);
 			}
+			this.creator.exceptions().reset(thrown);
 		}
 		return readable(vars, BasicType.RANDOM::equals).stream().findFirst()
 			.map(random -> this.randomInput(PrimitiveTypes.BOOLEAN, random));
@@ -435,7 +448,7 @@ public class ExpressionCreator {
 			options.add(0.1, () -> new LiteralExpression(list, null));
 		} else if (type instanceof BasicType basic && basic.isException()) {
 			options.add(1, () -> new NewExpression(
-				BasicType.UNRELATED_EXCEPTIONS.contains(basic) ? basic : this.pick(BasicType.UNRELATED_EXCEPTIONS),
+				basic == BasicType.THROWABLE || basic == BasicType.EXCEPTION || basic == BasicType.RUNTIME_EXCEPTION ? this.pick(BasicType.UNRELATED_EXCEPTIONS) : basic,
 				List.of()));
 			List<Supplier<Expression>> own = depth > 0 ? this.classes.exceptions(basic, vars, depth) : List.of();
 			if (!own.isEmpty()) {
@@ -509,8 +522,10 @@ public class ExpressionCreator {
 				options.add(Feature.CALL, () -> this.pick(memberCalls).get());
 			}
 			options.add(Feature.TERNARY, () -> {
+				Set<Type> thrown = this.creator.exceptions().mark();
 				Expression condition = this.createExpression(PrimitiveTypes.BOOLEAN, vars, depth - 1);
 				if (mayBeDecidedByJavac(condition) && !this.selector.maybe(Feature.TERNARY_CONSTANT)) {
+					this.creator.exceptions().reset(thrown);
 					Optional<Expression> other = this.nonConstantCondition(vars, depth - 1);
 					if (other.isEmpty()) {
 						return this.createExpression(type, vars, depth - 1);
@@ -761,7 +776,7 @@ public class ExpressionCreator {
 		}
 		if (this.canNestAnonymousClass()) {
 			options.addBody(Feature.ANONYMOUS_CALL, () -> this.createAnonymousCall(!lambdaTypes.isEmpty() && this.random.nextBoolean()
-				? this.pick(lambdaTypes) : this.createObjectType(type), vars, depth));
+				? this.pick(lambdaTypes) : this.createObjectType(type, this.chooseThrownHere()), vars, depth));
 		}
 	}
 
@@ -1027,14 +1042,15 @@ public class ExpressionCreator {
 	}
 
 	private List<Members.Method> callable(VarsEntry vars) {
-		return this.callableMethods().stream().filter(method -> hasRandomFor(method, vars)).toList();
+		return this.callableMethods().stream().filter(method -> this.canCall(method, vars)).toList();
 	}
 
 	/**
-	 * Whether there's a Random to pass on if the method takes one.
+	 * Whether there's a Random to pass on if the method takes one, and its exceptions can be thrown here.
 	 */
-	static boolean hasRandomFor(Members.Method method, VarsEntry vars) {
-		return method.parameters().stream().noneMatch(parameter -> parameter.type() == BasicType.RANDOM) || !readable(vars, BasicType.RANDOM::equals).isEmpty();
+	boolean canCall(Members.Method method, VarsEntry vars) {
+		return this.creator.exceptions().allows(method.thrown())
+			&& (method.parameters().stream().noneMatch(parameter -> parameter.type() == BasicType.RANDOM) || !readable(vars, BasicType.RANDOM::equals).isEmpty());
 	}
 
 	/**
@@ -1078,6 +1094,7 @@ public class ExpressionCreator {
 	 * @return whether the varargs parameter gets separate arguments rather than an array
 	 */
 	private boolean createArguments(MethodInstance instance, List<Expression> arguments, VarsEntry vars, int depth) {
+		this.creator.exceptions().record(instance.method().thrown());
 		this.callNesting++;
 		try {
 			return this.createNestedArguments(instance, arguments, vars, depth);
@@ -1222,8 +1239,8 @@ public class ExpressionCreator {
 		return new Pattern.Deconstruction(record, components);
 	}
 
-	// after a record pattern, javac 21 takes the > in `when (a > b)` for the end of type arguments; 25 doesn't
-	private static final java.util.regex.Pattern UNPARSABLE_GUARD = java.util.regex.Pattern.compile("^\\(.*>(?!=)");
+	// after a record pattern, javac 21 takes the > in `when (a > b)` and `when super.a > b` for the end of type arguments; 25 doesn't
+	private static final java.util.regex.Pattern UNPARSABLE_GUARD = java.util.regex.Pattern.compile("^(\\(|super\\.).*>(?!=)");
 
 	/**
 	 * @param vars               what the case can read; whether its locals will stay effectively final isn't known yet, so
@@ -1238,7 +1255,10 @@ public class ExpressionCreator {
 		guardVars.freeze();
 		// a guard that is the constant false doesn't compile
 		try (var ignored = this.selector.enter(Frame.GUARD)) {
+			// javac doesn't check the exceptions of a guard, and doesn't know that a catch clause can catch them
+			this.creator.exceptions().enter(List.of());
 			Expression guard = this.buildLoopCondition(guardVars);
+			this.creator.exceptions().exit();
 			String text = new CaseLabels.Guard(guard).toJava();
 			return afterRecordPattern && UNPARSABLE_GUARD.matcher(text).find() ? null : guard;
 		}
@@ -1527,9 +1547,11 @@ public class ExpressionCreator {
 		Object surroundingLambda = this.lambda;
 		this.lambda = null;
 		this.bodyNesting++;
+		this.creator.exceptions().enter(List.of());
 		try {
 			generation.run();
 		} finally {
+			this.creator.exceptions().exit();
 			this.bodyNesting--;
 			this.lambda = surroundingLambda;
 			this.lambdaOuterVars.remove(this.lambdaOuterVars.size() - 1);
@@ -1549,16 +1571,27 @@ public class ExpressionCreator {
 		return this.lambda;
 	}
 
-	private FunctionalType createObjectType(@Nullable Type returnType) {
+	/**
+	 * @param thrown what its method throws
+	 */
+	private FunctionalType createObjectType(@Nullable Type returnType, List<Type> thrown) {
 		List<Type> parameters = Stream.generate(this.typeCreator::createType).filter(type -> !FunctionalType.isIn(type)).limit(this.random.nextInt(3)).toList();
-		return FunctionalType.object("call", parameters, returnType);
+		return FunctionalType.object("call", parameters, returnType, thrown);
 	}
 
 	private Expression createAnonymousCall(FunctionalType type, VarsEntry vars, int depth) {
 		// like a lambda: a variable assigned in an argument can't be captured
 		Expression instance = this.createAnonymousClass(type, List.of(type), vars, depth, false);
 		List<Expression> arguments = type.parameters().stream().map(parameter -> this.createExpression(parameter, vars, depth - 1)).toList();
+		this.creator.exceptions().record(type.thrown());
 		return new InstanceMethodInvocationExpression(instance, type.method(), arguments, type.returnType());
+	}
+
+	/**
+	 * What such a method throws when it's called right here.
+	 */
+	private List<Type> chooseThrownHere() {
+		return this.creator.chooseThrown(this.creator.exceptions()::allows);
 	}
 
 	/**
@@ -1575,6 +1608,7 @@ public class ExpressionCreator {
 		this.anonymousMethods.add(ownMethods);
 		Object surroundingLambda = this.lambda;
 		this.lambda = null;
+		this.creator.exceptions().enter(List.of());
 		try (var ignored = this.selector.enter(Frame.ANONYMOUS)) {
 			while (fields.size() < MAX_ANONYMOUS_MEMBERS && this.selector.maybe(Feature.ANONYMOUS_FIELD)) {
 				Type fieldType = this.typeCreator.createType();
@@ -1593,7 +1627,7 @@ public class ExpressionCreator {
 			while (this.bodyNesting <= 1 && methods.size() < MAX_ANONYMOUS_MEMBERS && this.selector.maybe(Feature.ANONYMOUS_METHOD)) {
 				Type returnType = this.random.nextInt(4) == 0 ? null : this.typeCreator.createType();
 				String name = "own" + members.nextName().substring("vvv".length());
-				AnonymousClassExpression.Method method = this.createAnonymousMethod(this.createObjectType(returnType), name, false, members, depth);
+				AnonymousClassExpression.Method method = this.createAnonymousMethod(this.createObjectType(returnType, this.creator.chooseThrown()), name, false, members, depth);
 				methods.add(method);
 				// only now, so it doesn't call itself
 				ownMethods.add(method.declaration());
@@ -1602,6 +1636,7 @@ public class ExpressionCreator {
 				methods.add(this.createAnonymousMethod(method, method.method(), true, members, depth));
 			}
 		} finally {
+			this.creator.exceptions().exit();
 			this.lambda = surroundingLambda;
 			this.lambdaOuterVars.remove(this.lambdaOuterVars.size() - 1);
 			this.anonymousMethods.remove(this.anonymousMethods.size() - 1);
@@ -1619,10 +1654,12 @@ public class ExpressionCreator {
 			parameters.add(parameter);
 		}
 		boolean completes = this.random.nextInt(4) != 0 || !this.selector.canChoose(Feature.THROW);
+		this.creator.exceptions().enter(type.thrown());
 		Scope block = this.creator.createBody(completes, true, type.returnType(), BODY_SIZE, body.freeze());
 		Expression result = completes && type.returnType() != null ? this.createExpression(type.returnType(), block.varsEntry(), depth - 1) : null;
+		this.creator.exceptions().exit();
 		return new AnonymousClassExpression.Method(
-			new Members.Method(null, name, false, List.of(), parameters, false, type.returnType()), implementing, block.statements(), result);
+			new Members.Method(null, name, false, List.of(), parameters, false, type.returnType(), type.thrown()), implementing, block.statements(), result);
 	}
 
 	private LambdaExpression createLambda(FunctionalType type, VarsEntry vars, int depth) {
@@ -1643,6 +1680,7 @@ public class ExpressionCreator {
 		this.lambdaOuterVars.add(outer);
 		Object surroundingLambda = this.lambda;
 		this.lambda = new Object();
+		this.creator.exceptions().enter(type.thrown());
 		try (var ignored = this.selector.enter(Frame.LAMBDA)) {
 			if (type.returnType() == null) {
 				Scope block = this.creator.createBody(this.random.nextInt(4) != 0, true, null, BODY_SIZE, body);
@@ -1656,6 +1694,7 @@ public class ExpressionCreator {
 				return new LambdaExpression(type, parameters, varParameters, null, block.statements(), result);
 			}
 		} finally {
+			this.creator.exceptions().exit();
 			this.lambda = surroundingLambda;
 			this.lambdaOuterVars.remove(this.lambdaOuterVars.size() - 1);
 		}
@@ -1764,7 +1803,7 @@ public class ExpressionCreator {
 			FunctionalType.RUNNABLE.method(), List.of(), null));
 		if (this.canNestAnonymousClass()) {
 			options.addBody(Feature.ANONYMOUS_CALL, () -> this.createAnonymousCall(this.random.nextBoolean()
-				? FunctionalType.RUNNABLE : this.createObjectType(null), vars, DEFAULT_DEPTH));
+				? FunctionalType.RUNNABLE : this.createObjectType(null, this.chooseThrownHere()), vars, DEFAULT_DEPTH));
 		}
 		return options.pick();
 	}

@@ -30,12 +30,29 @@ public record BasicType(String name) implements Type {
 		new BasicType("UnsupportedOperationException")
 	);
 
+	/**
+	 * Checked exceptions, likewise. Two with a superclass of their own other than Exception would give a multi-catch parameter that type.
+	 */
+	public static final List<BasicType> CHECKED_EXCEPTIONS = List.of(
+		new BasicType("CloneNotSupportedException"),
+		new BasicType("InterruptedException"),
+		new BasicType("ClassNotFoundException")
+	);
+
 	public boolean isUncheckedException() {
 		return this == RUNTIME_EXCEPTION || UNRELATED_EXCEPTIONS.contains(this);
 	}
 
 	public boolean isException() {
-		return this == THROWABLE || this == EXCEPTION || this.isUncheckedException();
+		return this == THROWABLE || this == EXCEPTION || this.isUncheckedException() || CHECKED_EXCEPTIONS.contains(this);
+	}
+
+	/**
+	 * Whether this is an exception that extends the other one.
+	 */
+	public boolean isSubclassOf(BasicType other) {
+		return this != other && this.isException()
+			&& (other == THROWABLE || other == EXCEPTION && this != THROWABLE || other == RUNTIME_EXCEPTION && this.isUncheckedException());
 	}
 
 	@Override

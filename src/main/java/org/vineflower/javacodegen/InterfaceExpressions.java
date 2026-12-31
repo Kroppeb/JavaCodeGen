@@ -41,11 +41,15 @@ final class InterfaceExpressions {
 		return this.methods(type, true);
 	}
 
+	/**
+	 * @param withDefault whether it's for an anonymous class, which can also declare fewer exceptions
+	 */
 	private List<FunctionalType> methods(ClassType type, boolean withDefault) {
 		NestedClass declaration = this.creator.declaration(type);
 		return declaration.inheritableMethods(type).stream()
 			.filter(method -> declaration.leavesAbstract(method.name()) || withDefault && this.random.nextInt(3) == 0)
-			.map(method -> new FunctionalType(type.name(), type.typeArguments(), method.name(), method.parameters().stream().map(Var::type).toList(), method.returnType()))
+			.map(method -> new FunctionalType(type.name(), type.typeArguments(), method.name(), method.parameters().stream().map(Var::type).toList(), method.returnType(),
+				withDefault ? this.creator.chooseThrownByOverride(method.thrown()) : method.thrown()))
 			.toList();
 	}
 

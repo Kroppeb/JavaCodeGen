@@ -66,6 +66,10 @@ class GeneratedCodeCompilesTest {
 			Arguments.of("exceptions-and-resources", defaults.withWeight(Feature.EXCEPTION, 2).withWeight(Feature.CLOSEABLE, 2).withWeight(Feature.CLASS, 5).withWeight(Feature.INTERFACE, 1)
 				.withWeight(Feature.TRY, 10).withWeight(Feature.TRY_RESOURCE, 2).withWeight(Feature.TRY_RESOURCE_EXTRA, 1).withWeight(Feature.CATCH_EXTRA, 2).withWeight(Feature.CATCH_MULTI, 1)
 				.withWeight(Feature.CLASS_EXTENDS, 2).withWeight(Feature.CLASS_CONSTRUCTOR, 2).withWeight(Feature.LOCAL_CLASS, 0.1).withWeight(Feature.GENERIC, 0.5).withWeight(Feature.VAR, 1)),
+			Arguments.of("checked-exceptions", defaults.withWeight(Feature.EXCEPTION, 2).withWeight(Feature.EXCEPTION_CHECKED, 2).withWeight(Feature.METHOD_THROWS, 1)
+				.withWeight(Feature.TRY, 10).withWeight(Feature.TRY_RESOURCE, 1).withWeight(Feature.CATCH_EXTRA, 2).withWeight(Feature.CATCH_MULTI, 1).withWeight(Feature.CALL, 3)
+				.withWeight(Feature.CLASS, 5).withWeight(Feature.CLASS_EXTENDS, 2).withWeight(Feature.CLASS_CONSTRUCTOR, 2).withWeight(Feature.INTERFACE, 2).withWeight(Feature.CLOSEABLE, 1)
+				.withWeight(Feature.LAMBDA_VALUE, 2).withWeight(Feature.ENUM_BODY, 0.6).withWeight(Feature.LOCAL_CLASS, 0.1)),
 			Arguments.of("anonymous", defaults.withWeight(Feature.ANONYMOUS, 4).withWeight(Feature.ANONYMOUS_CALL, 0.4).withWeight(Feature.ANONYMOUS_METHOD, 1)
 				.withWeight(Feature.FUNCTIONAL, 0.5).withWeight(Feature.GENERIC, 0.5).withWeight(Feature.METHOD_OVERLOAD, 1).withWeight(Feature.VAR, 1)
 				.withWeight(Feature.SWITCH_EXPRESSION, 0.4)),

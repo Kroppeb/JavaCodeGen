@@ -84,7 +84,7 @@ final class InterfaceCreator {
 				List<Type> parameters = hasBody || this.random.nextBoolean() ? this.creator.createParameterTypes(List.of()) : this.createFunctionParameterTypes();
 				boolean varargs = this.creator.maybeAddVarargs(parameters);
 				Type returnType = this.random.nextInt(4) == 0 ? null : this.types.createType();
-				this.add(out, new Members.Method(type, "run" + suffix + i, false, List.of(), this.creator.createParameters(parameters), varargs, returnType), hasBody,
+				this.add(out, new Members.Method(type, "run" + suffix + i, false, List.of(), this.creator.createParameters(parameters), varargs, returnType, this.creator.chooseThrown()), hasBody,
 					this.expressions.javaVersion() >= 9);
 			}
 			return out;
@@ -149,10 +149,10 @@ final class InterfaceCreator {
 	}
 
 	/**
-	 * Without any checked exceptions, unlike the one of AutoCloseable.
+	 * Mostly without checked exceptions, unlike the one of AutoCloseable.
 	 */
-	static Members.Method createClose(ClassType owner) {
-		return new Members.Method(owner, NestedClass.CLOSE, false, List.of(), List.of(), false, null);
+	Members.Method createClose(ClassType owner) {
+		return new Members.Method(owner, NestedClass.CLOSE, false, List.of(), List.of(), false, null, this.creator.chooseThrown());
 	}
 
 	/**

@@ -40,7 +40,7 @@ final class EnumExpressions {
 		if (this.creator.isIsolated()) {
 			return out;
 		}
-		Predicate<Members.Method> usable = method -> filter.test(method.returnType()) && ExpressionCreator.hasRandomFor(method, vars);
+		Predicate<Members.Method> usable = method -> filter.test(method.returnType()) && this.expressions.canCall(method, vars);
 		for (EnumMethods declaration : this.creator.enumMethods()) {
 			List<Var> instances = instances(vars, declaration.type());
 			declaration.callable().stream().filter(usable).forEach(method -> {
@@ -56,7 +56,7 @@ final class EnumExpressions {
 		EnumMethods own = this.creator.constantBodyOf();
 		if (own != null) {
 			NestedClass implementation = own.implementation();
-			Stream.concat(own.callable().stream(), implementation == null ? Stream.of() : implementation.callableOn(implementation.type()).stream()).filter(usable)
+			Stream.concat(own.callable().stream(), implementation == null ? Stream.of() : implementation.callableOn(implementation.type()).stream()).map(this.creator::asOverridden).filter(usable)
 				.filter(method -> !this.creator.isHiddenInConstantBody(method.name())).forEach(method -> out.add(() ->
 				new MethodCallExpression("this", false, List.of(), method.name(), this.arguments(method, vars, depth), method.returnType(), false)));
 			if (this.creator.isDirectlyInConstantBody()) {
