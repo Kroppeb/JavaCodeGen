@@ -67,6 +67,8 @@
 # "stream" = 0.15
 # "ternary" = 0.3
 # "cast" = 0.3
+# A cast of a lambda or method reference to more than one type, `(Runnable & Serializable) () -> { }`.
+# "cast.intersection" = 0.02
 # A number of any type given to an Object or Number, `Number n = b ? 1 : 2.0`, and variables of type Number.
 # "number" = 1
 # A call of one of those methods.

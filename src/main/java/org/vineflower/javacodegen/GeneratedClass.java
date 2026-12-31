@@ -42,6 +42,7 @@ public record GeneratedClass(String name, long seed, int attempts, String source
 	public static String render(String name, long seed, Creator.GeneratedMethod method) {
 		LabelIds.reset();
 		StringBuilder builder = new StringBuilder();
+		builder.append("import java.io.Serializable;\n");
 		builder.append("import java.util.*;\n");
 		builder.append("import java.util.function.*;\n");
 		builder.append("import java.util.stream.*;\n");

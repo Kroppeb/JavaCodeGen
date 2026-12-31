@@ -155,6 +155,7 @@ class FeaturePresenceTest {
 			Arguments.of(Feature.STREAM, has(Tree.Kind.METHOD_INVOCATION, "(?s).*\\.<\\w+>map(ToObj)?\\(.*")),
 			Arguments.of(Feature.TERNARY, has(Tree.Kind.CONDITIONAL_EXPRESSION)),
 			Arguments.of(Feature.CAST, has(Tree.Kind.TYPE_CAST)),
+			Arguments.of(Feature.CAST_INTERSECTION, has(Tree.Kind.INTERSECTION_TYPE)),
 			Arguments.of(Feature.INSTANCEOF, has(Tree.Kind.INSTANCE_OF)),
 			Arguments.of(Feature.INSTANCEOF_PATTERN, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.INSTANCE_OF).stream()
 				.anyMatch(p -> ((InstanceOfTree) p.getLeaf()).getPattern() != null)),

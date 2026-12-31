@@ -659,10 +659,13 @@ public class ExpressionCreator {
 		if (this.canNestAnonymousClass()) {
 			options.addBody(Feature.ANONYMOUS, () -> this.createAnonymousClass(type, null, List.of(type), vars, depth, typed));
 		}
-		options.addBody(Feature.LAMBDA_VALUE, () -> this.createLambda(type, vars, depth));
+		options.addBody(Feature.LAMBDA_VALUE, () -> this.maybeIntersection(type, this.createLambda(type, vars, depth)));
 		List<Supplier<Expression>> references = this.methodReferences(type, vars, depth);
 		if (!references.isEmpty()) {
-			options.add(Feature.METHOD_REFERENCE, () -> this.pick(references).get());
+			options.add(Feature.METHOD_REFERENCE, () -> {
+				Expression reference = this.pick(references).get();
+				return this.isFunctionInCall(type) ? reference : this.maybeIntersection(type, reference);
+			});
 		}
 		options.add(0.1, () -> new LiteralExpression(type, null));
 	}
@@ -681,10 +684,10 @@ public class ExpressionCreator {
 		if (function == null) {
 			return;
 		}
-		options.addBody(Feature.LAMBDA_VALUE, () -> this.interfaces.cast(type, this.isolated(() -> this.createLambda(function, vars, depth)), typed));
+		options.addBody(Feature.LAMBDA_VALUE, () -> this.maybeCastFunction(type, this.isolated(() -> this.createLambda(function, vars, depth)), typed));
 		List<Supplier<Expression>> references = this.isolated(() -> this.methodReferences(function, vars, depth));
 		if (!references.isEmpty()) {
-			options.add(Feature.METHOD_REFERENCE, () -> this.interfaces.cast(type, this.pick(references).get(), typed));
+			options.add(Feature.METHOD_REFERENCE, () -> this.maybeCastFunction(type, this.pick(references).get(), typed));
 		}
 	}
 
@@ -718,6 +721,36 @@ public class ExpressionCreator {
 		List<T> out = new ArrayList<>();
 		this.creator.isolate(() -> out.add(generation.get()));
 		return out.get(0);
+	}
+
+	/**
+	 * @param typed whether it goes somewhere that has this type, so it doesn't need the cast
+	 */
+	private Expression maybeCastFunction(ClassType type, Expression function, boolean typed) {
+		return typed && this.random.nextInt(3) != 0 ? this.maybeIntersection(type, function) : this.castFunction(type, function);
+	}
+
+	private Expression castFunction(Type type, Expression function) {
+		Expression intersection = this.maybeIntersection(type, function);
+		return intersection == function ? new CastExpression(type, function) : intersection;
+	}
+
+	/**
+	 * @param function a lambda or method reference
+	 */
+	private Expression maybeIntersection(Type type, Expression function) {
+		if (!this.selector.maybe(Feature.CAST_INTERSECTION)) {
+			return function;
+		}
+		List<Type> types = new ArrayList<>(List.of(type));
+		int markers = this.random.nextInt(4);
+		if (markers != 0) {
+			types.add(this.random.nextInt(types.size() + 1), BasicType.SERIALIZABLE);
+		}
+		if (markers <= 1) {
+			types.add(this.random.nextInt(types.size() + 1), BasicType.CLONEABLE);
+		}
+		return new IntersectionCastExpression(type, types, function);
 	}
 
 	/**
@@ -1647,12 +1680,12 @@ public class ExpressionCreator {
 			.map(p -> this.createExpression(p, vars, depth - 1))
 			.toList();
 		LambdaExpression lambda = this.createLambda(type, vars, depth);
-		return new InstanceMethodInvocationExpression(new CastExpression(type, lambda), type.method(), arguments, type.returnType());
+		return new InstanceMethodInvocationExpression(this.castFunction(type, lambda), type.method(), arguments, type.returnType());
 	}
 
 	/**
 	 * When an argument is a ternary or switch with a lambda as one of its results, javac crashes on a method
-	 * reference elsewhere in it: in an assignment, in the block of a switch case, or in a guard.
+	 * reference elsewhere in it: in an assignment, in a cast, in the block of a switch case, or in a guard.
 	 */
 	private boolean isFunctionInCall(Type type) {
 		return type instanceof FunctionalType && (this.callNesting > 0 || this.selector.isInside(Feature.LIST_CALL) || this.selector.isInside(Feature.STREAM));
@@ -2119,7 +2152,7 @@ public class ExpressionCreator {
 			options.add(Feature.FUNCTIONAL_CALL, () -> this.callFunction(this.pick(functions), vars, DEFAULT_DEPTH));
 		}
 		options.addBody(Feature.RUN_LAMBDA, () -> new InstanceMethodInvocationExpression(
-			new CastExpression(FunctionalType.RUNNABLE, this.createLambda(FunctionalType.RUNNABLE, vars, DEFAULT_DEPTH)),
+			this.castFunction(FunctionalType.RUNNABLE, this.createLambda(FunctionalType.RUNNABLE, vars, DEFAULT_DEPTH)),
 			FunctionalType.RUNNABLE.method(), List.of(), null));
 		if (this.canNestAnonymousClass()) {
 			options.addBody(Feature.ANONYMOUS_CALL, () -> this.createAnonymousCall(this.random.nextBoolean()

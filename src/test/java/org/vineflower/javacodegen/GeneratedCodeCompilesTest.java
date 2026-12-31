@@ -27,7 +27,7 @@ class GeneratedCodeCompilesTest {
 			Arguments.of("java8", defaults.withJavaVersion(8)),
 			Arguments.of("java17", defaults.withJavaVersion(17)),
 			Arguments.of("boxed", defaults.withWeight(Feature.BOXED, 5)),
-			Arguments.of("functional", defaults.withWeight(Feature.FUNCTIONAL, 2)),
+			Arguments.of("functional", defaults.withWeight(Feature.FUNCTIONAL, 2).withWeight(Feature.CAST_INTERSECTION, 0.5)),
 			Arguments.of("generic", defaults.withWeight(Feature.GENERIC, 2).withWeight(Feature.FUNCTIONAL, 1)),
 			Arguments.of("generic-declarations", defaults.withWeight(Feature.GENERIC, 2).withWeight(Feature.METHOD_GENERIC, 4)
 				.withWeight(Feature.RECORD_GENERIC, 4).withWeight(Feature.METHOD, 4).withWeight(Feature.CALL, 3)),

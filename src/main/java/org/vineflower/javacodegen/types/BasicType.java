@@ -17,6 +17,8 @@ public record BasicType(String name) implements Type {
 	 * Of the type itself, which is the only way that a generated type implements it.
 	 */
 	public static final BasicType COMPARABLE = new BasicType("Comparable");
+	public static final BasicType SERIALIZABLE = new BasicType("Serializable");
+	public static final BasicType CLONEABLE = new BasicType("Cloneable");
 	public static final BasicType ELEMENT_TYPE = new BasicType("ElementType");
 
 	public static final BasicType THROWABLE = new BasicType("Throwable");

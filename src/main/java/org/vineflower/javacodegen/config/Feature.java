@@ -191,6 +191,8 @@ public enum Feature {
 	CONCAT("concat", Group.EXPRESSION, 1),
 	TERNARY("ternary", Group.EXPRESSION, 0.3),
 	CAST("cast", Group.EXPRESSION, 0.3),
+	// (Runnable & Serializable) () -> ..., of a lambda or method reference
+	CAST_INTERSECTION("cast.intersection", Group.MAYBE, 0.02),
 	// a number of any type as the value of an Object or Number, and variables of type Number; it shows which
 	// type a ternary or switch with results of several numeric types gets
 	NUMBER("number", Group.EXPRESSION, 1),

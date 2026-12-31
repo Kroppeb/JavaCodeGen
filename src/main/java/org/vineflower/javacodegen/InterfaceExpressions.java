@@ -78,13 +78,6 @@ final class InterfaceExpressions {
 	}
 
 	/**
-	 * @param typed whether it goes somewhere that has this type, so it doesn't need the cast
-	 */
-	Expression cast(ClassType type, Expression function, boolean typed) {
-		return typed && this.random.nextInt(3) != 0 ? function : new CastExpression(type, function);
-	}
-
-	/**
 	 * Leaves out the cast of some of the lambdas and method references. Only when there's one method to call, which isn't generic.
 	 */
 	void dropCasts(Members.Method method, List<Expression> arguments) {
