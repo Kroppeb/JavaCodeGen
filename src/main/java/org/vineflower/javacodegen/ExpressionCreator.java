@@ -122,7 +122,7 @@ public class ExpressionCreator {
 	/**
 	 * Whether it can be an element of a list like {@code List<? extends String>}.
 	 */
-	private static boolean hasCapturedType(Expression value) {
+	static boolean hasCapturedType(Expression value) {
 		return Boxing.anyResult(value, result -> result instanceof InstanceMethodInvocationExpression call && WildcardType.isIn(call.instance().type()));
 	}
 

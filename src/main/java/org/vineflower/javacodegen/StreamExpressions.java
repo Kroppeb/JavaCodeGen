@@ -1,11 +1,16 @@
 package org.vineflower.javacodegen;
 
+import org.jetbrains.annotations.Nullable;
 import org.vineflower.javacodegen.config.Feature;
+import org.vineflower.javacodegen.expression.AnonymousClassExpression;
 import org.vineflower.javacodegen.expression.CastExpression;
 import org.vineflower.javacodegen.expression.Expression;
 import org.vineflower.javacodegen.expression.InstanceMethodInvocationExpression;
+import org.vineflower.javacodegen.expression.LambdaExpression;
 import org.vineflower.javacodegen.expression.LiteralExpression;
 import org.vineflower.javacodegen.expression.StaticMethodInvocationExpression;
+import org.vineflower.javacodegen.expression.StaticTypes;
+import org.vineflower.javacodegen.expression.VariableExpression;
 import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.types.EnumType;
@@ -206,12 +211,27 @@ final class StreamExpressions {
 	}
 
 	/**
-	 * With its type argument, as javac could infer a narrower one from the function.
+	 * Without its type argument only where the function gives javac exactly that type.
 	 */
 	private Chain map(Type type, Chain chain, VarsEntry vars, int depth) {
-		FunctionalType function = chain.isInt() ? FunctionalType.intFunction(type) : FunctionalType.function(chain.element, type);
-		return new Chain(new InstanceMethodInvocationExpression(chain.stream, List.of(type), chain.isInt() ? "mapToObj" : "map",
-			List.of(this.function(function, vars, depth)), STREAM), type);
+		FunctionalType functional = chain.isInt() ? FunctionalType.intFunction(type) : FunctionalType.function(chain.element, type);
+		Expression function = this.function(functional, vars, depth);
+		boolean inferred = type.equals(resultOf(function)) && this.selector.maybe(Feature.CALL_INFERRED);
+		return new Chain(new InstanceMethodInvocationExpression(chain.stream, inferred ? List.of() : List.of(type), chain.isInt() ? "mapToObj" : "map",
+			List.of(function), STREAM), type);
+	}
+
+	/**
+	 * What javac infers for the result of the function, null when that isn't known.
+	 */
+	private static @Nullable Type resultOf(Expression function) {
+		if (function instanceof LambdaExpression lambda) {
+			Expression body = lambda.expressionBody();
+			Type result = body == null || ExpressionCreator.hasCapturedType(body) ? null : StaticTypes.ofInitializer(body);
+			return result instanceof PrimitiveTypes primitive ? primitive.box() : result;
+		}
+		boolean typed = function instanceof VariableExpression || function instanceof AnonymousClassExpression anonymous && !anonymous.diamond();
+		return typed && function.type() instanceof FunctionalType type ? type.typeArguments().get(type.typeArguments().size() - 1) : null;
 	}
 
 	private static FunctionalType predicate(Type element) {
