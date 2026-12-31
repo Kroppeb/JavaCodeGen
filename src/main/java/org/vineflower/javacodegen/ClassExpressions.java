@@ -15,6 +15,7 @@ import org.vineflower.javacodegen.types.FunctionalType;
 import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.types.TypeVariable;
 import org.vineflower.javacodegen.types.WildcardType;
+import org.vineflower.javacodegen.vars.FinalType;
 import org.vineflower.javacodegen.vars.Var;
 import org.vineflower.javacodegen.vars.VarsEntry;
 
@@ -74,7 +75,9 @@ final class ClassExpressions {
 		NestedClass outer = declaration.outer();
 		List<Supplier<Expression>> out = new ArrayList<>();
 		for (Var instance : instances(vars)) {
-			if (this.creator.declaration((ClassType) instance.type()).withSupertypes().anyMatch(supertype -> supertype == outer)) {
+			// javac rejects e.new Class1() for the parameter of a multi-catch: "unexpected type"
+			boolean multiCatch = instance.finalType() == FinalType.IMPLICIT_FINAL && !instance.isField();
+			if (!multiCatch && this.creator.declaration((ClassType) instance.type()).withSupertypes().anyMatch(supertype -> supertype == outer)) {
 				out.add(() -> this.expressions.read(instance));
 			}
 		}
