@@ -17,6 +17,7 @@ import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.IfTree;
 import com.sun.source.tree.LabeledStatementTree;
 import com.sun.source.tree.LambdaExpressionTree;
+import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.ReturnTree;
@@ -54,6 +55,7 @@ final class Reducer {
 	private static final Set<Tree.Kind> REPLACEABLE = Set.of(
 		Tree.Kind.METHOD_INVOCATION, Tree.Kind.CONDITIONAL_EXPRESSION, Tree.Kind.TYPE_CAST, Tree.Kind.PARENTHESIZED,
 		Tree.Kind.SWITCH_EXPRESSION, Tree.Kind.ARRAY_ACCESS, Tree.Kind.INSTANCE_OF, Tree.Kind.IDENTIFIER,
+		Tree.Kind.MEMBER_SELECT, Tree.Kind.NEW_CLASS, Tree.Kind.NEW_ARRAY, Tree.Kind.LAMBDA_EXPRESSION, Tree.Kind.MEMBER_REFERENCE,
 		Tree.Kind.PLUS, Tree.Kind.MINUS, Tree.Kind.MULTIPLY, Tree.Kind.DIVIDE, Tree.Kind.REMAINDER,
 		Tree.Kind.LEFT_SHIFT, Tree.Kind.RIGHT_SHIFT, Tree.Kind.UNSIGNED_RIGHT_SHIFT,
 		Tree.Kind.AND, Tree.Kind.OR, Tree.Kind.XOR, Tree.Kind.CONDITIONAL_AND, Tree.Kind.CONDITIONAL_OR,
@@ -261,7 +263,7 @@ final class Reducer {
 				if (target) {
 					return;
 				}
-				if (tree instanceof IdentifierTree) {
+				if (tree instanceof IdentifierTree || tree instanceof MemberSelectTree) {
 					Element element = parsed.trees().getElement(path);
 					// only variables: a type name like String in String.valueOf has a type too
 					if (element == null || !element.getKind().isVariable()) {
@@ -348,6 +350,7 @@ final class Reducer {
 			case LONG -> "0L";
 			case FLOAT -> "0F";
 			case DOUBLE -> "0.0";
+			case DECLARED, ARRAY, TYPEVAR -> "null";
 			default -> null;
 		};
 	}
