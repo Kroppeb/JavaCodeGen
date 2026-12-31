@@ -49,11 +49,13 @@ public sealed interface Pattern {
 
 	/**
 	 * {@code Point(int x, var y)}
+	 *
+	 * @param inferred whether to leave out the type arguments of a generic record
 	 */
-	record Deconstruction(RecordType type, List<Pattern> components) implements Pattern {
+	record Deconstruction(RecordType type, boolean inferred, List<Pattern> components) implements Pattern {
 		@Override
 		public void javaLike(StringBuilder builder) {
-			this.type.javaLike(builder);
+			builder.append(this.inferred ? this.type.name() : this.type.toJava());
 			builder.append('(');
 			for (int i = 0; i < this.components.size(); i++) {
 				if (i > 0) {

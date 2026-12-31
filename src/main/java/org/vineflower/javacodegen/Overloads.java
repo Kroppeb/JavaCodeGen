@@ -40,7 +40,7 @@ final class Overloads {
 	 */
 	static boolean isSupported(Type parameter) {
 		Type base = parameter instanceof ArrayType array ? array.base() : parameter;
-		return base instanceof PrimitiveTypes || base instanceof PrimitiveTypes.Boxed || base instanceof BasicType || base instanceof EnumType || base instanceof SealedType
+		return base instanceof PrimitiveTypes || base instanceof PrimitiveTypes.Boxed || base instanceof BasicType || base instanceof EnumType || base instanceof SealedType sealed && !sealed.isGeneric()
 			|| base instanceof RecordType record && !record.isGeneric() || base instanceof ClassType declared && !declared.isGeneric()
 			|| parameter instanceof TypeVariable;
 	}

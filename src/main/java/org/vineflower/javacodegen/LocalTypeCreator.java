@@ -7,7 +7,6 @@ import org.vineflower.javacodegen.statement.ExpressionStatement;
 import org.vineflower.javacodegen.statement.LocalTypeStatement;
 import org.vineflower.javacodegen.statement.Statement;
 import org.vineflower.javacodegen.types.RecordType;
-import org.vineflower.javacodegen.types.SealedType;
 import org.vineflower.javacodegen.vars.VarsEntry;
 
 import java.util.ArrayList;
@@ -127,12 +126,12 @@ final class LocalTypeCreator {
 	}
 
 	private LocalTypeStatement.Declaration declareRecord() {
-		// it can't implement the sealed interface
-		SealedType sealed = this.members.sealed();
-		this.members.setSealed(null);
+		// it can't implement a sealed interface
+		boolean sealedUsable = this.members.isSealedUsable();
+		this.members.setSealedUsable(false);
 		List<RecordType> types = new ArrayList<>();
-		this.creator.inStaticType(() -> types.add(this.creator.createRecord(false)));
-		this.members.setSealed(sealed);
+		this.creator.inStaticType(() -> types.add(this.creator.createRecord(null)));
+		this.members.setSealedUsable(sealedUsable);
 		RecordType type = types.get(0);
 		List<Members.RecordBody> bodies = new ArrayList<>();
 		Runnable constructor = () -> bodies.add(this.creator.createRecordBody(type));

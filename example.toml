@@ -122,6 +122,9 @@
 # "sealed" = 0.5  # Java 17+
 # A method in that interface, which each of them implements.
 # "sealed.method" = 1  # Java 17+
+# Another one with type parameters, which some records pass on and others fix: `implements Sealed2<T>` and
+# `implements Sealed2<String>`. Only with "generic".
+# "sealed.generic" = 0.3  # Java 17+
 # Another nested class, up to 3, used as a type like the others.
 # "class" = 0.8
 # An inner class, which can use the instance of the outer class, rather than a static class.

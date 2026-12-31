@@ -58,6 +58,8 @@ public enum Feature {
 	SEALED("sealed", Group.MAYBE, 0.5, 17),
 	// a method in that interface
 	SEALED_METHOD("sealed.method", Group.MAYBE, 1),
+	// another sealed interface, with type parameters; only with generic
+	SEALED_GENERIC("sealed.generic", Group.MAYBE, 0.3, 17),
 	// another nested class, up to three
 	CLASS("class", Group.MAYBE, 0.8),
 	// an inner class, which has an instance of the outer one, against a static class

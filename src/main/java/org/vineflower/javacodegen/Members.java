@@ -38,6 +38,8 @@ public final class Members {
 	private final Map<Method, Scope> bodies = new HashMap<>();
 	private final Map<RecordType, RecordBody> recordBodies = new HashMap<>();
 	private @Nullable SealedType sealed;
+	private @Nullable SealedType genericSealed;
+	private boolean sealedUsable = false;
 	private final Map<Type, Expression> implementations = new HashMap<>();
 
 	/**
@@ -280,15 +282,35 @@ public final class Members {
 		return this.enums.stream().map(Enum::methods).toList();
 	}
 
-	void setSealed(@Nullable SealedType type) {
+	void setSealed(@Nullable SealedType type, @Nullable SealedType generic) {
 		this.sealed = type;
+		this.genericSealed = generic;
+		this.sealedUsable = true;
+	}
+
+	void setSealedUsable(boolean usable) {
+		this.sealedUsable = usable;
+	}
+
+	/**
+	 * Whether the code being generated can use the sealed interfaces, if there are any.
+	 */
+	boolean isSealedUsable() {
+		return this.sealedUsable;
 	}
 
 	/**
 	 * The sealed interface that some of the records and enums implement, or null.
 	 */
 	@Nullable SealedType sealed() {
-		return this.sealed;
+		return this.sealedUsable ? this.sealed : null;
+	}
+
+	/**
+	 * The declaration of the one with type parameters, or null.
+	 */
+	@Nullable SealedType genericSealed() {
+		return this.sealedUsable ? this.genericSealed : null;
 	}
 
 	/**
@@ -415,6 +437,9 @@ public final class Members {
 	void javaLike(StringBuilder builder, String indentation) {
 		if (this.sealed != null) {
 			this.sealed.declarationJavaLike(builder, indentation);
+		}
+		if (this.genericSealed != null) {
+			this.genericSealed.declarationJavaLike(builder, indentation);
 		}
 		this.enums.forEach(declaration -> declaration.javaLike(this.implementation(declaration.type()), builder, indentation));
 		for (RecordType type : this.records) {

@@ -124,6 +124,7 @@ class FeaturePresenceTest {
 					.anyMatch(v -> "Sealed1".equals(String.valueOf(v.getType())) && ((SwitchTree) p.getLeaf()).getExpression().toString().equals("(" + v.getName() + ")")))),
 			Arguments.of(Feature.SEALED_METHOD, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.METHOD_INVOCATION).stream()
 				.anyMatch(p -> ((MethodInvocationTree) p.getLeaf()).getMethodSelect().toString().endsWith(".value"))),
+			Arguments.of(Feature.SEALED_GENERIC, has(Tree.Kind.SWITCH_EXPRESSION, "(?s)switch \\(\\(Sealed2<.*")),
 			Arguments.of(Feature.RECORD_PATTERN, has(Tree.Kind.DECONSTRUCTION_PATTERN)),
 			Arguments.of(Feature.NUMBER, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.VARIABLE).stream()
 				.map(p -> (VariableTree) p.getLeaf())
@@ -224,6 +225,8 @@ class FeaturePresenceTest {
 			config = config.withWeight(Feature.SWITCH_EXPRESSION, 2);
 		} else if (feature == Feature.SEALED) {
 			config = config.withWeight(Feature.SWITCH, 5).withWeight(Feature.SWITCH_PATTERN, 5);
+		} else if (feature == Feature.SEALED_GENERIC) {
+			config = config.withWeight(Feature.GENERIC, 1).withWeight(Feature.SWITCH_EXPRESSION, 2);
 		} else if (feature == Feature.SEALED_METHOD) {
 			config = config.withWeight(Feature.SEALED, 5);
 		} else if (feature == Feature.ENUM_FIELD || feature == Feature.ENUM_METHOD || feature == Feature.ENUM_BODY) {

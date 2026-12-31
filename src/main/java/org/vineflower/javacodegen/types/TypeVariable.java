@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * A type parameter of a generated method, record or class.
@@ -24,6 +25,10 @@ public record TypeVariable(String name, Bound bound) implements Type {
 		public boolean isComparable() {
 			return this == COMPARABLE || this == NUMBER_AND_COMPARABLE;
 		}
+	}
+
+	public static List<TypeVariable> unbounded(String... names) {
+		return Stream.of(names).map(name -> new TypeVariable(name, Bound.NONE)).toList();
 	}
 
 	/**
@@ -86,7 +91,10 @@ public record TypeVariable(String name, Bound bound) implements Type {
 			return ArrayType.ofDepth(substitute(array.base(), values), array.depth());
 		} else if (type instanceof RecordType record && record.isGeneric()) {
 			return new RecordType(record.name(), substitute(record.typeArguments(), values), record.components().stream()
-				.map(component -> new RecordType.Component(component.name(), substitute(component.type(), values))).toList(), record.parent(), record.supertypes());
+				.map(component -> new RecordType.Component(component.name(), substitute(component.type(), values))).toList(),
+				record.parent() == null ? null : (SealedType) substitute(record.parent(), values), record.supertypes());
+		} else if (type instanceof SealedType sealed && sealed.isGeneric()) {
+			return sealed.withTypeArguments(substitute(sealed.typeArguments(), values));
 		} else if (type instanceof ClassType declared && declared.isGeneric()) {
 			return declared.withTypeArguments(substitute(declared.typeArguments(), values));
 		} else if (type instanceof FunctionalType function && !function.typeArguments().isEmpty()) {
@@ -140,6 +148,8 @@ public record TypeVariable(String name, Bound bound) implements Type {
 			return record.typeArguments();
 		} else if (type instanceof ClassType declared) {
 			return declared.typeArguments();
+		} else if (type instanceof SealedType sealed) {
+			return sealed.typeArguments();
 		} else if (type instanceof WildcardType wildcard) {
 			return wildcard.bound() == null ? List.of() : List.of(wildcard.bound());
 		}
@@ -151,6 +161,8 @@ public record TypeVariable(String name, Bound bound) implements Type {
 			return record.name();
 		} else if (type instanceof ClassType declared) {
 			return declared.name();
+		} else if (type instanceof SealedType sealed) {
+			return sealed.name();
 		} else if (type instanceof WildcardType wildcard) {
 			return wildcard.kind().name();
 		}

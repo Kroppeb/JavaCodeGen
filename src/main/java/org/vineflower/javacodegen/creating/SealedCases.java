@@ -54,6 +54,7 @@ public final class SealedCases {
 	private record Case(List<Cover> covers, boolean guarded) {
 	}
 
+	private final SealedType type;
 	private final boolean recordPatterns;
 	private final FeatureSelector selector;
 	private final ExpressionCreator expressions;
@@ -68,6 +69,7 @@ public final class SealedCases {
 	 * @param guards         whether patterns can have guards
 	 */
 	public SealedCases(SealedType type, boolean withDefault, boolean recordPatterns, boolean guards, FeatureSelector selector, ExpressionCreator expressions) {
+		this.type = type;
 		this.recordPatterns = recordPatterns;
 		this.selector = selector;
 		this.expressions = expressions;
@@ -110,10 +112,11 @@ public final class SealedCases {
 	private List<Cover> split(Type type, int depth, boolean topLevel) {
 		List<Cover> out = new ArrayList<>();
 		if (type instanceof SealedType sealed && (topLevel || depth > 0)) {
-			List<Type> permitted = new ArrayList<>(sealed.permitted());
+			List<Type> permitted = new ArrayList<>(sealed.testable());
 			Collections.shuffle(permitted, this.random);
-			boolean rest = permitted.size() > 1 && this.random.nextInt(4) == 0;
-			int count = rest ? 1 + this.random.nextInt(permitted.size() - 1) : permitted.size();
+			boolean incomplete = permitted.size() < sealed.permitted().size();
+			boolean rest = incomplete || permitted.size() > 1 && this.random.nextInt(4) == 0;
+			int count = rest ? 1 + this.random.nextInt(incomplete ? permitted.size() : permitted.size() - 1) : permitted.size();
 			for (Type member : permitted.subList(0, count)) {
 				out.addAll(this.split(member, depth - 1, topLevel));
 			}
@@ -125,8 +128,8 @@ public final class SealedCases {
 			if (out.size() > MAX_RECORD_PATTERNS) {
 				out.clear();
 			}
-		} else if (type instanceof EnumType declared && topLevel && this.random.nextBoolean()) {
-			// only a case label can be a constant, not a pattern in a record pattern
+		} else if (type instanceof EnumType declared && topLevel && this.type.equals(declared.parent()) && this.random.nextBoolean()) {
+			// only a case label can be a constant, not a pattern in a record pattern; and only one that is sure to have the type of the selector
 			declared.constants().forEach(constant -> out.add(new Constant(declared, constant)));
 			Collections.shuffle(out, this.random);
 		}
@@ -195,7 +198,7 @@ public final class SealedCases {
 
 	private Pattern pattern(Cover cover, boolean topLevel, boolean canBeUnnamed, VarsEntry names, FinalType bindingsFinal, List<Var> bindings) {
 		if (cover instanceof Components components) {
-			return new Pattern.Deconstruction(components.type,
+			return new Pattern.Deconstruction(components.type, this.expressions.chooseInferred(components.type),
 				components.components.stream().map(component -> this.pattern(component, false, canBeUnnamed, names, bindingsFinal, bindings)).toList());
 		}
 		Type type = ((Everything) cover).type;

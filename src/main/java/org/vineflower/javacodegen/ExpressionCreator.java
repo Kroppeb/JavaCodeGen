@@ -466,10 +466,10 @@ public class ExpressionCreator {
 			}
 		} else if (type instanceof SealedType sealed) {
 			// without room for more values in it, only those that don't need another one of the interface
-			List<Type> members = sealed.permitted().stream()
-				.filter(member -> depth > 0 || !sealed.isNeededFor(member))
+			List<Type> members = sealed.implementations().stream()
+				.filter(member -> depth > 0 || !SealedType.isNeededFor(member))
 				// not in the members of records
-				.filter(member -> this.creator.sealed() != null || !(member instanceof RecordType)).toList();
+				.filter(member -> this.creator.isSealedUsable() || !(member instanceof RecordType)).toList();
 			if (!members.isEmpty()) {
 				options.add(2, () -> this.createExpression(this.pick(members), vars, depth - 1));
 			}
@@ -546,11 +546,11 @@ public class ExpressionCreator {
 		if (!constants.isEmpty()) {
 			options.add(0.5, () -> new VariableExpression(this.pick(constants)));
 		}
-		SealedType sealedType = this.creator.sealed();
-		if (sealedType != null && sealedType.method() != null && sealedType.method().returnType().equals(type)) {
-			List<Var> receivers = readable(vars, t -> t.equals(sealedType) || sealedType.equals(SealedType.parentOf(t)));
+		if (this.creator.isSealedUsable()) {
+			List<Var> receivers = readable(vars, t -> sealedMethod(t) instanceof SealedType.Method method && method.returnType().equals(type));
 			if (!receivers.isEmpty()) {
-				options.add(1, () -> new InstanceMethodInvocationExpression(this.read(this.pick(receivers)), sealedType.method().name(), List.of(), type));
+				Var receiver = this.pick(receivers);
+				options.add(1, () -> new InstanceMethodInvocationExpression(this.read(receiver), sealedMethod(receiver.type()).name(), List.of(), type));
 			}
 		}
 
@@ -1069,6 +1069,14 @@ public class ExpressionCreator {
 		return expression.type() == type ? expression : new CastExpression(type, expression);
 	}
 
+	/**
+	 * The method that a value of this type has from the sealed interface, or null.
+	 */
+	private static SealedType.@Nullable Method sealedMethod(Type type) {
+		SealedType sealed = type instanceof SealedType itself ? itself : SealedType.parentOf(type);
+		return sealed == null ? null : sealed.method();
+	}
+
 	private Expression createInstanceof(VarsEntry vars, int depth) {
 		List<Var> genericRecords = readable(vars, t -> t instanceof RecordType record && record.isGeneric());
 		if (!genericRecords.isEmpty() && this.javaVersion() >= 21 && this.random.nextInt(3) == 0
@@ -1078,9 +1086,9 @@ public class ExpressionCreator {
 		}
 
 		List<Var> sealed = readable(vars, SealedType.class::isInstance);
-		if (!sealed.isEmpty() && this.creator.sealed() != null && this.random.nextInt(3) == 0) {
+		if (!sealed.isEmpty() && this.creator.isSealedUsable() && this.random.nextInt(3) == 0) {
 			Var var = this.pick(sealed);
-			return this.createInstanceof(this.read(var), this.pick(((SealedType) var.type()).permitted()), vars, depth);
+			return this.createInstanceof(this.read(var), this.pick(((SealedType) var.type()).testable()), vars, depth);
 		}
 
 		List<Var> instances = readable(vars, t -> t instanceof ClassType declared && !this.typeCreator.plainSubclasses(declared).isEmpty());
@@ -1367,6 +1375,15 @@ public class ExpressionCreator {
 	}
 
 	/**
+	 * Whether a pattern of this record leaves out its type arguments. In the record itself, javac doesn't infer those that
+	 * are its own type parameters, and one of a method or class can have the same name.
+	 */
+	public boolean chooseInferred(RecordType record) {
+		return record.isGeneric() && this.typeCreator.typeVariables().stream().noneMatch(variable -> TypeVariable.isIn(record, variable))
+			&& this.selector.maybe(Feature.CALL_INFERRED);
+	}
+
+	/**
 	 * @param names    gives the bindings their names
 	 * @param bindings receives the variables the pattern declares
 	 */
@@ -1374,7 +1391,7 @@ public class ExpressionCreator {
 		List<Pattern> components = new ArrayList<>();
 		for (RecordType.Component component : record.components()) {
 			// a narrower type doesn't match every value
-			Type type = component.type() instanceof SealedType sealed && this.creator.sealed() != null && this.random.nextBoolean() ? this.pick(sealed.permitted()) : component.type();
+			Type type = component.type() instanceof SealedType sealed && this.creator.isSealedUsable() && this.random.nextBoolean() ? this.pick(sealed.testable()) : component.type();
 			if (type instanceof RecordType nested && bindings.size() < MAX_NESTED_BINDINGS && this.selector.maybe(Feature.RECORD_PATTERN)) {
 				components.add(this.createRecordPattern(nested, names, bindingsFinal, bindings));
 			} else if (this.selector.maybe(Feature.UNNAMED)) {
@@ -1388,7 +1405,7 @@ public class ExpressionCreator {
 				components.add(new Pattern.Binding(var, type == component.type() && this.random.nextInt(3) == 0));
 			}
 		}
-		return new Pattern.Deconstruction(record, components);
+		return new Pattern.Deconstruction(record, this.chooseInferred(record), components);
 	}
 
 	// after a record pattern, javac 21 takes the > in `when (a > b)`, `when super.a > b` and `when super.a ->` for the end of type arguments; 25 doesn't
@@ -1431,6 +1448,15 @@ public class ExpressionCreator {
 	 * A value to switch on, with exactly this type.
 	 */
 	public Expression createSelector(Type type, VarsEntry vars, int depth) {
+		if (type instanceof SealedType sealed && sealed.isGeneric()) {
+			List<Var> values = readable(vars, type::equals);
+			if (!values.isEmpty() && this.random.nextInt(3) != 0) {
+				return this.read(this.pick(values));
+			}
+			// a cast doesn't decide the type arguments that javac infers for a diamond
+			List<RecordType> records = sealed.implementations().stream().filter(RecordType.class::isInstance).map(RecordType.class::cast).toList();
+			return new CastExpression(type, this.createRecord(this.pick(records), vars, depth, false));
+		}
 		Expression value = this.createExpression(type, vars, depth);
 		return type.equals(StaticTypes.ofInitializer(value)) && !hasCapturedType(value) ? value : new CastExpression(type, value);
 	}
@@ -1443,8 +1469,8 @@ public class ExpressionCreator {
 		// selector
 		Type selectorType;
 		Expression selector;
-		SealedType sealed = this.selector.canChoose(Feature.SWITCH_PATTERN) ? this.creator.sealed() : null;
-		List<Var> candidates = readable(vars, t -> t == BasicType.STRING || EnumType.isEnum(t) || t.equals(sealed)
+		boolean sealed = this.selector.canChoose(Feature.SWITCH_PATTERN) && this.creator.isSealedUsable();
+		List<Var> candidates = readable(vars, t -> t == BasicType.STRING || EnumType.isEnum(t) || sealed && t instanceof SealedType
 			|| this.usableAs(t) instanceof PrimitiveTypes p && p.promotesToInt());
 		if (!candidates.isEmpty() && this.random.nextInt(4) != 0) {
 			Var var = this.pick(candidates);
@@ -1452,11 +1478,11 @@ public class ExpressionCreator {
 			selector = this.read(var);
 		} else {
 			List<Type> types = new ArrayList<>(List.of(PrimitiveTypes.INT, PrimitiveTypes.CHAR, BasicType.STRING, this.typeCreator.createEnumType()));
-			if (sealed != null) {
-				types.add(sealed);
+			if (sealed) {
+				types.addAll(this.typeCreator.createSealedTypes());
 			}
 			selectorType = this.pick(types);
-			if (EnumType.isEnum(selectorType) || selectorType.equals(sealed)) {
+			if (EnumType.isEnum(selectorType) || selectorType instanceof SealedType) {
 				selector = this.createSelector(selectorType, vars, depth - 1);
 			} else {
 				selector = this.createExpression(selectorType, vars, depth - 1);
@@ -1476,8 +1502,8 @@ public class ExpressionCreator {
 			if (selectorType instanceof EnumType && this.selector.maybe(Feature.SWITCH_EXPRESSION_EXHAUSTIVE)) {
 				return new SwitchExpression(selector, this.createExhaustiveCases(selectorType, type, frozen, depth), type);
 			}
-			if (selectorType instanceof SealedType) {
-				return new SwitchExpression(selector, this.createSealedCases(sealed, type, frozen, depth, recordPatterns), type);
+			if (selectorType instanceof SealedType switched) {
+				return new SwitchExpression(selector, this.createSealedCases(switched, type, frozen, depth, recordPatterns), type);
 			}
 			for (int i = 0; i < caseCount; i++) {
 				List<Expression> labels = new ArrayList<>();

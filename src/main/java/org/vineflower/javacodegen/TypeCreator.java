@@ -57,6 +57,10 @@ public final class TypeCreator {
 			if (!generic.isEmpty() && this.random.nextInt(3) == 0) {
 				return this.withTypeArguments(this.pick(generic));
 			}
+			SealedType sealed = this.members.genericSealed();
+			if (sealed != null && this.random.nextInt(3) == 0) {
+				return this.withTypeArguments(sealed);
+			}
 			List<ClassType> genericClasses = this.members.classes().stream().filter(declaration -> !declaration.isReifiable()).map(NestedClass::type).toList();
 			if (!genericClasses.isEmpty() && this.random.nextInt(3) == 0) {
 				return this.withTypeArguments(this.pick(genericClasses));
@@ -162,6 +166,9 @@ public final class TypeCreator {
 		if (this.members.sealed() != null && this.random.nextInt(8) == 0) {
 			return this.members.sealed();
 		}
+		if (this.members.genericSealed() != null && nesting > 0 && this.random.nextInt(8) == 0) {
+			return this.withTypeArguments(this.members.genericSealed(), nesting - 1);
+		}
 		List<ClassType> classes = this.classes().filter(type -> nesting > 0 || !type.isGeneric()).toList();
 		if (!classes.isEmpty() && this.random.nextInt(8) == 0) {
 			return this.withTypeArguments(this.pick(classes), nesting - 1);
@@ -229,6 +236,34 @@ public final class TypeCreator {
 
 	private ClassType withTypeArguments(ClassType declaration, int nesting) {
 		return declaration.withTypeArguments(declaration.typeParameters().stream().map(parameter -> this.createTypeArgumentFor(parameter, nesting)).toList());
+	}
+
+	SealedType withTypeArguments(SealedType declaration) {
+		return this.withTypeArguments(declaration, MAX_NESTING);
+	}
+
+	/**
+	 * Often one that a record or enum implements it with, as only those can have more than the generic records as their values.
+	 */
+	private SealedType withTypeArguments(SealedType declaration, int nesting) {
+		List<Type> implementing = declaration.declaredPermitted();
+		SealedType implemented = implementing.isEmpty() ? declaration : SealedType.parentOf(this.pick(implementing));
+		List<Type> arguments = new ArrayList<>();
+		for (Type argument : implemented.typeArguments()) {
+			arguments.add(argument instanceof TypeVariable || this.random.nextInt(4) == 0 ? this.createValueTypeArgument(nesting) : argument);
+		}
+		return declaration.withTypeArguments(arguments);
+	}
+
+	/**
+	 * The sealed interfaces of the class, a generic one with random type arguments.
+	 */
+	List<SealedType> createSealedTypes() {
+		List<SealedType> out = new ArrayList<>(Stream.ofNullable(this.members.sealed()).toList());
+		if (this.members.genericSealed() != null) {
+			out.add(this.withTypeArguments(this.members.genericSealed()));
+		}
+		return out;
 	}
 
 	private Stream<ClassType> classes() {
@@ -344,12 +379,14 @@ public final class TypeCreator {
 		List<Type> out = new ArrayList<>(parameters);
 		List<RecordType> generic = this.records.stream().filter(RecordType::isGeneric)
 			.filter(record -> record.typeArguments().stream().allMatch(parameter -> parameters.stream().anyMatch(((TypeVariable) parameter)::accepts))).toList();
+		SealedType sealed = this.members.genericSealed();
 		while (out.size() < count) {
 			if (!generic.isEmpty() && this.random.nextInt(4) == 0) {
 				RecordType nested = this.pick(generic);
 				out.add(nested.withTypeArguments(nested.typeArguments().stream().map(parameter -> (Type) this.pick(parameters.stream().filter(((TypeVariable) parameter)::accepts).toList())).toList()));
 			} else {
-				out.add(this.random.nextInt(3) == 0 ? this.pick(parameters) : this.createComponentType());
+				out.add(this.random.nextInt(3) == 0 ? this.pick(parameters) : sealed != null && this.random.nextInt(3) == 0
+					? sealed.withTypeArguments(sealed.typeParameters().stream().map(parameter -> (Type) this.pick(parameters)).toList()) : this.createComponentType());
 			}
 		}
 		Collections.shuffle(out, this.random);

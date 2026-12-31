@@ -334,14 +334,26 @@ public class Creator {
 
 	private static final Feature[] SWITCH_KINDS = {Feature.SWITCH_STRING, Feature.SWITCH_INT, Feature.SWITCH_ENUM, Feature.SWITCH_PATTERN};
 
-	private SwitchContext switchContext(Feature kind) {
+	/**
+	 * Those of the variables, otherwise any.
+	 */
+	private List<SealedType> sealedTypes(VarsEntry vars) {
+		List<SealedType> out = this.members.isSealedUsable()
+			? ExpressionCreator.readable(vars, SealedType.class::isInstance).stream().map(var -> (SealedType) var.type()).toList() : List.of();
+		return out.isEmpty() || this.random.nextInt(4) == 0 ? this.typeCreator.createSealedTypes() : out;
+	}
+
+	private SwitchContext switchContext(Feature kind, VarsEntry vars) {
 		return switch (kind) {
 			case SWITCH_STRING -> new StringSwitchContext();
 			case SWITCH_INT -> new IntegralSwitchContext(this.selector.canChoose(Feature.BOXED));
 			case SWITCH_ENUM -> new EnumSwitchContext(this.expressionCreator, this.typeCreator.createEnumType());
-			case SWITCH_PATTERN -> this.members.sealed() != null && this.random.nextBoolean()
-				? new SealedSwitchContext(this.members.sealed(), this.selector, this.expressionCreator)
-				: new PatternSwitchContext(this.selector, this.typeCreator.disjointTypes());
+			case SWITCH_PATTERN -> {
+				List<SealedType> sealed = this.sealedTypes(vars);
+				yield !sealed.isEmpty() && this.random.nextBoolean()
+					? new SealedSwitchContext(sealed.get(this.random.nextInt(sealed.size())), this.selector, this.expressionCreator)
+					: new PatternSwitchContext(this.selector, this.typeCreator.disjointTypes());
+			}
 			default -> throw new IllegalStateException();
 		};
 	}
@@ -349,7 +361,7 @@ public class Creator {
 	private Statement createSwitchStatement(boolean completesNormally, Context context, Params params, VarsEntry inVars) {
 		Feature kind = this.selector.choose(SWITCH_KINDS);
 		try (var ignored = this.selector.enter(kind)) {
-			return this.createSwitchStatement(this.switchContext(kind), completesNormally, context, params, inVars);
+			return this.createSwitchStatement(this.switchContext(kind, inVars), completesNormally, context, params, inVars);
 		}
 	}
 
@@ -1028,23 +1040,35 @@ public class Creator {
 		Params params = this.params(this.config.size());
 		Context context = new Context(this.typeCreator, this.expressionCreator, this.selector, params, true, null);
 
-		SealedType sealed = this.selector.maybe(Feature.SEALED) ? new SealedType("Sealed1", this.random.nextBoolean()) : null;
+		SealedType sealed = this.selector.maybe(Feature.SEALED) ? new SealedType("Sealed1", List.of(), this.random.nextBoolean()) : null;
+		SealedType genericSealed = this.selector.canChoose(Feature.GENERIC) && this.selector.maybe(Feature.SEALED_GENERIC)
+			? new SealedType("Sealed2", this.random.nextInt(3) == 0 ? TypeVariable.unbounded("T", "U") : TypeVariable.unbounded("T"), this.random.nextBoolean()) : null;
 		while (this.members.enums().size() < MAX_ENUMS && this.selector.maybe(Feature.ENUM)) {
-			this.members.add(this.createEnum(sealed));
+			this.members.add(this.createEnum(genericSealed != null && this.random.nextInt(3) == 0 ? this.fixTypeArguments(genericSealed) : sealed));
 		}
 		// the arguments of an enum's constants can't use the interface: that has the constants themselves as its values
-		this.members.setSealed(sealed);
+		this.members.setSealed(sealed, genericSealed);
 		while (this.members.records().size() < MAX_RECORDS && this.selector.maybe(Feature.RECORD)) {
-			this.members.add(this.createRecord(false));
+			this.members.add(this.createRecord(null));
 		}
 		if (sealed != null) {
 			while (sealed.permitted().size() < MIN_PERMITTED) {
-				this.members.add(this.createRecord(true));
+				this.members.add(this.createRecord(sealed));
+			}
+		}
+		if (genericSealed != null) {
+			// one of them for any type arguments, so there's always a value
+			this.members.add(this.createGenericSealedRecord(genericSealed, false));
+			while (genericSealed.permitted().size() < MIN_PERMITTED) {
+				this.members.add(this.createGenericSealedRecord(genericSealed, this.random.nextBoolean()));
 			}
 		}
 		this.createRecordBodies();
 		if (sealed != null && this.selector.maybe(Feature.SEALED_METHOD)) {
-			this.createSealedMethod(sealed);
+			this.createSealedMethod(sealed, "value");
+		}
+		if (genericSealed != null && this.selector.maybe(Feature.SEALED_METHOD)) {
+			this.createSealedMethod(genericSealed, "genericValue");
 		}
 		this.declareClasses();
 		this.members.classes().forEach(this::maybeMakeAbstract);
@@ -1185,20 +1209,27 @@ public class Creator {
 	/**
 	 * Implements it everywhere before anything can call it, so it can't end up calling itself.
 	 */
-	private void createSealedMethod(SealedType sealed) {
+	private void createSealedMethod(SealedType sealed, String name) {
 		this.inStatic = true;
-		Type returnType = this.random.nextInt(4) == 0 ? BasicType.STRING : this.typeCreator.createPrimitiveType();
-		for (Type type : sealed.permitted()) {
+		Type returnType = sealed.isGeneric() && this.random.nextInt(3) != 0 ? sealed.typeArguments().get(this.random.nextInt(sealed.typeArguments().size()))
+			: this.random.nextInt(4) == 0 ? BasicType.STRING : this.typeCreator.createPrimitiveType();
+		// not set yet: the implementations can't call it
+		SealedType.Method method = new SealedType.Method(name, returnType);
+		for (Type type : sealed.declaredPermitted()) {
 			List<RecordType.Component> fields = type instanceof RecordType record ? record.components() : ((EnumType) type).fields();
 			VarsEntry vars = new VarsEntry();
 			fields.forEach(field -> vars.create(new Var(field.name(), field.type(), FinalType.IMPLICIT_FINAL), true));
-			this.members.implement(type, this.expressionCreator.createExpression(returnType, vars.freeze()));
+			if (type instanceof RecordType record) {
+				this.typeCreator.setTypeVariables(record.typeArguments().stream().map(TypeVariable.class::cast).toList());
+			}
+			this.members.implement(type, this.expressionCreator.createExpression(SealedType.parentOf(type).returnTypeOf(method), vars.freeze()));
+			this.typeCreator.setTypeVariables(List.of());
 		}
-		sealed.setMethod(new SealedType.Method("value", returnType));
+		sealed.setMethod(method);
 	}
 
-	@Nullable SealedType sealed() {
-		return this.members.sealed();
+	boolean isSealedUsable() {
+		return this.members.isSealedUsable();
 	}
 
 	/**
@@ -1257,10 +1288,52 @@ public class Creator {
 	}
 
 	/**
-	 * @param permitted whether it has to implement the sealed interface
+	 * Implements the generic sealed interface with a type for each of its type parameters.
 	 */
-	RecordType createRecord(boolean permitted) {
-		List<TypeVariable> typeParameters = permitted ? List.of() : this.createTypeParameters(Feature.RECORD_GENERIC);
+	private SealedType fixTypeArguments(SealedType declaration) {
+		return declaration.withTypeArguments(declaration.typeParameters().stream().map(parameter -> this.createFixedTypeArgument()).toList());
+	}
+
+	/**
+	 * Only of these few, so that different records and variables often have the same one.
+	 */
+	private Type createFixedTypeArgument() {
+		return this.selector.canChoose(Feature.BOXED) && this.random.nextBoolean() ? (this.random.nextBoolean() ? PrimitiveTypes.INT : PrimitiveTypes.LONG).box() : BasicType.STRING;
+	}
+
+	/**
+	 * A record that implements the generic sealed interface.
+	 *
+	 * @param fixed whether some type parameters of the interface get a type, rather than all of them one of the record
+	 */
+	private RecordType createGenericSealedRecord(SealedType sealed, boolean fixed) {
+		List<Type> arguments = new ArrayList<>(sealed.typeArguments());
+		if (fixed) {
+			int first = this.random.nextInt(arguments.size());
+			for (int i = 0; i < arguments.size(); i++) {
+				if (i == first || this.random.nextBoolean()) {
+					arguments.set(i, this.createFixedTypeArgument());
+				}
+			}
+		}
+		List<TypeVariable> typeParameters = arguments.stream().filter(TypeVariable.class::isInstance).map(TypeVariable.class::cast).toList();
+		return this.createRecord(typeParameters, sealed.withTypeArguments(arguments));
+	}
+
+	/**
+	 * @param permitted the sealed interface it has to implement, or null
+	 */
+	RecordType createRecord(@Nullable SealedType permitted) {
+		SealedType generic = this.members.genericSealed();
+		if (permitted == null && generic != null && this.random.nextInt(3) == 0) {
+			return this.createGenericSealedRecord(generic, this.random.nextInt(3) != 0);
+		}
+		List<TypeVariable> typeParameters = permitted != null ? List.of() : this.createTypeParameters(Feature.RECORD_GENERIC);
+		SealedType parent = permitted != null || typeParameters.isEmpty() && this.isPermitted() ? this.members.sealed() : null;
+		return this.createRecord(typeParameters, parent);
+	}
+
+	private RecordType createRecord(List<TypeVariable> typeParameters, @Nullable SealedType parent) {
 		int count = 1 + this.random.nextInt(3);
 		List<Type> types = typeParameters.isEmpty()
 			? Stream.generate(this.typeCreator::createComponentType).limit(count).toList()
@@ -1269,7 +1342,6 @@ public class Creator {
 		for (Type type : types) {
 			components.add(new RecordType.Component("part" + (components.size() + 1), type));
 		}
-		SealedType parent = typeParameters.isEmpty() && (permitted || this.isPermitted()) ? this.members.sealed() : null;
 		RecordType type = new RecordType(this.members.nextTypeName("Record"), List.copyOf(typeParameters), components, parent, new Supertypes());
 		this.permit(type);
 		return type;
@@ -1280,14 +1352,13 @@ public class Creator {
 	 * interface either, as those could take a later one: else constructors could keep calling each other.
 	 */
 	private void createRecordBodies() {
-		SealedType sealed = this.members.sealed();
-		this.members.setSealed(null);
+		this.members.setSealedUsable(false);
 		this.inStatic = true;
 		for (RecordType type : this.members.removeRecords()) {
 			this.members.define(type, this.createRecordBody(type));
 			this.members.add(type);
 		}
-		this.members.setSealed(sealed);
+		this.members.setSealedUsable(true);
 	}
 
 	Members.RecordBody createRecordBody(RecordType type) {
