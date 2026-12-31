@@ -630,10 +630,13 @@ public class ExpressionCreator {
 			options.addBody(Feature.ANONYMOUS_SUBCLASS, () -> {
 				NestedClass declaration = this.creator.declaration(type);
 				MethodInstance constructor = this.pick(constructors);
+				int localRecords = this.creator.localRecords();
 				List<Expression> arguments = this.createArguments(declaration.constructors(), constructor, vars, depth - 1);
+				// with new Class1<>(...) { }, javac rejects a compact constructor in the arguments
+				boolean hasRecord = this.creator.localRecords() > localRecords;
 				this.creator.markCreated(declaration);
 				Superclass superclass = new Superclass(declaration, this.classes.maybeOuterInstance(declaration), arguments);
-				boolean inferable = typed && this.classes.isInferable(type, constructor, arguments);
+				boolean inferable = typed && !hasRecord && this.classes.isInferable(type, constructor, arguments);
 				return this.isolated(() -> this.createAnonymousClass(type, superclass, several ? this.interfaces.implemented(type) : needed, vars, depth, inferable));
 			});
 		}

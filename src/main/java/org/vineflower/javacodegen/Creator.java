@@ -1196,6 +1196,13 @@ public class Creator {
 		return this.members.sealed();
 	}
 
+	/**
+	 * How many names of records there have been, also those that are out of scope now.
+	 */
+	int localRecords() {
+		return this.members.typeNumbers().getOrDefault("Record", 0);
+	}
+
 	List<EnumType> enums() {
 		return this.members.enums();
 	}
