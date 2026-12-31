@@ -92,7 +92,11 @@ final class FieldValues {
 				}
 			}
 			if (nested) {
-				for (Class<?> supertype = type.getSuperclass(); supertype != Object.class; supertype = supertype.getSuperclass()) {
+				if (value instanceof Throwable exception) {
+					components.add("message = " + this.describe(exception.getMessage(), depth - 1));
+				}
+				// the fields of the JDK's exceptions can't be read
+				for (Class<?> supertype = type.getSuperclass(); supertype.getClassLoader() == type.getClassLoader(); supertype = supertype.getSuperclass()) {
 					for (Field field : sortedFields(supertype)) {
 						components.add(supertype.getSimpleName() + "." + field.getName() + " = " + this.describe(field.get(value), depth - 1));
 					}
