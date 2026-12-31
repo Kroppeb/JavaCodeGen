@@ -97,7 +97,11 @@ final class FailureCheck implements Predicate<String> {
 			return this.matches(ecj ? Report.Category.ECJ_CRASH : Report.Category.JAVAC_CRASH, original.errors(), "");
 		}
 		if (!original.success()) {
-			return Optional.empty();
+			// the other compiler has to accept the candidate, or most of them would only have an error of their own
+			boolean valid = this.category == Report.Category.GENERATOR_COMPILE_ERROR && (ecj
+				? InProcessJavac.compile(this.className, source, release, recompiled)
+				: this.ecj.compileTogether(List.of(Harness.write(sourceDir.resolve(this.className + ".java"), source).toString()), release, List.of(), recompiled)).success();
+			return valid ? this.matches(this.category, original.errors(), "") : Optional.empty();
 		}
 		if (this.category == Report.Category.COMPILER_MISMATCH) {
 			return this.compilerMismatch(source, release, compiled, recompiled);
