@@ -246,6 +246,11 @@
 # "var" = 0.3  # Java 10+
 # `final` for a local variable, parameter or pattern binding. A local without an initializer can get its value later.
 # "final" = 0.25
+# The name of another variable or a field for a local, parameter or field of an anonymous class, wherever the code
+# still means the same. It can hide that field or, in a class in the scope of the other variable, that variable.
+# "name.reused" = 0.3
+# A field with what it's a member of, `this.field1` or `Class1.this.field1`, rather than only its name.
+# "field.qualified" = 0.3
 # A variable or array of a boxed type, `Integer` instead of `int`, with values that are boxed and unboxed
 # implicitly, and sometimes null. 0 also stops pattern bindings like `case Integer x` from being unboxed.
 # "boxed" = 0.2

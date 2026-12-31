@@ -242,6 +242,10 @@ public enum Feature {
 	VAR("var", Group.MAYBE, 0.3, 10),
 	// final for a local, parameter or pattern binding; a local can get its value later
 	FINAL("final", Group.MAYBE, 0.25),
+	// the name of another variable or a field for a local, parameter or field of an anonymous class
+	NAME_REUSED("name.reused", Group.MAYBE, 0.3),
+	// a field with what it's a member of, this.field1 or Class1.this.field1
+	FIELD_QUALIFIED("field.qualified", Group.MAYBE, 0.3),
 	// a variable or array of a boxed type, Integer instead of int
 	BOXED("boxed", Group.MAYBE, 0.2),
 	// a cast of a primitive to its boxed type, (Integer) 3, where a primitive is needed

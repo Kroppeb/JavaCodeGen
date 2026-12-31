@@ -385,6 +385,13 @@ public final class Members {
 	}
 
 	/**
+	 * Whether it's one of the generated class, or a static one of a nested class.
+	 */
+	boolean isField(Var var) {
+		return this.fields.stream().anyMatch(field -> field.var() == var);
+	}
+
+	/**
 	 * The fields declared so far that code in a static or instance member can use.
 	 */
 	VarsEntry visibleFields(boolean isStatic) {

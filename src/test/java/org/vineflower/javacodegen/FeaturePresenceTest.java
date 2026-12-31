@@ -57,6 +57,10 @@ class FeaturePresenceTest {
 			Arguments.of(Feature.VAR, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.VARIABLE).stream()
 				.anyMatch(p -> p.getParentPath().getLeaf().getKind() == Tree.Kind.BLOCK && ((VariableTree) p.getLeaf()).getType() == null)),
 			Arguments.of(Feature.FINAL, (Predicate<CompilationUnitTree>) FeaturePresenceTest::initializesFinalLater),
+			// a local, as its scope is a block, that hides a field
+			Arguments.of(Feature.NAME_REUSED, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.VARIABLE).stream()
+				.anyMatch(p -> p.getParentPath().getLeaf().getKind() == Tree.Kind.BLOCK && ((VariableTree) p.getLeaf()).getName().toString().startsWith("field"))),
+			Arguments.of(Feature.FIELD_QUALIFIED, has(Tree.Kind.MEMBER_SELECT, "this\\.field\\d")),
 			Arguments.of(Feature.INSTANCEOF_SCOPE, (Predicate<CompilationUnitTree>) FeaturePresenceTest::usesBindingInStatement),
 			Arguments.of(Feature.ARRAY_INITIALIZER, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.NEW_ARRAY).stream()
 				.anyMatch(p -> ((NewArrayTree) p.getLeaf()).getInitializers() != null)),

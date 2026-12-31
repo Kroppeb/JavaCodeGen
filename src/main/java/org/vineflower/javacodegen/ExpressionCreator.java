@@ -135,7 +135,7 @@ public class ExpressionCreator {
 				var.markCaptured();
 			}
 		}
-		return new VariableExpression(var);
+		return new VariableExpression(this.maybeQualified(var));
 	}
 
 	public boolean canModify(Var var) {
@@ -172,7 +172,20 @@ public class ExpressionCreator {
 			this.assignedLocals++;
 		}
 		var.markModified();
-		return new VariableExpression(var);
+		return new VariableExpression(this.maybeQualified(var));
+	}
+
+	private Var maybeQualified(Var var) {
+		if (!var.isField()) {
+			return var;
+		}
+		String owner = this.creator.fieldOwner(var);
+		if (owner == null || !this.selector.maybe(Feature.FIELD_QUALIFIED)) {
+			return var;
+		}
+		// only a simple name or one of a static field can be a constant expression (JLS 15.29)
+		FinalType finalType = var.finalType() == FinalType.CONSTANT && var.kind() == Var.Kind.FIELD ? FinalType.FINAL : var.finalType();
+		return new Var(owner + "." + var.name(), var.type(), finalType, var.kind());
 	}
 
 	public static List<Var> readable(VarsEntry vars, Predicate<Type> type) {

@@ -16,6 +16,7 @@ import org.vineflower.javacodegen.expression.StaticTypes;
 import org.vineflower.javacodegen.expression.SuperExpression;
 import org.vineflower.javacodegen.expression.ThisExpression;
 import org.vineflower.javacodegen.expression.VariableExpression;
+import org.vineflower.javacodegen.naming.NameReuse;
 import org.vineflower.javacodegen.statement.*;
 import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.BasicType;
@@ -1881,6 +1882,34 @@ public class Creator {
 		}
 		String instance = owner != null ? owner.type().name() + ".this" : field.kind() == Var.Kind.STATIC_FIELD ? this.className : this.className + ".this";
 		return new Var(instance + "." + field.name(), field.type(), field.finalType(), field.kind());
+	}
+
+	/**
+	 * What the code being generated can put in front of the name of this field, null for nothing.
+	 */
+	@Nullable String fieldOwner(Var field) {
+		if (this.members.isField(field)) {
+			return field.name().contains(".") ? null : field.kind() == Var.Kind.STATIC_FIELD ? this.className : this.outerInstance();
+		}
+		if (field.name().contains(".") || field.kind() == Var.Kind.STATIC_FIELD || this.expressionCreator.isInheritedByAnonymousClass(field)) {
+			return null;
+		}
+		List<NestedClass> instances = this.nestedInstances();
+		for (int i = 0; i < instances.size(); i++) {
+			if (instances.get(i).hidesField(field.name())) {
+				StringBuilder out = new StringBuilder();
+				this.enclosingInstances().get(i).javaLike(out);
+				return out.toString();
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Gives some variables in the source of this class the name of another one.
+	 */
+	String reuseNames(String source) {
+		return NameReuse.apply(source, new Random(this.random.nextLong()), () -> this.selector.maybe(Feature.NAME_REUSED));
 	}
 
 	List<NestedClass> classes() {
