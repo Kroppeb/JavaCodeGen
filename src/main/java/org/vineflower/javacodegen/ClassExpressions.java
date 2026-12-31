@@ -8,6 +8,7 @@ import org.vineflower.javacodegen.expression.InstanceMethodInvocationExpression;
 import org.vineflower.javacodegen.expression.MethodReferenceExpression;
 import org.vineflower.javacodegen.expression.NewClassExpression;
 import org.vineflower.javacodegen.expression.SuperExpression;
+import org.vineflower.javacodegen.expression.ThisExpression;
 import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.types.ClassType;
 import org.vineflower.javacodegen.types.FunctionalType;
@@ -56,7 +57,39 @@ final class ClassExpressions {
 
 	private boolean isInitializable(NestedClass declaration) {
 		return declaration.isInitializable() && !this.creator.isIsolatedFrom(declaration) && !this.creator.isUncreatable(declaration)
-			&& (declaration.isStatic() || this.creator.hasOuterInstance());
+			&& (declaration.outer() != null || declaration.isStatic() || this.creator.hasOuterInstance());
+	}
+
+	/**
+	 * Whether there is an instance of the class it's in, or one can be created here.
+	 */
+	private boolean hasOuter(NestedClass declaration, VarsEntry vars) {
+		return declaration.isLocal() || this.creator.hasInstanceFor(declaration) || !this.outerInstances(declaration, vars).isEmpty();
+	}
+
+	/**
+	 * What code here can create an instance of this member of another nested class in.
+	 */
+	private List<Supplier<Expression>> outerInstances(NestedClass declaration, VarsEntry vars) {
+		NestedClass outer = declaration.outer();
+		List<Supplier<Expression>> out = new ArrayList<>();
+		for (Var instance : instances(vars)) {
+			if (this.creator.declaration((ClassType) instance.type()).withSupertypes().anyMatch(supertype -> supertype == outer)) {
+				out.add(() -> this.expressions.read(instance));
+			}
+		}
+		for (ThisExpression instance : this.creator.enclosingInstances()) {
+			if (this.creator.declaration(instance.type()).withSupertypes().anyMatch(supertype -> supertype == outer)) {
+				out.add(() -> instance);
+			}
+		}
+		if (out.isEmpty() || this.random.nextInt(4) == 0) {
+			List<MethodInstance> constructors = this.constructors(outer.type(), vars);
+			if (!constructors.isEmpty()) {
+				out.add(() -> this.create(outer.type(), constructors, vars, 1, false));
+			}
+		}
+		return out;
 	}
 
 	/**
@@ -64,7 +97,7 @@ final class ClassExpressions {
 	 */
 	List<MethodInstance> constructors(ClassType type, VarsEntry vars) {
 		NestedClass declaration = this.creator.declaration(type);
-		return this.isCreatable(declaration) ? this.selectable(declaration.constructors(), type, vars) : List.of();
+		return this.isCreatable(declaration) && this.hasOuter(declaration, vars) ? this.selectable(declaration.constructors(), type, vars) : List.of();
 	}
 
 	/**
@@ -72,7 +105,7 @@ final class ClassExpressions {
 	 */
 	List<MethodInstance> superConstructors(ClassType type, VarsEntry vars) {
 		NestedClass declaration = this.creator.declaration(type);
-		return !type.isException() && this.isInitializable(declaration) && this.creator.canExtendHere(declaration) ? this.selectable(declaration.constructors(), type, vars) : List.of();
+		return !type.isException() && this.isInitializable(declaration) && this.hasOuter(declaration, vars) && this.creator.canExtendHere(declaration) ? this.selectable(declaration.constructors(), type, vars) : List.of();
 	}
 
 	/**
@@ -95,14 +128,26 @@ final class ClassExpressions {
 		List<Expression> arguments = this.expressions.createArguments(declaration.constructors(), constructor, vars, depth - 1);
 		boolean diamond = typed && this.isInferable(type, constructor, arguments) && this.random.nextInt(3) != 0;
 		this.creator.markCreated(declaration);
-		return new NewClassExpression(type, this.maybeOuterInstance(declaration), diamond, arguments);
+		return new NewClassExpression(type, this.maybeOuterInstance(declaration, vars), diamond, arguments);
 	}
 
 	/**
 	 * What to create an instance of an inner class in, null to leave it out.
 	 */
-	@Nullable String maybeOuterInstance(NestedClass declaration) {
-		return !declaration.isStatic() && !declaration.isLocal() && this.random.nextInt(4) == 0 ? this.creator.outerInstance() : null;
+	@Nullable String maybeOuterInstance(NestedClass declaration, VarsEntry vars) {
+		if (!declaration.isInner() || this.creator.hasInstanceFor(declaration) && this.random.nextInt(4) != 0) {
+			return null;
+		}
+		if (declaration.outer() == null) {
+			return this.creator.outerInstance();
+		}
+		List<Supplier<Expression>> instances = this.outerInstances(declaration, vars);
+		if (instances.isEmpty()) {
+			return null;
+		}
+		StringBuilder out = new StringBuilder();
+		Expression.nested(instances.get(this.random.nextInt(instances.size())).get(), out);
+		return out.toString();
 	}
 
 	/**
@@ -299,7 +344,7 @@ final class ClassExpressions {
 				continue;
 			}
 			String name = declaration.type().name();
-			if (this.isCreatable(declaration)) {
+			if (this.isCreatable(declaration) && (declaration.isLocal() || this.creator.hasInstanceFor(declaration))) {
 				for (Members.Method constructor : declaration.constructors()) {
 					if (MethodReferences.fits(type, constructor) && Overloads.selects(declaration.constructors(), constructor, List.of(), type.parameters())) {
 						out.add(() -> {

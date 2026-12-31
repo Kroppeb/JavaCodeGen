@@ -65,6 +65,8 @@ final class NestedClass {
 
 	private final ClassType type;
 	private final @Nullable Surroundings surroundings;
+	private final @Nullable NestedClass outer;
+	private final boolean isInner;
 	private final @Nullable NestedClass parent;
 	private final List<NestedClass> interfaces;
 	private final List<NestedClass> children = new ArrayList<>();
@@ -91,10 +93,13 @@ final class NestedClass {
 	 * @param type         with its type parameters as type arguments
 	 * @param parent       the class it extends, or null
 	 * @param interfaces   in the same order as in the type
+	 * @param isStatic     whether it has no instance of the generated class
 	 * @param surroundings null for a class that isn't local
+	 * @param outer        the nested class it's a member of, or null
+	 * @param isInner      whether it has an instance of the class it's a member of
 	 */
-	NestedClass(ClassType type, @Nullable NestedClass parent, List<NestedClass> interfaces, boolean isStatic, @Nullable Surroundings surroundings) {
-		this(type, type, parent, interfaces, isStatic, surroundings);
+	NestedClass(ClassType type, @Nullable NestedClass parent, List<NestedClass> interfaces, boolean isStatic, @Nullable Surroundings surroundings, @Nullable NestedClass outer, boolean isInner) {
+		this(type, type, parent, interfaces, isStatic, surroundings, outer, isInner);
 	}
 
 	/**
@@ -102,12 +107,15 @@ final class NestedClass {
 	 * @param type      that one as a class
 	 */
 	NestedClass(Type valueType, ClassType type, List<NestedClass> interfaces, @Nullable Surroundings surroundings) {
-		this(valueType, type, null, interfaces, true, surroundings);
+		this(valueType, type, null, interfaces, true, surroundings, null, false);
 	}
 
-	private NestedClass(Type valueType, ClassType type, @Nullable NestedClass parent, List<NestedClass> interfaces, boolean isStatic, @Nullable Surroundings surroundings) {
+	private NestedClass(Type valueType, ClassType type, @Nullable NestedClass parent, List<NestedClass> interfaces, boolean isStatic, @Nullable Surroundings surroundings, @Nullable NestedClass outer,
+		boolean isInner) {
 		this.valueType = valueType;
 		this.surroundings = surroundings;
+		this.outer = outer;
+		this.isInner = isInner;
 		this.type = type;
 		this.parent = parent;
 		this.interfaces = List.copyOf(interfaces);
@@ -167,14 +175,28 @@ final class NestedClass {
 	 * The innermost class around this one, or null.
 	 */
 	@Nullable NestedClass around() {
-		return this.surroundings == null ? null : this.surroundings.around();
+		return this.surroundings == null ? this.outer : this.surroundings.around();
 	}
 
 	/**
 	 * The innermost class around this one that it has an instance of besides the generated class itself, or null.
 	 */
 	@Nullable NestedClass enclosingInstance() {
-		return this.surroundings == null ? null : this.surroundings.instance();
+		return this.surroundings == null ? this.isInner ? this.outer : null : this.surroundings.instance();
+	}
+
+	/**
+	 * The nested class or interface it's a member of. Null for a member of the generated class itself, and for a local class.
+	 */
+	@Nullable NestedClass outer() {
+		return this.outer;
+	}
+
+	/**
+	 * Whether it's a member with an instance of the class it's in.
+	 */
+	boolean isInner() {
+		return this.isInner;
 	}
 
 	/**
@@ -231,7 +253,7 @@ final class NestedClass {
 	}
 
 	/**
-	 * Whether it has no instance of the outer class.
+	 * Whether it has no instance of the generated class itself. An inner class of a static one doesn't either.
 	 */
 	boolean isStatic() {
 		return this.isStatic;
@@ -283,7 +305,7 @@ final class NestedClass {
 	 */
 	List<Members.Method> constructors() {
 		return this.constructors.isEmpty()
-			? List.of(new Members.Method(this.type, this.type.name(), false, this.type.typeParameters(), List.of(), false, this.type))
+			? List.of(new Members.Method(this.type, this.type.simpleName(), false, this.type.typeParameters(), List.of(), false, this.type))
 			: Collections.unmodifiableList(this.constructors);
 	}
 
@@ -492,16 +514,16 @@ final class NestedClass {
 	}
 
 	/**
-	 * @param staticMembers rendered already
+	 * @param staticMembers rendered already, as are the classes in it
 	 */
 	void javaLike(String staticMembers, StringBuilder builder, String indentation) {
 		builder.append(indentation);
 		if (this.isInterface()) {
 			builder.append("interface ");
 		} else {
-			builder.append(this.isStatic && !this.isLocal() ? "static " : "").append(this.isAbstract ? "abstract " : "").append("class ");
+			builder.append(!this.isInner && !this.isLocal() ? "static " : "").append(this.isAbstract ? "abstract " : "").append("class ");
 		}
-		builder.append(this.type.name());
+		builder.append(this.type.simpleName());
 		if (this.type.isGeneric()) {
 			builder.append(TypeVariable.declaration(this.type.typeParameters()));
 		}

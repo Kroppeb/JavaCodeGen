@@ -77,6 +77,7 @@ class FeaturePresenceTest {
 			Arguments.of(Feature.ITERABLE, nestedClass(type -> type.getImplementsClause().toString().contains("Iterable<"))),
 			Arguments.of(Feature.ITERATOR, has(Tree.Kind.METHOD_INVOCATION, "(vvv|field)\\d+\\.next\\(\\)")),
 			Arguments.of(Feature.FOR_ITERATOR, has(Tree.Kind.FOR_LOOP, "(?s)for \\(.*Iterator<.*\\.hasNext\\(\\).*")),
+			Arguments.of(Feature.CLASS_NESTED, has(Tree.Kind.NEW_CLASS, "(?s)new (Class|Interface)\\d\\.Class\\d.*")),
 			Arguments.of(Feature.CLASS_FIELD, has(Tree.Kind.MEMBER_SELECT, "(vvv|field)\\d+\\.field\\d")),
 			Arguments.of(Feature.CLASS_CONSTRUCTOR, has(Tree.Kind.METHOD_INVOCATION, "this\\(.*")),
 			Arguments.of(Feature.CLASS_METHOD, has(Tree.Kind.METHOD_INVOCATION, "(?s)(vvv|field)\\d+\\.method\\d.*")),

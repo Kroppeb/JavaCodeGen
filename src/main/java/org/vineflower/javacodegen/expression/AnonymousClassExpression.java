@@ -42,7 +42,7 @@ public record AnonymousClassExpression(
 		if (this.outer != null) {
 			builder.append(this.outer).append('.');
 		}
-		String name = this.type instanceof ClassType declared ? declared.name() : ((FunctionalType) this.type).name();
+		String name = this.type instanceof ClassType declared ? this.outer == null ? declared.name() : declared.simpleName() : ((FunctionalType) this.type).name();
 		List<Type> typeArguments = this.type instanceof ClassType declared ? declared.typeArguments() : ((FunctionalType) this.type).typeArguments();
 		builder.append("new ").append(name);
 		if (!typeArguments.isEmpty()) {

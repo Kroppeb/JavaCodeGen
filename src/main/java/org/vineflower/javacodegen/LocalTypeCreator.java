@@ -153,7 +153,7 @@ final class LocalTypeCreator {
 	private LocalTypeStatement.Declaration declareInterface() {
 		List<NestedClass> out = new ArrayList<>();
 		this.expressions.inLocalType(VarsEntry.empty(), () -> this.creator.inStaticType(() ->
-			out.add(this.interfaces.declare(this.staticSurroundings()))));
+			out.add(this.interfaces.declare(this.staticSurroundings(), null))));
 		NestedClass declaration = out.get(0);
 		this.members.add(declaration);
 		List<Runnable> bodies = this.staticMethodBodies(declaration);
@@ -188,7 +188,7 @@ final class LocalTypeCreator {
 
 	private LocalTypeStatement.Declaration declareClass(VarsEntry vars) {
 		VarsEntry outer = ExpressionCreator.capturable(vars).freeze();
-		NestedClass out = this.creator.declareClass(this.creator.surroundings(outer));
+		NestedClass out = this.creator.declareClass(this.creator.surroundings(outer), null, false);
 		this.members.add(out);
 		List<Runnable> bodies = this.methodBodies(out);
 		bodies.add(() -> this.creator.createInitialization(out));

@@ -129,6 +129,8 @@
 # "class" = 0.8
 # An inner class, which can use the instance of the outer class, rather than a static class.
 # "class.inner" = 1
+# A nested class or interface that is a member of another one, `Class1.Class2`.
+# "class.nested" = 0.4
 # A superclass for a nested class, one of the earlier ones.
 # "class.extends" = 1.5
 # An override of an inherited method, for each of them. Some return a narrower type.

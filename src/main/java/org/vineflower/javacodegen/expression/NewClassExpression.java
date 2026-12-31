@@ -16,10 +16,11 @@ public record NewClassExpression(ClassType type, @Nullable String outer, boolean
 			builder.append(this.outer).append('.');
 		}
 		builder.append("new ");
+		builder.append(this.outer == null ? this.type.name() : this.type.simpleName());
 		if (this.diamond) {
-			builder.append(this.type.name()).append("<>");
+			builder.append("<>");
 		} else {
-			this.type.javaLike(builder);
+			this.type.typeArgumentsJavaLike(builder);
 		}
 		Expression.arguments(this.arguments, builder);
 	}

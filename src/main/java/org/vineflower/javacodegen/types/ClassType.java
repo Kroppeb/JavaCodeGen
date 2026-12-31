@@ -11,6 +11,7 @@ import java.util.stream.Stream;
 /**
  * A class or interface declared in the generated class. Its members aren't here, as those can have the class itself as their type.
  *
+ * @param name           with the classes it's in, like {@code Class1.Class2}
  * @param typeParameters empty for a class that isn't generic
  * @param typeArguments  the type parameters themselves for the declaration
  * @param parent         the class it extends, in terms of the type parameters, or null
@@ -19,6 +20,13 @@ import java.util.stream.Stream;
  */
 public record ClassType(String name, List<TypeVariable> typeParameters, List<Type> typeArguments, @Nullable ClassType parent, List<ClassType> interfaces,
 	List<Type> libraryTypes, boolean isInterface) implements Type {
+	/**
+	 * The name in its declaration, without the classes it's in.
+	 */
+	public String simpleName() {
+		return this.name.substring(this.name.lastIndexOf('.') + 1);
+	}
+
 	public boolean isGeneric() {
 		return !this.typeParameters.isEmpty();
 	}
@@ -116,6 +124,10 @@ public record ClassType(String name, List<TypeVariable> typeParameters, List<Typ
 	@Override
 	public void javaLike(StringBuilder builder) {
 		builder.append(this.name);
+		this.typeArgumentsJavaLike(builder);
+	}
+
+	public void typeArgumentsJavaLike(StringBuilder builder) {
 		if (this.isGeneric()) {
 			builder.append('<').append(this.typeArguments.stream().map(Type::toJava).collect(Collectors.joining(", "))).append('>');
 		}

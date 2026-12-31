@@ -449,14 +449,24 @@ public final class Members {
 			this.methodsJavaLike(type, body, indentation + "\t");
 			type.declarationJavaLike(this.implementation(type), body.toString(), builder, indentation);
 		}
-		for (NestedClass declaration : this.classes) {
-			StringBuilder staticMembers = new StringBuilder();
-			this.fieldsJavaLike(declaration.type(), staticMembers, indentation + "\t");
-			this.methodsJavaLike(declaration.type(), staticMembers, indentation + "\t");
-			declaration.javaLike(staticMembers.toString(), builder, indentation);
-		}
+		this.classesJavaLike(null, builder, indentation);
 		this.fieldsJavaLike(null, builder, indentation);
 		this.methodsJavaLike(null, builder, indentation);
+	}
+
+	/**
+	 * @param outer the class they are members of, null for the generated class itself
+	 */
+	private void classesJavaLike(@Nullable NestedClass outer, StringBuilder builder, String indentation) {
+		for (NestedClass declaration : this.classes) {
+			if (declaration.outer() == outer) {
+				StringBuilder members = new StringBuilder();
+				this.fieldsJavaLike(declaration.type(), members, indentation + "\t");
+				this.methodsJavaLike(declaration.type(), members, indentation + "\t");
+				this.classesJavaLike(declaration, members, indentation + "\t");
+				declaration.javaLike(members.toString(), builder, indentation);
+			}
+		}
 	}
 
 	private void fieldsJavaLike(@Nullable Type owner, StringBuilder builder, String indentation) {

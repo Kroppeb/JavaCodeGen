@@ -64,6 +64,8 @@ public enum Feature {
 	CLASS("class", Group.MAYBE, 0.8),
 	// an inner class, which has an instance of the outer one, against a static class
 	CLASS_INNER("class.inner", Group.MAYBE, 1),
+	// a nested class or interface that is a member of another one
+	CLASS_NESTED("class.nested", Group.MAYBE, 0.4),
 	// a superclass for a nested class, one of the earlier ones
 	CLASS_EXTENDS("class.extends", Group.MAYBE, 1.5),
 	// an override of an inherited method, for each of them

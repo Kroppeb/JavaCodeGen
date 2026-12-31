@@ -53,8 +53,9 @@ final class InterfaceCreator {
 	 * An interface whose default methods don't have their code yet. Only in a static context.
 	 *
 	 * @param surroundings for a local interface, otherwise null
+	 * @param outer        the nested class or interface it's a member of, or null
 	 */
-	NestedClass declare(@Nullable NestedClass.Surroundings surroundings) {
+	NestedClass declare(@Nullable NestedClass.Surroundings surroundings, @Nullable NestedClass outer) {
 		String name = this.members.nextTypeName(NAME);
 		// each interface has names of its own, so a class can implement any two of them
 		String suffix = name.substring(NAME.length()) + "_";
@@ -68,8 +69,8 @@ final class InterfaceCreator {
 		try {
 			List<ClassType> extended = this.chooseInterfaces(null, true, true);
 			List<Type> libraryTypes = this.chooseLibraryInterfaces(null, extended, true);
-			ClassType type = new ClassType(name, typeParameters, List.copyOf(typeParameters), null, extended, libraryTypes, true);
-			NestedClass out = new NestedClass(type, null, extended.stream().map(this.members::declaration).toList(), true, surroundings);
+			ClassType type = new ClassType(Creator.nestedName(outer, name), typeParameters, List.copyOf(typeParameters), null, extended, libraryTypes, true);
+			NestedClass out = new NestedClass(type, null, extended.stream().map(this.members::declaration).toList(), true, surroundings, outer, false);
 			out.setAbstract();
 			out.setInitializable();
 			constants.forEach(out::addConstant);

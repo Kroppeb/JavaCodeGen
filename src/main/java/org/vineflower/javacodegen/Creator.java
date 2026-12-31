@@ -76,6 +76,8 @@ public class Creator {
 	private @Nullable NestedClass nested;
 	// whether the code being generated has no this, because the member is static or its constructor calls another one first
 	private boolean inStatic = false;
+	// how many anonymous subclasses are around the innermost record, enum or interface
+	private int anonymousOutsideStatic = 0;
 	// also in a local class in one
 	private boolean inCompactConstructor = false;
 	// the innermost class around a local record or enum, whose members hide those of the generated class; nested is null there
@@ -1133,15 +1135,64 @@ public class Creator {
 		List<Runnable> declarations = new ArrayList<>();
 		while (declarations.size() < MAX_INTERFACES && this.selector.maybe(Feature.INTERFACE)) {
 			declarations.add(() -> {
+				NestedClass outer = this.chooseOuter(true);
 				List<NestedClass> out = new ArrayList<>();
-				this.inStaticType(() -> out.add(this.interfaces.declare(null)));
+				this.inPlace(null, outer, true, List.of(), () -> out.add(this.interfaces.declare(null, outer)));
 				this.members.add(out.get(0));
 			});
 		}
 		for (int i = 0; i < MAX_CLASSES && this.selector.maybe(Feature.CLASS); i++) {
-			declarations.add(this.random.nextInt(declarations.size() + 1), () -> this.members.add(this.declareClass(null)));
+			declarations.add(this.random.nextInt(declarations.size() + 1), this::declareMemberClass);
 		}
 		declarations.forEach(Runnable::run);
+	}
+
+	private void declareMemberClass() {
+		NestedClass outer = this.chooseOuter(false);
+		if (outer == null) {
+			this.members.add(this.declareClass(null, null, this.selector.maybe(Feature.CLASS_INNER)));
+			return;
+		}
+		boolean isInner = this.canBeOuter(outer, false) && (!this.canBeOuter(outer, true) || this.selector.maybe(Feature.CLASS_INNER)) && canHaveInner(outer);
+		List<NestedClass> out = new ArrayList<>();
+		this.inPlace(isInner ? outer : null, outer, !isInner, List.of(), () -> out.add(this.declareClass(null, outer, isInner)));
+		NestedClass declaration = out.get(0);
+		this.members.add(declaration);
+		if (!outer.isInterface() && this.random.nextInt(3) == 0) {
+			outer.addField(new Var("field" + (outer.fields().size() + 1), this.typeCreator.withTypeArguments(declaration.type()), FinalType.NOT_FINAL, Var.Kind.FIELD),
+				this.selector.maybe(Feature.CLASS_PRIVATE));
+		}
+	}
+
+	/**
+	 * The nested class or interface that gets another one as its member, null for the generated class itself.
+	 *
+	 * @param isStatic whether the member can't be an inner class
+	 */
+	private @Nullable NestedClass chooseOuter(boolean isStatic) {
+		List<NestedClass> candidates = this.members.classes().stream().filter(outer -> this.canBeOuter(outer, isStatic)).toList();
+		return candidates.isEmpty() || !this.selector.maybe(Feature.CLASS_NESTED) ? null : candidates.get(this.random.nextInt(candidates.size()));
+	}
+
+	/**
+	 * An inner class only can have static members from Java 16.
+	 */
+	private boolean canBeOuter(NestedClass outer, boolean isStatic) {
+		return !outer.isInner() || this.config.javaVersion() >= 16 || !isStatic && canHaveInner(outer);
+	}
+
+	/**
+	 * The type of an inner class of a generic one would have the type arguments of that one too.
+	 */
+	private static boolean canHaveInner(NestedClass outer) {
+		return !outer.isInterface() && !outer.type().isGeneric();
+	}
+
+	/**
+	 * @param outer the nested class it's a member of, or null
+	 */
+	static String nestedName(@Nullable NestedClass outer, String name) {
+		return outer == null ? name : outer.type().name() + "." + name;
 	}
 
 	/**
@@ -1162,6 +1213,7 @@ public class Creator {
 		this.members.enumMethods().forEach(declaration -> this.enumCreator.bodies(declaration, false).forEach(body -> order.put(body, this.random.nextDouble())));
 		// a constructor of a class can create instances of a class before it
 		double last = 0;
+		Map<NestedClass, Double> initializations = new HashMap<>();
 		for (NestedClass declaration : this.members.classes()) {
 			if (declaration.isInterface()) {
 				continue;
@@ -1171,7 +1223,12 @@ public class Creator {
 					this.createBody(true, false, null, this.config.size() * CLASS_MEMBER_SIZE, this.visibleStaticFields().freeze()))), this.random.nextDouble());
 			}
 			last += this.random.nextDouble() * 0.3;
-			order.put(() -> this.inClass(declaration, () -> this.createInitialization(declaration)), last);
+			NestedClass outer = declaration.outer();
+			// then the outer class can create one to initialize itself
+			boolean first = outer != null && initializations.containsKey(outer) && declaration.parent() == null && this.random.nextBoolean();
+			double position = first ? Math.nextDown(initializations.get(outer)) : last;
+			initializations.put(declaration, position);
+			order.put(() -> this.inClass(declaration, () -> this.createInitialization(declaration)), position);
 		}
 		order.entrySet().stream().sorted(Map.Entry.comparingByValue()).map(Map.Entry::getKey).toList().forEach(body -> {
 			Map<String, Integer> numbers = this.members.typeNumbers();
@@ -1430,11 +1487,13 @@ public class Creator {
 	 * A nested class without any code.
 	 *
 	 * @param surroundings for a local class, otherwise null
+	 * @param outer        the nested class it's a member of, or null
+	 * @param isInner      whether it's a member with an instance of the class it's in
 	 */
-	NestedClass declareClass(@Nullable NestedClass.Surroundings surroundings) {
+	NestedClass declareClass(@Nullable NestedClass.Surroundings surroundings, @Nullable NestedClass outer, boolean isInner) {
 		List<TypeVariable> surrounding = this.typeCreator.typeVariables();
 		List<TypeVariable> typeParameters = this.createTypeParameters(Feature.CLASS_GENERIC);
-		boolean isStatic = surroundings == null ? !this.selector.maybe(Feature.CLASS_INNER) : !this.hasOuterInstance();
+		boolean isStatic = surroundings == null && outer == null ? !isInner : !this.hasOuterInstance();
 		this.typeCreator.setTypeVariables(Stream.concat(surrounding.stream(), typeParameters.stream()).toList());
 		try {
 			// a generic class can't be an exception, nor can one in an instance of a generic class
@@ -1453,8 +1512,8 @@ public class Creator {
 			if ((parent == null || parent.type().elementAs(true) == null) && this.selector.canChoose(Feature.GENERIC) && this.selector.maybe(Feature.ITERATOR)) {
 				libraryTypes.add(IterableType.iterator(this.typeCreator.createValueTypeArgument()));
 			}
-			ClassType type = new ClassType(this.members.nextTypeName("Class"), typeParameters, List.copyOf(typeParameters), supertype, interfaces, List.copyOf(libraryTypes), false);
-			NestedClass out = new NestedClass(type, parent, interfaces.stream().map(this.members::declaration).toList(), isStatic, surroundings);
+			ClassType type = new ClassType(nestedName(outer, this.members.nextTypeName("Class")), typeParameters, List.copyOf(typeParameters), supertype, interfaces, List.copyOf(libraryTypes), false);
+			NestedClass out = new NestedClass(type, parent, interfaces.stream().map(this.members::declaration).toList(), isStatic, surroundings, outer, isInner);
 			while (out.fields().size() < MAX_CLASS_FIELDS && this.selector.maybe(Feature.CLASS_FIELD)) {
 				this.declareClassField(out);
 			}
@@ -1506,7 +1565,7 @@ public class Creator {
 	 * @return null for none
 	 */
 	private @Nullable ClassType chooseSuperclass(boolean isStatic, boolean isLocal, boolean canBeException) {
-		List<ClassType> candidates = this.members.classes().stream().filter(declaration -> !declaration.isInterface() && (declaration.isStatic() || !isStatic))
+		List<ClassType> candidates = this.members.classes().stream().filter(declaration -> !declaration.isInterface() && (declaration.outer() == null ? declaration.isStatic() || !isStatic : this.hasInstanceFor(declaration)))
 			.filter(declaration -> declaration.isInitializable() || !isLocal)
 			.filter(declaration -> canBeException || !declaration.type().isException())
 			.filter(declaration -> !this.extendsGenericAround(declaration))
@@ -1697,7 +1756,7 @@ public class Creator {
 		if (supertype != null) {
 			owner.parent().constructors().forEach(constructor -> thrown.addAll(constructor.thrown()));
 		}
-		owner.addConstructor(new Members.Method(owner.type(), owner.type().name(), false, owner.type().typeParameters(), this.createParameters(types), varargs, owner.type(), List.copyOf(thrown)),
+		owner.addConstructor(new Members.Method(owner.type(), owner.type().simpleName(), false, owner.type().typeParameters(), this.createParameters(types), varargs, owner.type(), List.copyOf(thrown)),
 			this.selector.maybe(Feature.CLASS_PRIVATE));
 	}
 
@@ -1722,11 +1781,14 @@ public class Creator {
 		List<Members.Method> previousMethods = this.constantMethods;
 		this.constantBodyOf = constantBodyOf;
 		this.constantMethods = constantMethods;
+		int previousAnonymous = this.anonymousOutsideStatic;
+		this.anonymousOutsideStatic = this.expressionCreator.anonymousSuperclasses().size();
 		try {
 			this.inPlace(null, this.innermostClass(), true, List.of(), generation);
 		} finally {
 			this.constantBodyOf = previous;
 			this.constantMethods = previousMethods;
+			this.anonymousOutsideStatic = previousAnonymous;
 			this.members.restoreClasses(classes);
 		}
 	}
@@ -1771,6 +1833,24 @@ public class Creator {
 	private List<NestedClass> nestedInstances() {
 		NestedClass first = this.nested != null && this.inStatic ? this.nested.enclosingInstance() : this.nested;
 		return Stream.iterate(first, Objects::nonNull, NestedClass::enclosingInstance).toList();
+	}
+
+	/**
+	 * Whether code here can create an instance of this member class without saying in which instance of the class it's in.
+	 */
+	boolean hasInstanceFor(NestedClass declaration) {
+		if (!declaration.isInner()) {
+			return true;
+		}
+		NestedClass outer = declaration.outer();
+		if (outer == null) {
+			return this.hasOuterInstance();
+		}
+		Predicate<NestedClass> hasMember = around -> around.withSupertypes().anyMatch(supertype -> supertype == outer);
+		// javac takes the innermost class that has it as a member, also when that one has no instance here
+		return Stream.iterate(this.innermostClass(), Objects::nonNull, NestedClass::around).filter(hasMember).findFirst()
+			.map(this.nestedInstances()::contains)
+			.orElseGet(() -> this.expressionCreator.anonymousSuperclasses().stream().skip(this.anonymousOutsideStatic).anyMatch(hasMember));
 	}
 
 	/**
@@ -1958,8 +2038,7 @@ public class Creator {
 	 */
 	private VarsEntry classVars(NestedClass declaration, List<Var> fields, @Nullable Members.Method method) {
 		VarsEntry out = new VarsEntry();
-		VarsEntry outer = declaration.isLocal() ? declaration.surroundings().vars() : this.members.visibleFields(!this.hasOuterInstance());
-		outer.vars.forEach((var, state) -> {
+		this.outerVars(declaration).vars.forEach((var, state) -> {
 			if (method == null || method.parameters().stream().noneMatch(parameter -> parameter.name().equals(var.name()))) {
 				Var accessible = var.isField() && declaration.hidesField(var.name()) ? this.qualified(var, declaration.around()) : var;
 				if (accessible != null) {
@@ -1975,6 +2054,30 @@ public class Creator {
 			method.parameters().forEach(parameter -> out.create(parameter, true));
 		}
 		return out.freeze();
+	}
+
+	/**
+	 * What code in a nested class can use of what's around that class.
+	 */
+	private VarsEntry outerVars(NestedClass declaration) {
+		if (declaration.isLocal()) {
+			return declaration.surroundings().vars();
+		}
+		NestedClass outer = declaration.outer();
+		if (outer == null) {
+			return this.members.visibleFields(!this.hasOuterInstance());
+		}
+		VarsEntry out = new VarsEntry();
+		this.outerVars(outer).vars.keySet().stream().filter(var -> declaration.isInner() || var.kind() != Var.Kind.FIELD).forEach(var -> {
+			Var accessible = outer.hidesField(var.name()) ? this.qualified(var, outer.around()) : var;
+			if (accessible != null) {
+				out.create(accessible, true);
+			}
+		});
+		if (declaration.isInner()) {
+			outer.fieldsOf(outer.type()).forEach(field -> out.create(field, true));
+		}
+		return out;
 	}
 
 	/**
@@ -2181,7 +2284,7 @@ public class Creator {
 	 * An inner class only can from Java 16.
 	 */
 	private boolean canHaveStatic(NestedClass declaration) {
-		return !declaration.isInterface() && (declaration.isStatic() || this.config.javaVersion() >= 16);
+		return !declaration.isInterface() && (!declaration.isInner() || this.config.javaVersion() >= 16);
 	}
 
 	/**
