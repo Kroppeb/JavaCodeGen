@@ -300,6 +300,14 @@ final class ClassExpressions {
 				}
 			}
 		}
+		// never without the instance: a class around the code always has methods with these names
+		for (ThisExpression instance : this.creator.enclosingInstances()) {
+			for (Members.Method method : this.creator.declaration(instance.type()).callableOn(instance.type())) {
+				if (NestedClass.OBJECT_METHODS.contains(method.name()) && filter.test(method.returnType())) {
+					out.add(() -> this.call(instance, method, vars, depth));
+				}
+			}
+		}
 		for (SuperExpression parent : this.creator.supertypes()) {
 			for (Members.Method method : this.creator.declaration(parent.type()).callableBySuper(parent.type())) {
 				if (filter.test(method.returnType()) && this.expressions.canCall(method, vars)) {
@@ -311,7 +319,9 @@ final class ClassExpressions {
 	}
 
 	Expression call(Expression receiver, Members.Method method, VarsEntry vars, int depth) {
-		List<Expression> arguments = this.expressions.createArguments(List.of(method), MethodInstance.of(method, Map.of(), null), vars, depth);
+		List<Expression> arguments = method.name().equals(NestedClass.EQUALS) && this.random.nextInt(3) != 0
+			? List.of(this.expressions.createExpression(receiver.type(), vars, depth - 1))
+			: this.expressions.createArguments(List.of(method), MethodInstance.of(method, Map.of(), null), vars, depth);
 		return new InstanceMethodInvocationExpression(receiver, method.name(), arguments, method.returnType());
 	}
 

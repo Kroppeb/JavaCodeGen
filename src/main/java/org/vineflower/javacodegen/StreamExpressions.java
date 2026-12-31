@@ -197,7 +197,7 @@ final class StreamExpressions {
 				: new Chain(chain.end("mapToInt", INT_STREAM, this.function(FunctionalType.toIntFunction(element), vars, depth)), PrimitiveTypes.INT);
 			case 5 -> chain.then("peek", this.function(consumer(element), vars, depth));
 			case 6 -> chain.then(this.random.nextBoolean() ? "limit" : "skip", this.smallInt());
-			case 7 -> chain.then("distinct");
+			case 7 -> this.expressions.canCallObjectMethods(element) ? chain.then("distinct") : chain;
 			default -> {
 				boolean comparable = chain.isInt() || element == BasicType.STRING || element instanceof PrimitiveTypes.Boxed || EnumType.isEnum(element);
 				yield comparable && this.random.nextBoolean() || chain.isInt() ? chain.then("sorted")

@@ -85,7 +85,7 @@ final class FieldValues {
 		}
 		if (value instanceof Enum<?> constant) {
 			// a constant with a body has a class of its own
-			return constant.getDeclaringClass().getSimpleName() + " " + value;
+			return constant.getDeclaringClass().getSimpleName() + " " + constant.name();
 		}
 		if (type.isArray() && depth > 0) {
 			List<String> elements = new ArrayList<>();

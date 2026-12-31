@@ -60,6 +60,8 @@
 # "string.call" = 0.4
 # `new StringBuilder().append(1).insert(0, 'a').reverse().toString()`, with up to 4 of those calls.
 # "string.builder" = 0.2
+# An object as text, `"a" + vvv1` or `String.valueOf(vvv1)`, when that doesn't have an identity hash code in it.
+# "object.text" = 0.3
 # A chain of calls on a Stream or IntStream, `list.stream().filter(x -> x > 3).count()`, also as a statement that ends in
 # forEach. Only with "lambda.value" or "methodReference".
 # "stream" = 0.15
@@ -161,6 +163,8 @@
 # "closeable" = 0.2
 # A nested type that is `Comparable` to itself, which lists of it can be sorted by.
 # "comparable" = 0.15
+# An override of `toString`, `equals` or `hashCode` in a class, record or enum, for each of them. Printing a class needs one.
+# "object.method" = 0.15
 # A nested type that is `Iterable`, which a for-each can iterate over. Only with "generic".
 # "iterable" = 0.2
 # A nested class that is an `Iterator`, with a small number of elements. Only with "generic".

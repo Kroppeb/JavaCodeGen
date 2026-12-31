@@ -125,7 +125,7 @@ final class ListExpressions {
 	}
 
 	Expression test(Var list, VarsEntry vars, int depth) {
-		if (depth <= 0 || this.random.nextBoolean()) {
+		if (depth <= 0 || !this.expressions.canCallObjectMethods(list.type()) || this.random.nextBoolean()) {
 			return this.call(list, "isEmpty", List.of(), PrimitiveTypes.BOOLEAN);
 		}
 		return this.call(list, "contains", List.of(this.element(list, vars, depth - 1)), PrimitiveTypes.BOOLEAN);
@@ -148,7 +148,9 @@ final class ListExpressions {
 			options.add(() -> new StaticMethodInvocationExpression(BasicType.COLLECTIONS, "sort", List.of(this.expressions.read(list)), null));
 		}
 		// by index or by value, depending on the type of the argument
-		options.add(() -> this.call(list, "remove", List.of(Boxing.objectArgument(element, this.element(list, vars, depth))), PrimitiveTypes.BOOLEAN));
+		if (this.expressions.canCallObjectMethods(type)) {
+			options.add(() -> this.call(list, "remove", List.of(Boxing.objectArgument(element, this.element(list, vars, depth))), PrimitiveTypes.BOOLEAN));
+		}
 		options.add(() -> this.call(list, "remove", List.of(Boxing.overloadedArgument(PrimitiveTypes.INT, this.expressions.createIndex(vars))), element));
 		if (this.selector.canChoose(Feature.LAMBDA_VALUE, Feature.METHOD_REFERENCE)) {
 			options.add(() -> this.call(list, "forEach", List.of(this.function(type, FunctionalType.consumer(element), vars, depth)), null));

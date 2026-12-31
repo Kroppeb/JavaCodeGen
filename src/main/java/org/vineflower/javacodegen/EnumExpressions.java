@@ -56,8 +56,9 @@ final class EnumExpressions {
 		EnumMethods own = this.creator.constantBodyOf();
 		if (own != null) {
 			NestedClass implementation = own.implementation();
+			// every class around the code has a toString of its own
 			Stream.concat(own.callable().stream(), implementation == null ? Stream.of() : implementation.callableOn(implementation.type()).stream()).map(this.creator::asOverridden).filter(usable)
-				.filter(method -> !this.creator.isHiddenInConstantBody(method.name())).forEach(method -> out.add(() ->
+				.filter(method -> !NestedClass.OBJECT_METHODS.contains(method.name()) && !this.creator.isHiddenInConstantBody(method.name())).forEach(method -> out.add(() ->
 				new MethodCallExpression("this", false, List.of(), method.name(), this.arguments(method, vars, depth), method.returnType(), false)));
 			if (this.creator.isDirectlyInConstantBody()) {
 				Stream.concat(own.callableBySuper().stream(), implementation == null ? Stream.of() : implementation.callableBySuper(implementation.type()).stream()).filter(usable).forEach(method -> out.add(() ->

@@ -72,7 +72,9 @@ final class LibraryCalls {
 				out.add(new Method("Double", "isNaN", PrimitiveTypes.FLOAT));
 				out.add(new Method("Double", "isNaN", PrimitiveTypes.DOUBLE));
 				out.add(new Method("Objects", "isNull", BasicType.OBJECT));
-				out.add(new Method("Objects", "equals", BasicType.OBJECT, BasicType.OBJECT));
+				if (this.expressions.canCallObjectMethods(BasicType.OBJECT)) {
+					out.add(new Method("Objects", "equals", BasicType.OBJECT, BasicType.OBJECT));
+				}
 				out.add(new Method("Objects", "equals", BasicType.STRING, BasicType.OBJECT));
 			}
 			case CHAR -> out.add(new Method("Character", "toUpperCase", type));

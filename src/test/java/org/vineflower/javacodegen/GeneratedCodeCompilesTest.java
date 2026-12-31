@@ -59,6 +59,9 @@ class GeneratedCodeCompilesTest {
 			Arguments.of("classes-in-classes", defaults.withWeight(Feature.CLASS_NESTED, 4).withWeight(Feature.CLASS, 12).withWeight(Feature.INTERFACE, 0.7).withWeight(Feature.CLASS_FIELD, 3)
 				.withWeight(Feature.CLASS_METHOD, 2).withWeight(Feature.CLASS_CONSTRUCTOR, 2).withWeight(Feature.CLASS_EXTENDS, 1).withWeight(Feature.CLASS_STATIC, 0.6).withWeight(Feature.CALL, 3)
 				.withWeight(Feature.GENERIC, 0.5).withWeight(Feature.ANONYMOUS_SUBCLASS, 2).withWeight(Feature.LOCAL_CLASS, 0.1)),
+			Arguments.of("object-methods", defaults.withWeight(Feature.OBJECT_METHOD, 2).withWeight(Feature.OBJECT_TEXT, 1).withWeight(Feature.CLASS, 5).withWeight(Feature.CLASS_NESTED, 0.7)
+				.withWeight(Feature.CLASS_FIELD, 3).withWeight(Feature.CLASS_EXTENDS, 2).withWeight(Feature.RECORD, 3).withWeight(Feature.ENUM, 2).withWeight(Feature.ENUM_BODY, 0.5)
+				.withWeight(Feature.CALL, 3).withWeight(Feature.LOCAL_CLASS, 0.1).withWeight(Feature.GENERIC, 0.5).withWeight(Feature.CLASS_GENERIC, 0.5).withWeight(Feature.FUNCTIONAL, 0.3)),
 			Arguments.of("local-types", defaults.withWeight(Feature.LOCAL_CLASS, 0.5).withWeight(Feature.LOCAL_RECORD, 0.1).withWeight(Feature.LOCAL_ENUM, 0.1)
 				.withWeight(Feature.CLASS_EXTENDS, 4).withWeight(Feature.CLASS_CONSTRUCTOR, 3).withWeight(Feature.CLASS_FIELD, 4).withWeight(Feature.CLASS_METHOD, 2)
 				.withWeight(Feature.GENERIC, 0.5).withWeight(Feature.CLASS_GENERIC, 1).withWeight(Feature.METHOD_GENERIC, 1).withWeight(Feature.FUNCTIONAL, 0.5)

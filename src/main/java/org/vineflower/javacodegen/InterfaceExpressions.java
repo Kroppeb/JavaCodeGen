@@ -54,8 +54,8 @@ final class InterfaceExpressions {
 	private List<FunctionalType> methods(ClassType type, boolean withDefault) {
 		NestedClass declaration = this.creator.declaration(type);
 		return declaration.inheritableMethods(type).stream()
-			// which ends the loops over it
-			.filter(method -> !method.name().equals(NestedClass.HAS_NEXT))
+			// one ends the loops over it, and existing code can call the others when it has an instance as an Object
+			.filter(method -> !method.name().equals(NestedClass.HAS_NEXT) && !NestedClass.OBJECT_METHODS.contains(method.name()))
 			.filter(method -> declaration.leavesAbstract(method.name()) || withDefault && this.random.nextInt(3) == 0)
 			.map(method -> new FunctionalType(type.name(), type.typeArguments(), method.name(), method.parameters().stream().map(Var::type).toList(), method.returnType(),
 				withDefault ? this.creator.chooseThrownByOverride(method.thrown()) : method.thrown()))

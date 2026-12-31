@@ -98,6 +98,8 @@ public enum Feature {
 	CLOSEABLE("closeable", Group.MAYBE, 0.2),
 	// a nested type that is Comparable to itself
 	COMPARABLE("comparable", Group.MAYBE, 0.15),
+	// an override of toString, equals or hashCode in a class, record or enum, for each of them
+	OBJECT_METHOD("object.method", Group.MAYBE, 0.15),
 	// a nested type that is Iterable; only with generic
 	ITERABLE("iterable", Group.MAYBE, 0.2),
 	// a nested class that is an Iterator; only with generic
@@ -220,6 +222,8 @@ public enum Feature {
 	STRING_CALL("string.call", Group.EXPRESSION, 0.4),
 	// new StringBuilder().append(1).reverse().toString()
 	STRING_BUILDER("string.builder", Group.EXPRESSION, 0.2),
+	// an object as text, "a" + object
+	OBJECT_TEXT("object.text", Group.EXPRESSION, 0.3),
 	// a chain of calls on a Stream or IntStream, also as a statement
 	STREAM("stream", Group.EXPRESSION, 0.15),
 	// new int[]{1, 2}, against new int[2]

@@ -1,11 +1,13 @@
 package org.vineflower.javacodegen;
 
+import org.vineflower.javacodegen.expression.BinaryOperatorExpression;
 import org.vineflower.javacodegen.expression.Boxing;
 import org.vineflower.javacodegen.expression.CastExpression;
 import org.vineflower.javacodegen.expression.Expression;
 import org.vineflower.javacodegen.expression.InstanceMethodInvocationExpression;
 import org.vineflower.javacodegen.expression.LiteralExpression;
 import org.vineflower.javacodegen.expression.NewExpression;
+import org.vineflower.javacodegen.expression.StaticMethodInvocationExpression;
 import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.Type;
@@ -105,6 +107,22 @@ final class StringExpressions {
 	private Expression position(VarsEntry vars) {
 		Expression out = Boxing.overloadedArgument(PrimitiveTypes.INT, this.expressions.createIndex(vars));
 		return Boxing.isBoxed(out) ? new CastExpression(PrimitiveTypes.INT, out) : out;
+	}
+
+	/**
+	 * An object that is turned into text, {@code vvv1 + "a"} or {@code String.valueOf(vvv1)}.
+	 */
+	Expression describe(Expression object, VarsEntry vars, int depth) {
+		return switch (this.random.nextInt(4)) {
+			case 0 -> new StaticMethodInvocationExpression(BasicType.STRING, "valueOf", List.of(object), BasicType.STRING);
+			case 1 -> call(call(new NewExpression(BUILDER, List.of()), "append", BUILDER, object), "toString", BasicType.STRING);
+			default -> {
+				Expression text = ExpressionCreator.leftOperand(this.string(vars, depth));
+				yield this.random.nextBoolean()
+					? new BinaryOperatorExpression(text, object, BinaryOperatorExpression.Operator.ADD, BasicType.STRING)
+					: new BinaryOperatorExpression(object, text, BinaryOperatorExpression.Operator.ADD, BasicType.STRING);
+			}
+		};
 	}
 
 	private Expression appended(VarsEntry vars, int depth) {

@@ -135,6 +135,10 @@ class FeaturePresenceTest {
 				.anyMatch(p -> ((MethodInvocationTree) p.getLeaf()).getMethodSelect().toString().endsWith(".value"))),
 			Arguments.of(Feature.SEALED_GENERIC, has(Tree.Kind.SWITCH_EXPRESSION, "(?s)switch \\(\\(Sealed2<.*")),
 			Arguments.of(Feature.RECORD_PATTERN, has(Tree.Kind.DECONSTRUCTION_PATTERN)),
+			Arguments.of(Feature.OBJECT_METHOD, nestedClass(type -> type.getMembers().stream().anyMatch(member -> member.toString().contains("boolean equals(Object ")))),
+			// of an instance, rather than of a primitive
+			Arguments.of(Feature.OBJECT_TEXT, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.VARIABLE).stream().map(p -> (VariableTree) p.getLeaf())
+				.anyMatch(v -> String.valueOf(v.getType()).matches("(Class|Record|Enum)\\d.*") && unit.toString().contains("String.valueOf(" + v.getName() + ")"))),
 			Arguments.of(Feature.NUMBER, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.VARIABLE).stream()
 				.map(p -> (VariableTree) p.getLeaf())
 				.anyMatch(v -> v.getInitializer() != null && "Number".equals(String.valueOf(v.getType())))),
@@ -236,6 +240,8 @@ class FeaturePresenceTest {
 			config = config.withWeight(Feature.SWITCH, 5).withWeight(Feature.SWITCH_PATTERN, 5);
 		} else if (feature == Feature.CONSTANT || feature == Feature.SWITCH_CONSTANT) {
 			config = config.withWeight(Feature.CONSTANT, 2).withWeight(Feature.FIELD, 5).withWeight(Feature.SWITCH, 5);
+		} else if (feature == Feature.OBJECT_METHOD || feature == Feature.OBJECT_TEXT) {
+			config = config.withWeight(Feature.CLASS, 5).withWeight(Feature.RECORD, 5).withWeight(Feature.ENUM, 5).withWeight(Feature.OBJECT_METHOD, 3);
 		} else if (feature == Feature.COMPARABLE) {
 			config = config.withWeight(Feature.CLASS, 20).withWeight(Feature.CALL, 5);
 		} else if (List.of(Feature.ITERABLE, Feature.ITERATOR, Feature.FOR_ITERATOR, Feature.FOREACH_ITERABLE).contains(feature)) {

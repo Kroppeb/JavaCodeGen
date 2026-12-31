@@ -44,7 +44,9 @@ final class EnumCreator {
 			declaration.add(new Members.Method(declaration.type(), name, false, List.of(), this.creator.createParameters(types), varargs, returnType, this.creator.chooseThrown()), isAbstract);
 		}
 		NestedClass implementation = declaration.implementation();
-		List<Members.Method> implemented = implementation == null ? List.of() : implementation.inheritableMethods(implementation.type());
+		List<Members.Method> implemented = implementation == null ? List.of() : implementation.inheritableMethods(implementation.type()).stream()
+			// the code in the enum itself has to be all there is to complete
+			.filter(method -> !method.name().equals(NestedClass.TO_STRING)).toList();
 		boolean needsBodies = declaration.methods().stream().anyMatch(declaration::isAbstract) || implemented.stream().anyMatch(method -> implementation.leavesAbstract(method.name()));
 		for (String constant : declaration.type().constants()) {
 			if (needsBodies || this.selector.maybe(Feature.ENUM_BODY)) {

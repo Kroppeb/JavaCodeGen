@@ -29,6 +29,7 @@ import org.vineflower.javacodegen.types.ClassType;
 import org.vineflower.javacodegen.types.EnumType;
 import org.vineflower.javacodegen.types.FunctionalType;
 import org.vineflower.javacodegen.types.IterableType;
+import org.vineflower.javacodegen.types.ListType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.SealedType;
@@ -91,6 +92,7 @@ public class Creator {
 	private @Nullable EnumMethods constantBodyOf;
 	// the methods in that body
 	private List<Members.Method> constantMethods = List.of();
+	private boolean bodiesStarted = false;
 	private final CheckedExceptions exceptions = new CheckedExceptions();
 	private final EnumCreator enumCreator;
 	private final InterfaceCreator interfaces;
@@ -1202,13 +1204,16 @@ public class Creator {
 	 * including all of its overrides, so there's no recursion.
 	 */
 	private void createBodies() {
+		this.bodiesStarted = true;
 		// a class can only be created once its constructors have their code, so those mostly come early
 		Map<Runnable, Double> order = new LinkedHashMap<>();
 		this.members.methods().forEach(method -> order.put(() -> this.members.define(method, this.createBody(method)), this.random.nextDouble()));
 		for (NestedClass declaration : Stream.concat(this.members.classes().stream(), this.members.implementations().stream()).toList()) {
 			for (Members.Method method : declaration.methods()) {
 				if (!declaration.isAbstract(method)) {
-					order.put(() -> this.inClass(declaration, () -> this.createClassMethod(declaration, method)), this.random.nextDouble());
+					// code can only use those of Object implicitly once all of them are complete
+					double scale = NestedClass.OBJECT_METHODS.contains(method.name()) ? 0.3 : 1;
+					order.put(() -> this.inClass(declaration, () -> this.createClassMethod(declaration, method)), this.random.nextDouble() * scale);
 				}
 			}
 		}
@@ -1531,11 +1536,17 @@ public class Creator {
 				this.declareConstructor(out, constructors > 1);
 			}
 			for (Members.Method inherited : out.inheritedMethods(type)) {
-				if (!inherited.name().equals(NestedClass.HAS_NEXT) && this.selector.maybe(Feature.CLASS_OVERRIDE) || out.leavesAbstract(inherited.name())) {
+				boolean canOverride = !inherited.name().equals(NestedClass.HAS_NEXT) && !(surroundings != null && NestedClass.OBJECT_METHODS.contains(inherited.name()));
+				if (canOverride && this.selector.maybe(Feature.CLASS_OVERRIDE) || out.leavesAbstract(inherited.name())) {
 					out.addMethod(this.createOverride(type, inherited, type), false);
 				}
 			}
 			this.interfaces.createLibraryMethods(type, type).forEach(method -> out.addMethod(method, false));
+			if (surroundings == null) {
+				// not those of a superclass, which it overrides already or not
+				this.interfaces.chooseObjectMethods(NestedClass.OBJECT_METHODS.stream().sorted().filter(name -> !out.hidesMethod(name)).toList())
+					.forEach(name -> out.addMethod(this.interfaces.createObjectMethod(type, name), false));
+			}
 			if (libraryTypes.stream().anyMatch(IterableType::isIterator)) {
 				Var left = new Var(REMAINING_FIELD, PrimitiveTypes.INT, FinalType.IMPLICIT_FINAL, Var.Kind.FIELD);
 				out.addField(left, true);
@@ -1659,7 +1670,7 @@ public class Creator {
 		}
 		declaration.setAbstract();
 		for (Members.Method method : declaration.methods()) {
-			if (declaration.isPrivate(method) || method.name().equals(NestedClass.HAS_NEXT) || this.random.nextBoolean()) {
+			if (declaration.isPrivate(method) || method.name().equals(NestedClass.HAS_NEXT) || NestedClass.OBJECT_METHODS.contains(method.name()) || this.random.nextBoolean()) {
 				continue;
 			}
 			declaration.setAbstract(method);
@@ -1944,6 +1955,40 @@ public class Creator {
 		} finally {
 			this.uncreatable = previous;
 		}
+	}
+
+	/**
+	 * Whether code here can implicitly call the methods of Object on a value of this type, {@code "" + x}. What those methods
+	 * call comes before all code that does this, so they don't end up in themselves.
+	 */
+	boolean canCallObjectMethods(Type type) {
+		return !canHaveObjectMethods(type) || !this.selector.canChoose(Feature.OBJECT_METHOD)
+			|| this.bodiesStarted && !this.isIsolated() && Stream.concat(this.members.classes().stream(), this.members.implementations().stream()).allMatch(NestedClass::areObjectMethodsComplete);
+	}
+
+	/**
+	 * Whether a value of this type can be or contain an instance of a generated type.
+	 */
+	private static boolean canHaveObjectMethods(Type type) {
+		if (type instanceof ListType list) {
+			return canHaveObjectMethods(list.readType());
+		} else if (type instanceof ArrayType array) {
+			return canHaveObjectMethods(array.base());
+		} else if (type instanceof TypeVariable variable) {
+			return !variable.bound().isNumber();
+		}
+		return !(type instanceof PrimitiveTypes || type instanceof PrimitiveTypes.Boxed || type == BasicType.STRING || type == BasicType.NUMBER || EnumType.isEnum(type) && !(type instanceof EnumType));
+	}
+
+	/**
+	 * Whether the text of every value of this type is the same each time the code runs.
+	 */
+	boolean isPrintable(Type type) {
+		return Type.isPrintable(type) || this.hasOwnText(type) || type instanceof ListType list && this.hasOwnText(list.readType());
+	}
+
+	private boolean hasOwnText(Type type) {
+		return ClassType.of(type) instanceof ClassType declared && !declared.isInterface() && this.members.declaration(declared).hidesMethod(NestedClass.TO_STRING);
 	}
 
 	private void initialize(NestedClass declaration) {
@@ -2461,7 +2506,7 @@ public class Creator {
 		List<Members.Method> out = new ArrayList<>(this.members.callable(!this.hasOuterInstance()));
 		for (NestedClass declaration : this.nestedInstances()) {
 			for (Members.Method method : declaration.callableOn(declaration.type())) {
-				boolean hidden = Stream.iterate(this.nested, inner -> inner != declaration, NestedClass::around).anyMatch(inner -> inner.hidesMethod(method.name()));
+				boolean hidden = NestedClass.OBJECT_METHODS.contains(method.name()) || Stream.iterate(this.nested, inner -> inner != declaration, NestedClass::around).anyMatch(inner -> inner.hidesMethod(method.name()));
 				if (!hidden) {
 					out.add(method);
 				}

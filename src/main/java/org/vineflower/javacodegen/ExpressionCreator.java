@@ -121,7 +121,7 @@ public class ExpressionCreator {
 	 * For a concatenation. An element of a {@code List<? extends String>} isn't exactly a String, so javac only
 	 * concatenates it to a String.
 	 */
-	private static Expression leftOperand(Expression string) {
+	static Expression leftOperand(Expression string) {
 		return hasCapturedType(string) ? new CastExpression(BasicType.STRING, string) : string;
 	}
 
@@ -423,6 +423,10 @@ public class ExpressionCreator {
 				options.add(Feature.CLASS_LITERAL, () -> new InstanceMethodInvocationExpression(
 					this.createClassLiteral(), this.random.nextBoolean() ? "getName" : "getSimpleName", List.of(), type));
 				options.add(Feature.STRING_BUILDER, () -> this.strings.build(vars, depth));
+				List<Var> described = readable(vars, t -> isDescribed(t) && this.creator.isPrintable(t) && this.canCallObjectMethods(t));
+				if (!described.isEmpty()) {
+					options.add(Feature.OBJECT_TEXT, () -> this.strings.describe(this.read(this.pick(described)), vars, depth));
+				}
 				options.add(0.3, () -> {
 					PrimitiveTypes from = this.typeCreator.createPrimitiveType();
 					Expression argument = Boxing.overloadedArgument(from, this.createExpression(from, vars, depth - 1));
@@ -1491,6 +1495,17 @@ public class ExpressionCreator {
 		return type.equals(StaticTypes.ofInitializer(value)) && !hasCapturedType(value) ? value : new CastExpression(type, value);
 	}
 
+	boolean canCallObjectMethods(Type type) {
+		return this.creator.canCallObjectMethods(type);
+	}
+
+	/**
+	 * Whether an expression can turn an object of this type into text.
+	 */
+	private static boolean isDescribed(Type type) {
+		return !(type instanceof PrimitiveTypes || type instanceof PrimitiveTypes.Boxed || type instanceof ArrayType || type == BasicType.STRING);
+	}
+
 	private boolean canSwitchOn(Type type) {
 		return this.typeCreator.isCreatable(type);
 	}
@@ -1682,7 +1697,7 @@ public class ExpressionCreator {
 		}
 		for (Type owner : owners) {
 			for (MethodReferences.Target target : MethodReferences.classMethods(owner)) {
-				if (MethodReferences.fits(type, target)) {
+				if (MethodReferences.fits(type, target) && (!target.parameters().contains(BasicType.OBJECT) || this.canCallObjectMethods(BasicType.OBJECT))) {
 					out.add(() -> new MethodReferenceExpression(type, null, target.owner(), target.name()));
 				}
 			}
@@ -1698,7 +1713,7 @@ public class ExpressionCreator {
 			List<MethodReferences.Target> targets = new ArrayList<>(MethodReferences.instanceMethods(receiver));
 			targets.addAll(MethodReferences.varargsMethods(receiver, this.javaVersion()));
 			for (MethodReferences.Target target : targets) {
-				if (MethodReferences.fits(type, target)) {
+				if (MethodReferences.fits(type, target) && (!target.parameters().contains(BasicType.OBJECT) || this.canCallObjectMethods(BasicType.OBJECT))) {
 					out.add(() -> new MethodReferenceExpression(type, this.createReceiver(receiver, vars, depth - 1), null, target.name()));
 				}
 			}
@@ -2162,7 +2177,7 @@ public class ExpressionCreator {
 
 	private Expression createPrint(VarsEntry vars) {
 		boolean numbers = this.selector.canChoose(Feature.NUMBER) && this.selector.canChoose(Feature.TERNARY);
-		List<Var> printable = readable(vars, type -> Type.isPrintable(type) || numbers && type == BasicType.OBJECT);
+		List<Var> printable = readable(vars, type -> this.creator.isPrintable(type) && this.canCallObjectMethods(type) || numbers && type == BasicType.OBJECT);
 		Expression value;
 		if (!printable.isEmpty() && this.random.nextInt(4) != 0) {
 			Var var = this.pick(printable);

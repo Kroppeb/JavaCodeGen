@@ -34,7 +34,14 @@ final class NestedClass {
 	static final String ITERATOR = "iterator";
 	static final String HAS_NEXT = "hasNext";
 	static final String NEXT = "next";
-	private static final Set<String> LIBRARY_METHODS = Set.of(CLOSE, COMPARE_TO, ITERATOR, HAS_NEXT, NEXT);
+	static final String TO_STRING = "toString";
+	static final String EQUALS = "equals";
+	static final String HASH_CODE = "hashCode";
+	/**
+	 * The methods of Object, which every class has, and which code can call without saying so: {@code "" + x}.
+	 */
+	static final Set<String> OBJECT_METHODS = Set.of(TO_STRING, EQUALS, HASH_CODE);
+	private static final Set<String> LIBRARY_METHODS = Set.of(CLOSE, COMPARE_TO, ITERATOR, HAS_NEXT, NEXT, TO_STRING, EQUALS, HASH_CODE);
 
 	/**
 	 * @param prologue     the statements before the explicit call
@@ -451,6 +458,20 @@ final class NestedClass {
 		List<NestedClass> declarations = this.supertypes();
 		List<ClassType> instances = instance.supertypes();
 		return IntStream.range(0, declarations.size()).boxed().flatMap(i -> methods.apply(declarations.get(i), instances.get(i)).stream());
+	}
+
+	/**
+	 * Whether it overrides a method of Object.
+	 */
+	boolean hasObjectMethods() {
+		return this.methods.stream().anyMatch(method -> OBJECT_METHODS.contains(method.name()));
+	}
+
+	/**
+	 * Whether each of those has its body.
+	 */
+	boolean areObjectMethodsComplete() {
+		return this.methods.stream().filter(method -> OBJECT_METHODS.contains(method.name())).allMatch(this.methodBodies::containsKey);
 	}
 
 	/**

@@ -113,7 +113,10 @@ final class InterfaceCreator {
 			boolean canCompare = !(type instanceof EnumType);
 			List<ClassType> interfaces = this.chooseInterfaces(null, true, canCompare);
 			List<Type> libraryTypes = this.chooseLibraryInterfaces(null, interfaces, canCompare);
-			if (interfaces.isEmpty() && libraryTypes.isEmpty()) {
+			// existing code can end up in the ones of a local type, with an instance of it as an Object
+			List<String> objectMethods = surroundings != null ? List.of()
+				: this.chooseObjectMethods(type instanceof EnumType ? List.of(NestedClass.TO_STRING) : NestedClass.OBJECT_METHODS.stream().sorted().toList());
+			if (interfaces.isEmpty() && libraryTypes.isEmpty() && objectMethods.isEmpty()) {
 				return null;
 			}
 			String name = type instanceof RecordType record ? record.name() : ((EnumType) type).name();
@@ -127,6 +130,7 @@ final class InterfaceCreator {
 				}
 			}
 			this.createLibraryMethods(declared, type).forEach(method -> out.addMethod(method, false));
+			objectMethods.forEach(method -> out.addMethod(this.createObjectMethod(declared, method), false));
 			// also in an anonymous class
 			out.addImplicitField(new Var(name + ".this", type, FinalType.IMPLICIT_FINAL, Var.Kind.FIELD));
 			if (type instanceof RecordType record) {
@@ -186,6 +190,18 @@ final class InterfaceCreator {
 			}
 		}
 		return out;
+	}
+
+	/**
+	 * Which of these methods of Object a new type overrides.
+	 */
+	List<String> chooseObjectMethods(List<String> names) {
+		return names.stream().filter(name -> this.selector.maybe(Feature.OBJECT_METHOD)).toList();
+	}
+
+	Members.Method createObjectMethod(ClassType owner, String name) {
+		return createLibraryMethod(owner, name, name.equals(NestedClass.EQUALS) ? List.of(BasicType.OBJECT) : List.of(),
+			name.equals(NestedClass.TO_STRING) ? BasicType.STRING : name.equals(NestedClass.EQUALS) ? PrimitiveTypes.BOOLEAN : PrimitiveTypes.INT, List.of());
 	}
 
 	private Members.Method createLibraryMethod(ClassType owner, String name, List<Type> parameters, @Nullable Type returnType, List<Type> thrown) {
