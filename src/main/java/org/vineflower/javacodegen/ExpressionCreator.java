@@ -1391,8 +1391,8 @@ public class ExpressionCreator {
 		return new Pattern.Deconstruction(record, components);
 	}
 
-	// after a record pattern, javac 21 takes the > in `when (a > b)` and `when super.a > b` for the end of type arguments; 25 doesn't
-	private static final java.util.regex.Pattern UNPARSABLE_GUARD = java.util.regex.Pattern.compile("^(\\(|super\\.).*>(?!=)");
+	// after a record pattern, javac 21 takes the > in `when (a > b)`, `when super.a > b` and `when super.a ->` for the end of type arguments; 25 doesn't
+	private static final java.util.regex.Pattern UNPARSABLE_GUARD = java.util.regex.Pattern.compile("^(\\(.*>(?!=)|super\\.)");
 
 	/**
 	 * @param vars               what the case can read; whether its locals will stay effectively final isn't known yet, so
