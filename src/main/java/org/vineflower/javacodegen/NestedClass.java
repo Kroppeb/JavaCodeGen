@@ -37,9 +37,10 @@ final class NestedClass {
 	private static final Set<String> LIBRARY_METHODS = Set.of(CLOSE, COMPARE_TO, ITERATOR, HAS_NEXT, NEXT);
 
 	/**
-	 * @param explicitCall the call of another constructor it starts with, or null
+	 * @param prologue     the statements before the explicit call
+	 * @param explicitCall the call of another constructor, or null
 	 */
-	record Constructor(@Nullable ConstructorCall explicitCall, List<? extends Statement> body) {
+	record Constructor(List<? extends Statement> prologue, @Nullable ConstructorCall explicitCall, List<? extends Statement> body) {
 	}
 
 	/**
@@ -563,6 +564,7 @@ final class NestedClass {
 			builder.append(inner).append(this.modifier(constructor)).append(constructor.name());
 			constructor.parametersJavaLike(builder);
 			builder.append(" {\n");
+			body.prologue().forEach(statement -> statement.javaLike(builder, inner + "\t"));
 			if (body.explicitCall() != null) {
 				builder.append(inner).append('\t').append(body.explicitCall().keyword());
 				Expression.arguments(body.explicitCall().arguments(), builder);

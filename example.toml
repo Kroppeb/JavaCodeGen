@@ -141,6 +141,8 @@
 # "class.field" = 2
 # Another constructor of a nested class, up to 3. Some call an earlier one with `this(...)`.
 # "class.constructor" = 1
+# Statements before `this(...)` or `super(...)` in a constructor.
+# "class.constructor.prologue" = 0.3  # Java 25+
 # Another method of a nested class, up to 3.
 # "class.method" = 1
 # `private` for a field, constructor or method of a nested class.

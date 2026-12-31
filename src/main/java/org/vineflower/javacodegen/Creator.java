@@ -1962,43 +1962,104 @@ public class Creator {
 		for (int i = 0; i < constructors.size(); i++) {
 			Members.Method constructor = constructors.get(i);
 			this.exceptions.enter(constructor.thrown());
+			Scope prologue = this.selector.maybe(Feature.CLASS_CONSTRUCTOR_PROLOGUE) ? this.createPrologue(declaration, constructor) : null;
+			VarsEntry locals = prologue == null ? VarsEntry.empty() : prologue.varsEntry();
 			NestedClass.ConstructorCall call = i > 0 && this.random.nextInt(3) == 0
-				? this.createConstructorCall("this", declaration.type(), constructors.subList(0, i), constructor) : null;
+				? this.createConstructorCall("this", declaration.type(), constructors.subList(0, i), constructor, locals) : null;
 			boolean delegates = call != null;
 			ClassType supertype = declaration.type().supertype();
 			if (!delegates && supertype != null && (!hasDefaultConstructor(declaration.parent()) || this.random.nextBoolean())) {
-				call = this.createConstructorCall("super", supertype, declaration.parent().constructors(), constructor);
+				call = this.createConstructorCall("super", supertype, declaration.parent().constructors(), constructor, locals);
 				if (call == null) {
 					throw new GenerationRejected("No superclass constructor to call");
 				}
 			}
 			if (!delegates && supertype == null && declaration.type().isException() && this.random.nextInt(3) != 0) {
-				call = new NestedClass.ConstructorCall("super", List.of(this.createMessage(constructor)));
+				call = new NestedClass.ConstructorCall("super", List.of(this.createMessage(constructor, locals)));
+			}
+			List<Statement> before = prologue == null ? List.of() : new ArrayList<>(prologue.statements());
+			List<Var> unassigned = new ArrayList<>(blank);
+			if (prologue != null) {
+				if (call == null) {
+					call = new NestedClass.ConstructorCall("super", List.of());
+				}
+				// javac 25 doesn't allow it in a lambda
+				if (!delegates && !this.expressionCreator.isInAnyLambda()) {
+					before.addAll(this.assignEarly(declaration, unassigned, constructor, locals));
+				}
 			}
 			List<Statement> body = new ArrayList<>();
 			if (!delegates) {
-				VarsEntry vars = this.classVars(declaration, assigned, constructor);
-				for (Var field : blank) {
+				VarsEntry vars = withLocals(this.classVars(declaration, assigned, constructor), locals);
+				for (Var field : unassigned) {
 					body.add(new ExpressionStatement(vars, new AssignExpression(new VariableExpression(field), null, this.expressionCreator.createAssigned(field.type(), vars))));
 				}
 			}
-			body.addAll(this.createClassMember(this.random.nextInt(4) != 0, null, constructor.thrown(), this.classVars(declaration, declaration.fields(), constructor)).statements());
+			body.addAll(this.createClassMember(this.random.nextInt(4) != 0, null, constructor.thrown(), withLocals(this.classVars(declaration, declaration.fields(), constructor), locals)).statements());
 			this.exceptions.exit();
-			declaration.define(constructor, new NestedClass.Constructor(call, body));
+			declaration.define(constructor, new NestedClass.Constructor(before, call, body));
 		}
 		declaration.setInitializable();
+	}
+
+	/**
+	 * Statements before the call of another constructor, which can't use the instance.
+	 */
+	private Scope createPrologue(NestedClass declaration, Members.Method constructor) {
+		this.inStatic = true;
+		try {
+			return this.createBody(true, false, null, this.config.size() * CLASS_MEMBER_SIZE, this.classVars(declaration, List.of(), constructor));
+		} finally {
+			this.inStatic = false;
+		}
+	}
+
+	/**
+	 * Gives some fields without an initializer their value before the call of the constructor of the superclass.
+	 *
+	 * @param blank the final fields without a value, of which it removes those that get one
+	 */
+	private List<Statement> assignEarly(NestedClass declaration, List<Var> blank, Members.Method constructor, VarsEntry locals) {
+		List<Statement> out = new ArrayList<>();
+		this.inStatic = true;
+		try {
+			VarsEntry vars = withLocals(this.classVars(declaration, List.of(), constructor), locals);
+			for (Var field : declaration.fields()) {
+				if (!declaration.isInitialized(field) && this.random.nextBoolean()) {
+					out.add(new ExpressionStatement(vars, new AssignExpression(new VariableExpression(field), null, this.expressionCreator.createAssigned(field.type(), vars))));
+					blank.remove(field);
+				}
+			}
+			return out;
+		} finally {
+			this.inStatic = false;
+		}
+	}
+
+	/**
+	 * @param prologue what exists after the statements before the call of another constructor
+	 */
+	private static VarsEntry withLocals(VarsEntry vars, VarsEntry prologue) {
+		VarsEntry out = vars.copy();
+		prologue.vars.forEach((var, state) -> {
+			if (!var.isField()) {
+				out.vars.put(var, state);
+			}
+		});
+		return out.freeze();
 	}
 
 	/**
 	 * A call of one of these constructors, null when there are none that it can select.
 	 *
 	 * @param type   the class they're in, with type arguments
-	 * @param caller the constructor that starts with it
+	 * @param caller the constructor it's in
+	 * @param locals those of the statements before it
 	 */
-	private @Nullable NestedClass.ConstructorCall createConstructorCall(String keyword, ClassType type, List<Members.Method> targets, Members.Method caller) {
+	private @Nullable NestedClass.ConstructorCall createConstructorCall(String keyword, ClassType type, List<Members.Method> targets, Members.Method caller, VarsEntry locals) {
 		this.inStatic = true;
 		try {
-			VarsEntry vars = this.classVars(this.nested, List.of(), caller);
+			VarsEntry vars = withLocals(this.classVars(this.nested, List.of(), caller), locals);
 			List<Members.Method> constructors = this.members.declaration(type).constructors();
 			List<MethodInstance> selectable = this.expressionCreator.selectableConstructors(constructors, type, vars).stream()
 				.filter(instance -> targets.contains(instance.method())).toList();
@@ -2012,10 +2073,10 @@ public class Creator {
 	/**
 	 * For the constructor of an exception of the library.
 	 */
-	private Expression createMessage(Members.Method caller) {
+	private Expression createMessage(Members.Method caller, VarsEntry locals) {
 		this.inStatic = true;
 		try {
-			return this.expressionCreator.createExpression(BasicType.STRING, this.classVars(this.nested, List.of(), caller), 2);
+			return this.expressionCreator.createExpression(BasicType.STRING, withLocals(this.classVars(this.nested, List.of(), caller), locals), 2);
 		} finally {
 			this.inStatic = false;
 		}
@@ -2367,7 +2428,7 @@ public class Creator {
 	}
 
 	/**
-	 * Whether the code being generated is an argument of {@code this(...)} or {@code super(...)}.
+	 * Whether the code being generated is before or in {@code this(...)} or {@code super(...)}.
 	 */
 	boolean inConstructorCall() {
 		return this.nested != null && this.inStatic;

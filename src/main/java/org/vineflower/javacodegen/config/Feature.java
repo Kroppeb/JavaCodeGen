@@ -76,6 +76,8 @@ public enum Feature {
 	CLASS_FIELD("class.field", Group.MAYBE, 2),
 	// another constructor of a nested class, up to three
 	CLASS_CONSTRUCTOR("class.constructor", Group.MAYBE, 1),
+	// statements before this(...) or super(...) in a constructor
+	CLASS_CONSTRUCTOR_PROLOGUE("class.constructor.prologue", Group.MAYBE, 0.3, 25),
 	// another method of a nested class, up to three
 	CLASS_METHOD("class.method", Group.MAYBE, 1),
 	// private for a field, constructor or method of a nested class

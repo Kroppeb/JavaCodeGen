@@ -79,6 +79,7 @@ public class ExpressionCreator {
 	private final List<Set<Var>> lambdaOuterVars = new ArrayList<>();
 	// identifies the lambda directly around the code being generated, null when that is a method
 	private @Nullable Object lambda;
+	private int lambdaNesting = 0;
 	// the anonymous classes around the code being generated, innermost last
 	private final List<AnonymousClass> anonymousClasses = new ArrayList<>();
 	// of the anonymous classes around the code, also when it's in a local class in one
@@ -1791,6 +1792,13 @@ public class ExpressionCreator {
 	}
 
 	/**
+	 * Also in a class in one.
+	 */
+	boolean isInAnyLambda() {
+		return this.lambdaNesting > 0;
+	}
+
+	/**
 	 * What a for-each over an instance of a generated type iterates over, null without one.
 	 *
 	 * @param element receives the type of its elements
@@ -1969,6 +1977,7 @@ public class ExpressionCreator {
 		this.lambdaOuterVars.add(outer);
 		Object surroundingLambda = this.lambda;
 		this.lambda = new Object();
+		this.lambdaNesting++;
 		this.creator.exceptions().enter(type.thrown());
 		try (var ignored = this.selector.enter(Frame.LAMBDA)) {
 			if (type.returnType() == null) {
@@ -1984,6 +1993,7 @@ public class ExpressionCreator {
 			}
 		} finally {
 			this.creator.exceptions().exit();
+			this.lambdaNesting--;
 			this.lambda = surroundingLambda;
 			this.lambdaOuterVars.remove(this.lambdaOuterVars.size() - 1);
 		}
