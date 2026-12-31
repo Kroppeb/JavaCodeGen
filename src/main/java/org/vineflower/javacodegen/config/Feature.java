@@ -204,6 +204,13 @@ public enum Feature {
 	STREAM("stream", Group.EXPRESSION, 0.15),
 	// new int[]{1, 2}, against new int[2]
 	ARRAY_INITIALIZER("arrayInitializer", Group.EXPRESSION, 1.5),
+	// new int[2][3], for each dimension against leaving out its length
+	ARRAY_DIMENSIONS("array.dimensions", Group.MAYBE, 0.5),
+	ARRAY_LENGTH("array.length", Group.EXPRESSION, 0.5),
+	ARRAY_CLONE("array.clone", Group.EXPRESSION, 0.2),
+	CLASS_LITERAL("classLiteral", Group.EXPRESSION, 0.05),
+	// a call of a static method of the library, like Math.max
+	LIBRARY_CALL("library.call", Group.EXPRESSION, 0.3),
 	INSTANCEOF("instanceof", Group.EXPRESSION, 0.3),
 	INSTANCEOF_PATTERN("instanceof.pattern", Group.MAYBE, 1, 16),
 	// use a pattern's bindings wherever they're in scope, like after if (!(o instanceof Integer i)) return;

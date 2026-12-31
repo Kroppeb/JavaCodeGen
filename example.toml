@@ -89,6 +89,14 @@
 # "boxed.cast" = 0.1
 # An array with its elements, `new int[]{1, 2}`, rather than `new int[2]`.
 # "arrayInitializer" = 1.5
+# The length of a second or later dimension, `new int[2][3]` rather than `new int[2][]`.
+# "array.dimensions" = 0.5
+# "array.length" = 0.5
+# "array.clone" = 0.2
+# `int[].class` as an Object, or its name.
+# "classLiteral" = 0.05
+# A call of a static method of the library: Math.max, Character.isLetter, Objects.equals, String.join, ...
+# "library.call" = 0.3
 # -- optional parts, each against a fixed weight of 1 for "no"
 # Another enum in the class, up to 2, used like Java's own ElementType.
 # "enum" = 0.6

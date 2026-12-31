@@ -64,6 +64,7 @@ public class ExpressionCreator {
 	private final Literals literals;
 	private final StringExpressions strings;
 	private final StreamExpressions streams;
+	private final LibraryCalls library;
 	private Creator creator;
 	private ClassExpressions classes;
 	private EnumExpressions enums;
@@ -89,6 +90,7 @@ public class ExpressionCreator {
 		this.lists = new ListExpressions(random, selector, typeCreator, this);
 		this.literals = new Literals(random, selector);
 		this.strings = new StringExpressions(random, typeCreator, this);
+		this.library = new LibraryCalls(random, typeCreator, this);
 		this.streams = new StreamExpressions(random, selector, typeCreator, this);
 	}
 
@@ -366,8 +368,10 @@ public class ExpressionCreator {
 				options.add(0.1, () -> new LiteralExpression(boxed, null));
 			}
 		} else if (type instanceof ArrayType array) {
-			options.add(2, () -> new ArrayCreationExpression(
-				array, new LiteralExpression(PrimitiveTypes.INT, this.random.nextInt(4))));
+			options.add(2, () -> this.createEmptyArray(array, vars, depth));
+			if (!sameType.isEmpty()) {
+				options.add(Feature.ARRAY_CLONE, () -> new InstanceMethodInvocationExpression(this.read(this.pick(sameType)), "clone", List.of(), array));
+			}
 			options.add(0.1, () -> new LiteralExpression(array, null));
 			if (array.componentType() instanceof EnumType constants) {
 				options.add(1, () -> enumValues(constants));
@@ -388,6 +392,8 @@ public class ExpressionCreator {
 					leftOperand(this.createExpression(type, vars, depth - 1)),
 					this.createExpression(this.randomPrintablePrimitiveOrString(), vars, depth - 1),
 					BinaryOperatorExpression.Operator.ADD, type));
+				options.add(Feature.CLASS_LITERAL, () -> new InstanceMethodInvocationExpression(
+					this.createClassLiteral(), this.random.nextBoolean() ? "getName" : "getSimpleName", List.of(), type));
 				options.add(Feature.STRING_BUILDER, () -> this.strings.build(vars, depth));
 				options.add(0.3, () -> {
 					PrimitiveTypes from = this.typeCreator.createPrimitiveType();
@@ -404,6 +410,7 @@ public class ExpressionCreator {
 		} else if (type == BasicType.OBJECT) {
 			options.add(0.5, () -> new LiteralExpression(type, null));
 			options.add(0.3, () -> new NewExpression(type, List.of()));
+			options.add(Feature.CLASS_LITERAL, this::createClassLiteral);
 			if (depth > 0 && !this.creator.records().isEmpty()) {
 				options.add(1, () -> {
 					RecordType record = this.typeCreator.withTypeArguments(this.pick(this.creator.records()));
@@ -570,6 +577,9 @@ public class ExpressionCreator {
 			}
 			if (StringExpressions.returns(type)) {
 				options.add(Feature.STRING_CALL, () -> this.strings.call(type, vars, depth));
+			}
+			if (LibraryCalls.returns(type)) {
+				options.add(Feature.LIBRARY_CALL, () -> this.library.create(type, vars, depth));
 			}
 			if (this.canStream() && StreamExpressions.returns(type)) {
 				options.add(Feature.STREAM, () -> this.streams.create(type, vars, depth));
@@ -779,6 +789,11 @@ public class ExpressionCreator {
 			options.add(0.3, () -> this.lists.test(this.pick(lists), vars, depth));
 		}
 
+		List<Var> measurable = type == PrimitiveTypes.INT ? readable(vars, ArrayType.class::isInstance) : List.of();
+		if (!measurable.isEmpty()) {
+			options.add(Feature.ARRAY_LENGTH, () -> this.lengthOf(this.pick(measurable), vars));
+		}
+
 		List<Var> arrays = readable(vars, t -> t instanceof ArrayType a && a.base() == type);
 		if (!arrays.isEmpty()) {
 			options.add(0.3, () -> this.elementOf(this.pick(arrays), vars));
@@ -932,6 +947,40 @@ public class ExpressionCreator {
 			out = new ArrayAccessExpression(out, this.createIndex(vars));
 		}
 		return out;
+	}
+
+	/**
+	 * The length of the array, or of one in it.
+	 */
+	private Expression lengthOf(Var array, VarsEntry vars) {
+		Expression out = this.read(array);
+		for (int i = this.random.nextInt(((ArrayType) array.type()).depth()); i > 0; i--) {
+			out = new ArrayAccessExpression(out, this.createIndex(vars));
+		}
+		return new FieldAccessExpression(out, "length", PrimitiveTypes.INT);
+	}
+
+	/**
+	 * With small lengths, as the memory for the array has to be there.
+	 */
+	private Expression createEmptyArray(ArrayType type, VarsEntry vars, int depth) {
+		List<Expression> lengths = new ArrayList<>();
+		do {
+			lengths.add(depth > 0 && this.random.nextInt(4) == 0
+				? new BinaryOperatorExpression(this.createExpression(PrimitiveTypes.INT, vars, depth - 1), new LiteralExpression(PrimitiveTypes.INT, 3),
+					BinaryOperatorExpression.Operator.AND, PrimitiveTypes.INT)
+				: new LiteralExpression(PrimitiveTypes.INT, this.random.nextInt(4)));
+		} while (lengths.size() < type.depth() && this.selector.maybe(Feature.ARRAY_DIMENSIONS));
+		return new ArrayCreationExpression(type, lengths);
+	}
+
+	/**
+	 * Not of a type of the class: the name of a local one depends on the numbers of the anonymous classes around it.
+	 */
+	private Expression createClassLiteral() {
+		Type type = this.random.nextInt(3) == 0 ? this.pick(List.of(BasicType.STRING, BasicType.OBJECT, BasicType.NUMBER, BasicType.ELEMENT_TYPE))
+			: this.random.nextInt(3) == 0 ? this.typeCreator.createPrimitiveType().box() : this.typeCreator.createPrimitiveType();
+		return new ClassLiteralExpression(this.random.nextInt(3) == 0 ? ArrayType.ofDepth(type, 1 + this.random.nextInt(2)) : type);
 	}
 
 	Expression createIndex(VarsEntry vars) {
