@@ -72,6 +72,9 @@ class FeaturePresenceTest {
 			Arguments.of(Feature.CLASS_METHOD, has(Tree.Kind.METHOD_INVOCATION, "(?s)(vvv|field)\\d+\\.method\\d.*")),
 			Arguments.of(Feature.CLASS_PRIVATE, nestedClass(type -> type.getMembers().stream()
 				.anyMatch(member -> member instanceof MethodTree method && method.getModifiers().getFlags().contains(Modifier.PRIVATE)))),
+			Arguments.of(Feature.CLASS_STATIC, has(Tree.Kind.MEMBER_SELECT, "Class\\d\\.(<.*>)?static\\d")),
+			Arguments.of(Feature.CLASS_STATIC_BLOCK, nestedClass(type -> type.getMembers().stream()
+				.anyMatch(member -> member instanceof BlockTree block && block.isStatic()))),
 			Arguments.of(Feature.CLASS_GENERIC, nestedClass(type -> !type.getTypeParameters().isEmpty())),
 			Arguments.of(Feature.LOCAL_CLASS, isLocal(Tree.Kind.CLASS)),
 			Arguments.of(Feature.LOCAL_CLASS_CREATED, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.CLASS).stream()

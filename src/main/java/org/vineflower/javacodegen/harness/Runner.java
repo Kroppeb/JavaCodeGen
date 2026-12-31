@@ -212,7 +212,15 @@ public final class Runner {
 				// a finally or catch (Throwable) block may have swallowed the error, but the run didn't finish on its own
 				outcome = Fuel.tooSlow() ? TOO_SLOW : FUEL;
 			} else if (!outcome.startsWith(STATIC_INITIALIZER)) {
-				fields = FieldValues.of(type, instance);
+				// a static field that wasn't used yet initializes its class, which runs code
+				System.setOut(capture);
+				try {
+					fields = FieldValues.of(type, instance);
+				} catch (FuelExhausted e) {
+					outcome = FUEL;
+				} finally {
+					System.setOut(realOut);
+				}
 			}
 		} catch (ReflectiveOperationException | LinkageError e) {
 			// verification errors end up here too, as linking happens on first use

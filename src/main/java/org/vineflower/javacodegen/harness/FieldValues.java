@@ -37,7 +37,25 @@ final class FieldValues {
 				out.add(field.getName() + " = " + values.describe(field.get(isStatic ? null : instance), MAX_DEPTH));
 			}
 		}
+		List<Class<?>> nested = Arrays.stream(type.getDeclaredClasses()).filter(declared -> !declared.isInterface()).sorted(Comparator.comparing(Class::getSimpleName)).toList();
+		for (Class<?> declared : nested) {
+			for (Field field : sortedFields(declared)) {
+				if (Modifier.isStatic(field.getModifiers()) && !field.isEnumConstant()) {
+					out.add(declared.getSimpleName() + "." + field.getName() + " = " + values.describeStatic(field));
+				}
+			}
+		}
 		return out;
+	}
+
+	private String describeStatic(Field field) throws ReflectiveOperationException {
+		Object value;
+		try {
+			value = field.get(null);
+		} catch (ExceptionInInitializerError | NoClassDefFoundError e) {
+			return "not initialized";
+		}
+		return this.describe(value, MAX_DEPTH);
 	}
 
 	private static List<Field> sortedFields(Class<?> type) {

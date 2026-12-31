@@ -47,6 +47,8 @@ class RunnerTest {
 		pair("LostFieldWrite", "field = rnd; numbers[0] = 1;", "field = rnd; numbers[1] = 1;");
 		String nested = "Nested nested = new Nested(); nested.value = %d; field = nested; } static class Nested { int value; Nested self = this; } void other() {";
 		pair("LostNestedFieldWrite", nested.formatted(1), nested.formatted(0));
+		String nestedStatic = "Nested.value = %d; } static class Nested { static int value; } void other() {";
+		pair("LostStaticFieldWrite", nestedStatic.formatted(1), nestedStatic.formatted(0));
 		String subclass = "Nested nested = new Nested() { }; nested.value = %d; field = nested; } static class Nested { int value; } void other() {";
 		pair("LostAnonymousFieldWrite", subclass.formatted(1), subclass.formatted(0));
 		String exception = "field = new Failure(\"%s\"); } static class Failure extends RuntimeException { Failure(String message) { super(message); } } void other() {";
@@ -173,6 +175,11 @@ class RunnerTest {
 	}
 
 	@Test
+	void differentStaticFieldsOfANestedClassAreAMismatch() {
+		assertEquals(Runner.Verdict.MISMATCH, result("LostStaticFieldWrite").verdict());
+	}
+
+	@Test
 	void differentFieldsOfAnAnonymousSubclassAreAMismatch() {
 		assertEquals(Runner.Verdict.MISMATCH, result("LostAnonymousFieldWrite").verdict());
 	}
@@ -216,9 +223,10 @@ class RunnerTest {
 			.withWeight(Feature.CATCH_THROWABLE, 1)
 			// javac crashes on some switch expressions: JDK-8396810, JDK-8396813
 			.withWeight(Feature.SWITCH_EXPRESSION, 0)
-			// and on patterns in the initializers of anonymous classes
+			// and on patterns in initializers and local classes in lambdas
 			.withWeight(Feature.SWITCH_PATTERN, 0)
-			.withWeight(Feature.ANONYMOUS_FIELD, 0);
+			.withWeight(Feature.INSTANCEOF_PATTERN, 0)
+			.withWeight(Feature.LOCAL_CLASS, 0);
 		List<GeneratedClass> generated = new ArrayList<>();
 		for (int i = 0; i < 150; i++) {
 			generated.add(GeneratedClass.generate(Harness.CLASS_PREFIX + i, config, 1000 + i));

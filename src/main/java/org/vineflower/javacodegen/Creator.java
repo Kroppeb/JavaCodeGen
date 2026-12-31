@@ -1135,6 +1135,10 @@ public class Creator {
 			if (declaration.isInterface()) {
 				continue;
 			}
+			if (this.canHaveStatic(declaration) && this.selector.maybe(Feature.CLASS_STATIC_BLOCK)) {
+				order.put(() -> this.inPlace(null, declaration, true, List.of(), () -> declaration.setStaticBlock(
+					this.createBody(true, false, null, this.config.size() * CLASS_MEMBER_SIZE, this.visibleStaticFields().freeze()))), this.random.nextDouble());
+			}
 			last += this.random.nextDouble() * 0.3;
 			order.put(() -> this.inClass(declaration, () -> this.createInitialization(declaration)), last);
 		}
@@ -1953,15 +1957,31 @@ public class Creator {
 	}
 
 	private Members.Field createField() {
-		boolean isStatic = this.random.nextInt(3) == 0;
+		NestedClass owner = this.chooseClassForStatic();
+		boolean isStatic = owner != null || this.random.nextInt(3) == 0;
 		this.inStatic = isStatic;
 		Type type = this.typeCreator.createType();
 		// a function that can be replaced could end up calling itself
 		boolean fixed = FunctionalType.isIn(type);
-		Expression initializer = !fixed && this.random.nextInt(4) == 0 ? null
-			: this.expressionCreator.createFieldInitializer(type, this.members.visibleFields(isStatic).freeze());
-		Var var = new Var("field" + (this.members.fieldCount() + 1), type, fixed ? FinalType.IMPLICIT_FINAL : FinalType.NOT_FINAL, isStatic ? Var.Kind.STATIC_FIELD : Var.Kind.FIELD);
-		return new Members.Field(var, initializer);
+		boolean isFinal = !fixed && this.selector.maybe(Feature.FINAL);
+		Expression initializer = !fixed && !isFinal && this.random.nextInt(4) == 0 ? null
+			: this.createFieldInitializer(type, isStatic, owner);
+		FinalType finalType = fixed ? FinalType.IMPLICIT_FINAL : !isFinal ? FinalType.NOT_FINAL : isConstant(type, initializer) ? FinalType.CONSTANT : FinalType.FINAL;
+		String name = (owner == null ? "field" : STATIC_MEMBER) + (this.members.fieldCount() + 1);
+		Var var = new Var(owner == null ? name : owner.type().name() + "." + name, type, finalType, isStatic ? Var.Kind.STATIC_FIELD : Var.Kind.FIELD);
+		return new Members.Field(owner == null ? null : owner.type(), name, var, initializer);
+	}
+
+	/**
+	 * @param owner the nested class the static field is in, or null
+	 */
+	private Expression createFieldInitializer(Type type, boolean isStatic, @Nullable NestedClass owner) {
+		this.around = owner;
+		try {
+			return this.expressionCreator.createFieldInitializer(type, (isStatic ? this.visibleStaticFields() : this.members.visibleFields(false)).freeze());
+		} finally {
+			this.around = null;
+		}
 	}
 
 	/**
@@ -1987,7 +2007,7 @@ public class Creator {
 				: !typeParameters.isEmpty() && this.random.nextInt(3) == 0 ? typeParameters.get(this.random.nextInt(typeParameters.size()))
 				: this.typeCreator.createType();
 			List<Var> parameters = this.createParameters(types);
-			String name = overloaded == null ? "method" + (this.members.methodCount() + 1) : overloaded.name();
+			String name = overloaded == null ? (owner instanceof ClassType declared && !declared.isInterface() ? STATIC_MEMBER : "method") + (this.members.methodCount() + 1) : overloaded.name();
 			return new Members.Method(owner, name, isStatic, typeParameters, parameters, varargs, returnType, this.chooseThrown());
 		} finally {
 			this.typeCreator.setTypeVariables(List.of());
@@ -1995,15 +2015,33 @@ public class Creator {
 	}
 
 	/**
-	 * A record or interface for a static method, null for the generated class itself.
+	 * A record, class or interface for a static method, null for the generated class itself.
 	 */
 	private @Nullable Type chooseOwner() {
 		List<RecordType> records = this.members.records();
 		if (!records.isEmpty() && this.selector.maybe(Feature.RECORD_METHOD)) {
 			return records.get(this.random.nextInt(records.size()));
 		}
+		if (this.chooseClassForStatic() instanceof NestedClass declaration) {
+			return declaration.type();
+		}
 		List<ClassType> interfaces = this.members.classes().stream().filter(NestedClass::isInterface).map(NestedClass::type).toList();
 		return !interfaces.isEmpty() && this.selector.maybe(Feature.INTERFACE_STATIC) ? interfaces.get(this.random.nextInt(interfaces.size())) : null;
+	}
+
+	/**
+	 * The class for a static field or method, null for none.
+	 */
+	private @Nullable NestedClass chooseClassForStatic() {
+		List<NestedClass> classes = this.members.classes().stream().filter(this::canHaveStatic).toList();
+		return !classes.isEmpty() && this.selector.maybe(Feature.CLASS_STATIC) ? classes.get(this.random.nextInt(classes.size())) : null;
+	}
+
+	/**
+	 * An inner class only can from Java 16.
+	 */
+	private boolean canHaveStatic(NestedClass declaration) {
+		return !declaration.isInterface() && (declaration.isStatic() || this.config.javaVersion() >= 16);
 	}
 
 	/**
@@ -2070,8 +2108,9 @@ public class Creator {
 		this.exceptions.enter(method.thrown());
 		try (var ignored = this.selector.enter(Feature.METHOD)) {
 			this.inStatic = method.isStatic();
+			this.around = method.owner() instanceof ClassType owner ? this.members.declaration(owner) : null;
 			this.typeCreator.setTypeVariables(method.typeParameters());
-			VarsEntry root = this.members.visibleFields(this.inStatic);
+			VarsEntry root = this.inStatic ? this.visibleStaticFields() : this.members.visibleFields(false);
 			method.parameters().forEach(parameter -> root.create(parameter, true));
 			root.freeze();
 			Params params = this.params(this.config.size() * METHOD_SIZE);
@@ -2079,6 +2118,7 @@ public class Creator {
 			return this.createScope(method.returnType() == null && this.random.nextBoolean(), false, context, params, root);
 		} finally {
 			this.exceptions.exit();
+			this.around = null;
 			this.typeCreator.setTypeVariables(List.of());
 		}
 	}
@@ -2121,6 +2161,8 @@ public class Creator {
 		return this.members.overloads(method.name());
 	}
 
+	// an instance method in the same class can't have the name of a static one
+	private static final String STATIC_MEMBER = "static";
 	public static final String RANDOM_PARAMETER = "rnd";
 
 	private int poisson(double size) {

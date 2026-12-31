@@ -60,16 +60,25 @@ public final class Members {
 	}
 
 	/**
+	 * @param owner       the nested class it's a static field of, null for the generated class itself
+	 * @param name        without the owner, which the variable does have
 	 * @param initializer null for the default value
 	 */
-	public record Field(Var var, Expression initializer) {
+	public record Field(@Nullable Type owner, String name, Var var, Expression initializer) {
+		Field(Var var, Expression initializer) {
+			this(null, var.name(), var, initializer);
+		}
+
 		public void javaLike(StringBuilder builder, String indentation) {
 			builder.append(indentation);
 			if (this.var.kind() == Var.Kind.STATIC_FIELD) {
 				builder.append("static ");
 			}
+			if (this.var.finalType().isDeclared()) {
+				builder.append("final ");
+			}
 			this.var.type().javaLike(builder);
-			builder.append(' ').append(this.var.name());
+			builder.append(' ').append(this.name);
 			if (this.initializer != null) {
 				builder.append(" = ");
 				this.initializer.javaLike(builder);
@@ -409,15 +418,21 @@ public final class Members {
 			type.declarationJavaLike(this.implementation(type), body.toString(), builder, indentation);
 		}
 		for (NestedClass declaration : this.classes) {
-			StringBuilder staticMethods = new StringBuilder();
-			this.methodsJavaLike(declaration.type(), staticMethods, indentation + "\t");
-			declaration.javaLike(staticMethods.toString(), builder, indentation);
+			StringBuilder staticMembers = new StringBuilder();
+			this.fieldsJavaLike(declaration.type(), staticMembers, indentation + "\t");
+			this.methodsJavaLike(declaration.type(), staticMembers, indentation + "\t");
+			declaration.javaLike(staticMembers.toString(), builder, indentation);
 		}
-		this.fields.forEach(field -> field.javaLike(builder, indentation));
-		if (!this.fields.isEmpty()) {
+		this.fieldsJavaLike(null, builder, indentation);
+		this.methodsJavaLike(null, builder, indentation);
+	}
+
+	private void fieldsJavaLike(@Nullable Type owner, StringBuilder builder, String indentation) {
+		List<Field> declared = this.fields.stream().filter(field -> Objects.equals(field.owner(), owner)).toList();
+		declared.forEach(field -> field.javaLike(builder, indentation));
+		if (!declared.isEmpty()) {
 			builder.append('\n');
 		}
-		this.methodsJavaLike(null, builder, indentation);
 	}
 
 	private void methodsJavaLike(@Nullable Type owner, StringBuilder builder, String indentation) {

@@ -76,6 +76,10 @@ public enum Feature {
 	CLASS_METHOD("class.method", Group.MAYBE, 1),
 	// private for a field, constructor or method of a nested class
 	CLASS_PRIVATE("class.private", Group.MAYBE, 0.3),
+	// a generated field or method that is a static one of a nested class
+	CLASS_STATIC("class.static", Group.MAYBE, 0.25),
+	// static { ... } in a nested class
+	CLASS_STATIC_BLOCK("class.staticBlock", Group.MAYBE, 0.1),
 	// type parameters for a nested class; only with generic
 	CLASS_GENERIC("class.generic", Group.MAYBE, 0.3),
 	// a nested class that is an exception; not a generic one or one that extends another class

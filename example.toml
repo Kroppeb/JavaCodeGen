@@ -129,6 +129,10 @@
 # "class.method" = 1
 # `private` for a field, constructor or method of a nested class.
 # "class.private" = 0.3
+# Whether a field of "field" or a method of "method" is a static one of a nested class.
+# "class.static" = 0.25
+# `static { ... }` in a nested class.
+# "class.staticBlock" = 0.1
 # A nested class that is an exception. Not a generic one, or one that extends another class.
 # "exception" = 0.2
 # Such an exception for a throw or catch, rather than one of the library.

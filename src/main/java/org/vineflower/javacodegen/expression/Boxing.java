@@ -1,5 +1,6 @@
 package org.vineflower.javacodegen.expression;
 
+import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.types.WildcardType;
@@ -42,9 +43,10 @@ public final class Boxing {
 
 	/**
 	 * For an argument of this type for the overload with Object. A ternary with a pattern variable can fit a primitive one too.
+	 * A cast doesn't tell javac the type arguments of a {@code new ArrayList<>()} in it, so not to a list.
 	 */
 	public static Expression objectArgument(Type type, Expression argument) {
-		return hasBinding(argument) ? new CastExpression(type, argument) : argument;
+		return hasBinding(argument) ? new CastExpression(type instanceof PrimitiveTypes.Boxed ? type : BasicType.OBJECT, argument) : argument;
 	}
 
 	/**

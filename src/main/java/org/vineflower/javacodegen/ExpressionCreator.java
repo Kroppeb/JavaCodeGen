@@ -1223,7 +1223,7 @@ public class ExpressionCreator {
 	private String owner(Members.Method method) {
 		if (method.owner() instanceof RecordType record) {
 			return record.name();
-		} else if (isInInterface(method)) {
+		} else if (isStaticInNested(method)) {
 			return ((ClassType) method.owner()).name();
 		} else if (method.isStatic()) {
 			return this.creator.className();
@@ -1239,11 +1239,11 @@ public class ExpressionCreator {
 	 * Whether a call needs the owner, or gets it anyway.
 	 */
 	private boolean isQualified(Members.Method method) {
-		return method.owner() instanceof RecordType || isInInterface(method) || !this.ownMethods().contains(method)
+		return method.owner() instanceof RecordType || isStaticInNested(method) || !this.ownMethods().contains(method)
 			&& (method.owner() == null && this.creator.isMethodHidden(method.name()) || this.random.nextInt(6) == 0);
 	}
 
-	private static boolean isInInterface(Members.Method method) {
+	private static boolean isStaticInNested(Members.Method method) {
 		return method.isStatic() && method.owner() instanceof ClassType;
 	}
 

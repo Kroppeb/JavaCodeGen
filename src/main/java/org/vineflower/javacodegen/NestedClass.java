@@ -73,6 +73,7 @@ final class NestedClass {
 	private final List<Var> fields = new ArrayList<>();
 	private final Map<Var, Expression> initializers = new HashMap<>();
 	private @Nullable Scope initializerBlock;
+	private @Nullable Scope staticBlock;
 	private final List<Members.Method> constructors = new ArrayList<>();
 	private final Map<Members.Method, Constructor> constructorBodies = new HashMap<>();
 	private boolean initializable = false;
@@ -246,6 +247,10 @@ final class NestedClass {
 
 	void setInitializerBlock(Scope block) {
 		this.initializerBlock = block;
+	}
+
+	void setStaticBlock(Scope block) {
+		this.staticBlock = block;
 	}
 
 	List<Var> fields() {
@@ -482,9 +487,9 @@ final class NestedClass {
 	}
 
 	/**
-	 * @param staticMethods rendered already
+	 * @param staticMembers rendered already
 	 */
-	void javaLike(String staticMethods, StringBuilder builder, String indentation) {
+	void javaLike(String staticMembers, StringBuilder builder, String indentation) {
 		builder.append(indentation);
 		if (this.isInterface()) {
 			builder.append("interface ");
@@ -520,6 +525,11 @@ final class NestedClass {
 			this.initializerBlock.statements().forEach(statement -> statement.javaLike(builder, inner + "\t"));
 			builder.append(inner).append("}\n");
 		}
+		if (this.staticBlock != null) {
+			builder.append(inner).append("static {\n");
+			this.staticBlock.statements().forEach(statement -> statement.javaLike(builder, inner + "\t"));
+			builder.append(inner).append("}\n");
+		}
 		builder.append('\n');
 		for (Members.Method constructor : this.constructors) {
 			Constructor body = this.constructorBodies.get(constructor);
@@ -535,7 +545,7 @@ final class NestedClass {
 			builder.append(inner).append("}\n\n");
 		}
 		this.methodsJavaLike(builder, inner);
-		builder.append(staticMethods).append(indentation).append("}\n\n");
+		builder.append(staticMembers).append(indentation).append("}\n\n");
 	}
 
 	void methodsJavaLike(StringBuilder builder, String indentation) {
