@@ -63,6 +63,7 @@ public class ExpressionCreator {
 	private final ListExpressions lists;
 	private final Literals literals;
 	private final StringExpressions strings;
+	private final StreamExpressions streams;
 	private Creator creator;
 	private ClassExpressions classes;
 	private EnumExpressions enums;
@@ -88,6 +89,7 @@ public class ExpressionCreator {
 		this.lists = new ListExpressions(random, selector, typeCreator, this);
 		this.literals = new Literals(random, selector);
 		this.strings = new StringExpressions(random, typeCreator, this);
+		this.streams = new StreamExpressions(random, selector, typeCreator, this);
 	}
 
 	void setCreator(Creator creator) {
@@ -270,6 +272,21 @@ public class ExpressionCreator {
 			return null;
 		}
 		return new CastExpression(BasicType.OBJECT, value);
+	}
+
+	/**
+	 * The functions in a stream need room for their bodies. With streams in those too the size would grow exponentially.
+	 */
+	private boolean canStream() {
+		return this.bodyNesting < MAX_BODY_NESTING && !this.selector.isInside(Feature.STREAM)
+			&& this.selector.canChoose(Feature.LAMBDA_VALUE, Feature.METHOD_REFERENCE);
+	}
+
+	/**
+	 * A list that something is called on, which doesn't tell javac the type.
+	 */
+	Expression createUntyped(ListType type, VarsEntry vars, int depth) {
+		return this.lists.create(type, vars, depth, false);
 	}
 
 	/**
@@ -553,6 +570,9 @@ public class ExpressionCreator {
 			}
 			if (StringExpressions.returns(type)) {
 				options.add(Feature.STRING_CALL, () -> this.strings.call(type, vars, depth));
+			}
+			if (this.canStream() && StreamExpressions.returns(type)) {
+				options.add(Feature.STREAM, () -> this.streams.create(type, vars, depth));
 			}
 			options.add(Feature.TERNARY, () -> {
 				Set<Type> thrown = this.creator.exceptions().mark();
@@ -1501,7 +1521,7 @@ public class ExpressionCreator {
 	 * reference elsewhere in it: in an assignment, in the block of a switch case, or in a guard.
 	 */
 	private boolean isFunctionInCall(Type type) {
-		return type instanceof FunctionalType && (this.callNesting > 0 || this.selector.isInside(Feature.LIST_CALL));
+		return type instanceof FunctionalType && (this.callNesting > 0 || this.selector.isInside(Feature.LIST_CALL) || this.selector.isInside(Feature.STREAM));
 	}
 
 	private List<Supplier<Expression>> memberCalls(VarsEntry vars, Predicate<@Nullable Type> filter, int depth) {
@@ -1920,6 +1940,9 @@ public class ExpressionCreator {
 		List<Var> lists = readable(vars, ListType.class::isInstance);
 		if (!lists.isEmpty()) {
 			options.add(Feature.LIST_CALL, () -> this.lists.createStatement(this.pick(lists), vars, DEFAULT_DEPTH - 1));
+		}
+		if (this.canStream()) {
+			options.add(Feature.STREAM, () -> this.streams.createStatement(vars, DEFAULT_DEPTH - 1));
 		}
 		List<Var> functions = readable(vars, FunctionalType.class::isInstance);
 		if (!functions.isEmpty()) {

@@ -43,6 +43,7 @@ public record GeneratedClass(String name, long seed, int attempts, String source
 		StringBuilder builder = new StringBuilder();
 		builder.append("import java.util.*;\n");
 		builder.append("import java.util.function.*;\n");
+		builder.append("import java.util.stream.*;\n");
 		builder.append("import java.lang.annotation.*;\n\n");
 		builder.append("// seed: ").append(seed).append('\n');
 		if (method.swarm() != null) {

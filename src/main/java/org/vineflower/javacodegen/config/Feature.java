@@ -200,6 +200,8 @@ public enum Feature {
 	STRING_CALL("string.call", Group.EXPRESSION, 0.4),
 	// new StringBuilder().append(1).reverse().toString()
 	STRING_BUILDER("string.builder", Group.EXPRESSION, 0.2),
+	// a chain of calls on a Stream or IntStream, also as a statement
+	STREAM("stream", Group.EXPRESSION, 0.15),
 	// new int[]{1, 2}, against new int[2]
 	ARRAY_INITIALIZER("arrayInitializer", Group.EXPRESSION, 1.5),
 	INSTANCEOF("instanceof", Group.EXPRESSION, 0.3),

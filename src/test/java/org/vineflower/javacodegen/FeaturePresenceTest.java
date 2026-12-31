@@ -129,6 +129,7 @@ class FeaturePresenceTest {
 			Arguments.of(Feature.TEXT_BLOCK, (Predicate<CompilationUnitTree>) FeaturePresenceTest::hasTextBlock),
 			Arguments.of(Feature.STRING_CALL, has(Tree.Kind.METHOD_INVOCATION, "(?s).*\\.charAt\\([^()]*\\)")),
 			Arguments.of(Feature.STRING_BUILDER, has(Tree.Kind.NEW_CLASS, "(?s)new StringBuilder.*")),
+			Arguments.of(Feature.STREAM, has(Tree.Kind.METHOD_INVOCATION, "(?s).*\\.<\\w+>map(ToObj)?\\(.*")),
 			Arguments.of(Feature.TERNARY, has(Tree.Kind.CONDITIONAL_EXPRESSION)),
 			Arguments.of(Feature.CAST, has(Tree.Kind.TYPE_CAST)),
 			Arguments.of(Feature.INSTANCEOF, has(Tree.Kind.INSTANCE_OF)),

@@ -5,7 +5,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
- * A functional interface from {@code java.util.function} or {@code java.lang}.
+ * A functional interface from {@code java.util} or {@code java.lang}.
  *
  * @param typeArguments empty for an interface that isn't generic
  * @param parameters    the types of the lambda parameters, for a wildcard its bound (JLS 9.9)
@@ -22,16 +22,20 @@ public record FunctionalType(String name, List<Type> typeArguments, String metho
 	}
 
 	public static final FunctionalType RUNNABLE = new FunctionalType("Runnable", "run", List.of(), null);
+	public static final FunctionalType INT_UNARY_OPERATOR = new FunctionalType("IntUnaryOperator", "applyAsInt", List.of(PrimitiveTypes.INT), PrimitiveTypes.INT);
+	public static final FunctionalType INT_BINARY_OPERATOR = new FunctionalType("IntBinaryOperator", "applyAsInt", List.of(PrimitiveTypes.INT, PrimitiveTypes.INT), PrimitiveTypes.INT);
+	public static final FunctionalType INT_PREDICATE = new FunctionalType("IntPredicate", "test", List.of(PrimitiveTypes.INT), PrimitiveTypes.BOOLEAN);
+	public static final FunctionalType INT_CONSUMER = new FunctionalType("IntConsumer", "accept", List.of(PrimitiveTypes.INT), null);
 	public static final List<FunctionalType> VALUE_TYPES = List.of(
 		new FunctionalType("IntSupplier", "getAsInt", List.of(), PrimitiveTypes.INT),
-		new FunctionalType("IntUnaryOperator", "applyAsInt", List.of(PrimitiveTypes.INT), PrimitiveTypes.INT),
-		new FunctionalType("IntBinaryOperator", "applyAsInt", List.of(PrimitiveTypes.INT, PrimitiveTypes.INT), PrimitiveTypes.INT),
+		INT_UNARY_OPERATOR,
+		INT_BINARY_OPERATOR,
 		new FunctionalType("LongSupplier", "getAsLong", List.of(), PrimitiveTypes.LONG),
 		new FunctionalType("LongUnaryOperator", "applyAsLong", List.of(PrimitiveTypes.LONG), PrimitiveTypes.LONG),
 		new FunctionalType("DoubleSupplier", "getAsDouble", List.of(), PrimitiveTypes.DOUBLE),
 		new FunctionalType("DoubleUnaryOperator", "applyAsDouble", List.of(PrimitiveTypes.DOUBLE), PrimitiveTypes.DOUBLE),
 		new FunctionalType("BooleanSupplier", "getAsBoolean", List.of(), PrimitiveTypes.BOOLEAN),
-		new FunctionalType("IntPredicate", "test", List.of(PrimitiveTypes.INT), PrimitiveTypes.BOOLEAN)
+		INT_PREDICATE
 	);
 
 	public static final List<FunctionalType> ALL = Stream.concat(Stream.of(RUNNABLE), VALUE_TYPES.stream()).toList();
@@ -69,6 +73,18 @@ public record FunctionalType(String name, List<Type> typeArguments, String metho
 
 	public static FunctionalType toIntFunction(Type parameter) {
 		return new FunctionalType("ToIntFunction", List.of(parameter), "applyAsInt", List.of(bound(parameter)), PrimitiveTypes.INT);
+	}
+
+	public static FunctionalType binaryOperator(Type type) {
+		return new FunctionalType("BinaryOperator", List.of(type), "apply", List.of(type, type), type);
+	}
+
+	public static FunctionalType intFunction(Type result) {
+		return new FunctionalType("IntFunction", List.of(result), "apply", List.of(PrimitiveTypes.INT), bound(result));
+	}
+
+	public static FunctionalType comparator(Type type) {
+		return new FunctionalType("Comparator", List.of(type), "compare", List.of(type, type), PrimitiveTypes.INT);
 	}
 
 	private static Type bound(Type argument) {
