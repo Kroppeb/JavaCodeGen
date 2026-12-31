@@ -26,7 +26,9 @@ class ReducerTest {
 		});
 
 		assertTrue(check.test(reduced));
-		long statements = reduced.lines().filter(line -> line.trim().endsWith(";")).count() - 3;  // the imports
+		long statements = reduced.lines()
+			.filter(line -> line.trim().endsWith(";") && !line.startsWith("import "))
+			.count();
 		assertTrue(statements <= 3, "still " + statements + " statements:\n" + reduced);
 		assertTrue(reduced.length() < original.length() / 4, reduced);
 	}
