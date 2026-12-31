@@ -1237,7 +1237,8 @@ public class Creator {
 	VarsEntry visibleStaticFields() {
 		VarsEntry out = new VarsEntry();
 		this.members.visibleFields(true).vars.keySet().stream()
-			.filter(field -> Stream.iterate(this.innermostClass(), Objects::nonNull, NestedClass::around).noneMatch(declaration -> declaration.hidesField(field.name())))
+			.filter(field -> Stream.concat(Stream.iterate(this.innermostClass(), Objects::nonNull, NestedClass::around), this.expressionCreator.anonymousSuperclasses().stream())
+				.noneMatch(declaration -> declaration.hidesField(field.name())))
 			.forEach(field -> out.create(field, true));
 		return out;
 	}
@@ -1447,6 +1448,13 @@ public class Creator {
 	 */
 	private static boolean isLocalOutside(@Nullable Object lambda, NestedClass declaration) {
 		return lambda != null && declaration.isLocal() && declaration.surroundings().lambda() != lambda;
+	}
+
+	/**
+	 * Whether an anonymous class here can extend this one.
+	 */
+	boolean canExtendHere(NestedClass declaration) {
+		return !this.inConstructorCall() && !this.extendsGenericAround(declaration) && !isLocalOutside(this.expressionCreator.lambda(), declaration);
 	}
 
 	private boolean isSelectable(Members.Method constructor, ClassType type) {
@@ -1660,7 +1668,7 @@ public class Creator {
 		return new NestedClass.Surroundings(this.nested, this.innermostClass(), vars, this.typeCreator.typeVariables(), !inGenericRecord && !inGenericClass, this.expressionCreator.lambda(), this.isolation);
 	}
 
-	private @Nullable NestedClass innermostClass() {
+	@Nullable NestedClass innermostClass() {
 		return this.nested == null ? this.around : this.nested;
 	}
 
@@ -1829,7 +1837,10 @@ public class Creator {
 		VarsEntry outer = declaration.isLocal() ? declaration.surroundings().vars() : this.members.visibleFields(!this.hasOuterInstance());
 		outer.vars.forEach((var, state) -> {
 			if (method == null || method.parameters().stream().noneMatch(parameter -> parameter.name().equals(var.name()))) {
-				out.create(var.isField() && declaration.hidesField(var.name()) ? this.qualified(var, declaration.around()) : var, true);
+				Var accessible = var.isField() && declaration.hidesField(var.name()) ? this.qualified(var, declaration.around()) : var;
+				if (accessible != null) {
+					out.create(accessible, true);
+				}
 			}
 		});
 		fields.forEach(field -> out.create(field, true));
@@ -1846,8 +1857,12 @@ public class Creator {
 	 * A field as code in a class that hides it refers to it.
 	 *
 	 * @param around the innermost class around that one, or null
+	 * @return null when an anonymous class inherits it, which has no name to refer to
 	 */
-	private Var qualified(Var field, @Nullable NestedClass around) {
+	@Nullable Var qualified(Var field, @Nullable NestedClass around) {
+		if (this.expressionCreator.isInheritedByAnonymousClass(field)) {
+			return null;
+		}
 		NestedClass owner = around;
 		while (owner != null && !owner.hidesField(field.name())) {
 			owner = owner.around();

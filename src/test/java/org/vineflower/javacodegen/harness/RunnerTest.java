@@ -47,6 +47,8 @@ class RunnerTest {
 		pair("LostFieldWrite", "field = rnd; numbers[0] = 1;", "field = rnd; numbers[1] = 1;");
 		String nested = "Nested nested = new Nested(); nested.value = %d; field = nested; } static class Nested { int value; Nested self = this; } void other() {";
 		pair("LostNestedFieldWrite", nested.formatted(1), nested.formatted(0));
+		String subclass = "Nested nested = new Nested() { }; nested.value = %d; field = nested; } static class Nested { int value; } void other() {";
+		pair("LostAnonymousFieldWrite", subclass.formatted(1), subclass.formatted(0));
 		String exception = "field = new Failure(\"%s\"); } static class Failure extends RuntimeException { Failure(String message) { super(message); } } void other() {";
 		pair("OtherMessageInField", exception.formatted("a"), exception.formatted("b"));
 		pair("NeverEnds", "while (rnd != null) { System.out.println(1); }", "while (rnd != null) { System.out.println(1); }");
@@ -168,6 +170,11 @@ class RunnerTest {
 	void differentFieldsOfANestedObjectAreAMismatch() {
 		Runner.Result result = result("LostNestedFieldWrite");
 		assertEquals(Runner.Verdict.MISMATCH, result.verdict());
+	}
+
+	@Test
+	void differentFieldsOfAnAnonymousSubclassAreAMismatch() {
+		assertEquals(Runner.Verdict.MISMATCH, result("LostAnonymousFieldWrite").verdict());
 	}
 
 	@Test

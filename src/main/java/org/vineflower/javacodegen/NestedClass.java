@@ -382,8 +382,15 @@ final class NestedClass {
 	}
 
 	List<Var> inheritedFields(ClassType instance) {
-		return this.parent == null ? List.of() : this.parent.fieldsOf(instance.supertype()).stream()
-			.filter(field -> this.fields.stream().noneMatch(own -> own.name().equals(field.name())) && !this.parent.isPrivateField(field.name())).toList();
+		return this.parent == null ? List.of() : this.parent.inheritableFields(instance.supertype()).stream()
+			.filter(field -> this.fields.stream().noneMatch(own -> own.name().equals(field.name()))).toList();
+	}
+
+	/**
+	 * The fields that a subclass of this type inherits.
+	 */
+	List<Var> inheritableFields(ClassType instance) {
+		return this.fieldsOf(instance).stream().filter(field -> !this.isPrivateField(field.name())).toList();
 	}
 
 	private boolean isPrivateField(String name) {

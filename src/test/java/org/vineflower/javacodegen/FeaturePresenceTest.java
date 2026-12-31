@@ -135,6 +135,9 @@ class FeaturePresenceTest {
 			Arguments.of(Feature.METHOD_REFERENCE, has(Tree.Kind.MEMBER_REFERENCE)),
 			Arguments.of(Feature.ANONYMOUS, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.NEW_CLASS).stream()
 				.anyMatch(p -> isAnonymous(p) && p.getParentPath().getLeaf().getKind() == Tree.Kind.VARIABLE)),
+			// that uses what it inherits
+			Arguments.of(Feature.ANONYMOUS_SUBCLASS, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.NEW_CLASS).stream()
+				.anyMatch(p -> isAnonymous(p) && p.getLeaf().toString().matches("(?s)new Class\\d.*super\\.method\\d.*"))),
 			Arguments.of(Feature.ANONYMOUS_CALL, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.NEW_CLASS).stream()
 				.anyMatch(p -> isAnonymous(p) && p.getParentPath().getParentPath().getLeaf().getKind() == Tree.Kind.MEMBER_SELECT)),
 			Arguments.of(Feature.ANONYMOUS_FIELD, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.NEW_CLASS).stream()
@@ -217,6 +220,8 @@ class FeaturePresenceTest {
 			config = config.withWeight(Feature.FUNCTIONAL, 1);
 		} else if (feature == Feature.ANONYMOUS) {
 			config = config.withWeight(Feature.FUNCTIONAL, 1);
+		} else if (feature == Feature.ANONYMOUS_SUBCLASS) {
+			config = config.withWeight(Feature.CLASS, 20).withWeight(Feature.CLASS_METHOD, 5).withWeight(Feature.CALL, 5);
 		} else if (feature == Feature.ANONYMOUS_FIELD || feature == Feature.ANONYMOUS_METHOD) {
 			config = config.withWeight(Feature.ANONYMOUS_CALL, 2).withWeight(Feature.CALL, 5);
 		} else if (feature.key().startsWith("class.")) {

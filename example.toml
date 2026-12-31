@@ -69,6 +69,9 @@
 # "lambda.value" = 1
 # The same as an anonymous class, `new IntSupplier() { ... }`.
 # "anonymous" = 0.5
+# An anonymous subclass of a nested class, `new Class1(1) { ... }`, that overrides some of its methods. Also of an abstract one,
+# but not of an exception.
+# "anonymous.subclass" = 0.5
 # An anonymous class whose method is called right away, also one of Object with a method of its own.
 # "anonymous.call" = 0.1
 # A call of a variable of a functional interface, `vvv1.getAsInt()`, also as a statement of its own.

@@ -74,8 +74,11 @@ public class ExpressionCreator {
 	private final List<Set<Var>> lambdaOuterVars = new ArrayList<>();
 	// identifies the lambda directly around the code being generated, null when that is a method
 	private @Nullable Object lambda;
-	// For every anonymous class being generated, its methods so far besides the one it implements.
-	private final List<List<Members.Method>> anonymousMethods = new ArrayList<>();
+	// the anonymous classes around the code being generated, innermost last
+	private final List<AnonymousClass> anonymousClasses = new ArrayList<>();
+	// of the anonymous classes around the code, also when it's in a local class in one
+	private final List<NestedClass> anonymousSuperclasses = new ArrayList<>();
+	private final Set<Var> inheritedByAnonymousClasses = new HashSet<>();
 
 	public ExpressionCreator(Random random, FeatureSelector selector, TypeCreator typeCreator) {
 		this.random = random;
@@ -424,6 +427,7 @@ public class ExpressionCreator {
 			if (!instances.isEmpty()) {
 				options.add(0.5, () -> this.pick(instances));
 			}
+			this.anonymousSubclassOption(declared, vars, depth, options, assigned);
 			// a constructor of a subclass can take an instance of the superclass
 			List<Supplier<Expression>> subclasses = depth > 0 ? this.classes.subclasses(declared, vars, depth) : List.of();
 			if (!subclasses.isEmpty()) {
@@ -552,7 +556,7 @@ public class ExpressionCreator {
 	 */
 	private void functionOptions(FunctionalType type, VarsEntry vars, int depth, Options options, boolean typed) {
 		if (this.canNestAnonymousClass()) {
-			options.addBody(Feature.ANONYMOUS, () -> this.createAnonymousClass(type, List.of(type), vars, depth, typed));
+			options.addBody(Feature.ANONYMOUS, () -> this.createAnonymousClass(type, null, List.of(type), vars, depth, typed));
 		}
 		options.addBody(Feature.LAMBDA_VALUE, () -> this.createLambda(type, vars, depth));
 		List<Supplier<Expression>> references = this.methodReferences(type, vars, depth);
@@ -570,7 +574,7 @@ public class ExpressionCreator {
 		// in nested bodies the size would grow exponentially
 		boolean several = this.bodyNesting == 0;
 		if (this.canNestAnonymousClass() && (several || function != null) && !this.creator.extendsGenericAround(this.creator.declaration(type))) {
-			options.addBody(Feature.ANONYMOUS, () -> this.isolated(() -> this.createAnonymousClass(new FunctionalType(type.name(), type.typeArguments(), "", List.of(), null),
+			options.addBody(Feature.ANONYMOUS, () -> this.isolated(() -> this.createAnonymousClass(type, null,
 				several ? this.interfaces.implemented(type) : List.of(function), vars, depth, typed)));
 		}
 		if (function == null) {
@@ -580,6 +584,29 @@ public class ExpressionCreator {
 		List<Supplier<Expression>> references = this.isolated(() -> this.methodReferences(function, vars, depth));
 		if (!references.isEmpty()) {
 			options.add(Feature.METHOD_REFERENCE, () -> this.interfaces.cast(type, this.pick(references).get(), typed));
+		}
+	}
+
+	/**
+	 * Existing code can call the methods it overrides, like for an interface.
+	 */
+	private void anonymousSubclassOption(ClassType type, VarsEntry vars, int depth, Options options, boolean typed) {
+		List<MethodInstance> constructors = depth > 0 && this.canNestAnonymousClass() ? this.classes.superConstructors(type, vars) : List.of();
+		if (constructors.isEmpty()) {
+			return;
+		}
+		boolean several = this.bodyNesting == 0;
+		List<FunctionalType> needed = this.interfaces.abstractMethods(type);
+		if (several || needed.size() <= 1) {
+			options.addBody(Feature.ANONYMOUS_SUBCLASS, () -> {
+				NestedClass declaration = this.creator.declaration(type);
+				MethodInstance constructor = this.pick(constructors);
+				List<Expression> arguments = this.createArguments(declaration.constructors(), constructor, vars, depth - 1);
+				this.creator.markCreated(declaration);
+				Superclass superclass = new Superclass(declaration, this.classes.maybeOuterInstance(declaration), arguments);
+				boolean inferable = typed && this.classes.isInferable(type, constructor, arguments);
+				return this.isolated(() -> this.createAnonymousClass(type, superclass, several ? this.interfaces.implemented(type) : needed, vars, depth, inferable));
+			});
 		}
 	}
 
@@ -1196,14 +1223,25 @@ public class ExpressionCreator {
 	}
 
 	boolean isInAnonymousClass() {
-		return !this.anonymousMethods.isEmpty();
+		return !this.anonymousClasses.isEmpty();
+	}
+
+	/**
+	 * The classes that those around the code being generated extend.
+	 */
+	List<NestedClass> anonymousSuperclasses() {
+		return Collections.unmodifiableList(this.anonymousSuperclasses);
+	}
+
+	boolean isInheritedByAnonymousClass(Var field) {
+		return this.inheritedByAnonymousClasses.contains(field);
 	}
 
 	/**
 	 * The methods that code in the innermost anonymous class can call on it.
 	 */
 	private List<Members.Method> ownMethods() {
-		return this.isInAnonymousClass() ? this.anonymousMethods.get(this.anonymousMethods.size() - 1) : List.of();
+		return this.isInAnonymousClass() ? this.anonymousClasses.get(this.anonymousClasses.size() - 1).ownMethods : List.of();
 	}
 
 	private List<Members.Method> callableMethods() {
@@ -1437,6 +1475,12 @@ public class ExpressionCreator {
 	private List<Supplier<Expression>> memberCalls(VarsEntry vars, Predicate<@Nullable Type> filter, int depth) {
 		List<Supplier<Expression>> out = this.classes.calls(vars, filter, depth);
 		out.addAll(this.enums.calls(vars, filter, depth));
+		AnonymousClass current = this.isInAnonymousClass() ? this.anonymousClasses.get(this.anonymousClasses.size() - 1) : null;
+		// also in isolated code: it doesn't end up in an override
+		if (current != null && current.overridden != null && filter.test(current.overridden.returnType()) && this.canCall(current.overridden, vars)) {
+			Members.Method overridden = current.overridden;
+			out.add(() -> this.classes.call(current.parent, overridden, vars, depth));
+		}
 		return out;
 	}
 
@@ -1541,8 +1585,8 @@ public class ExpressionCreator {
 	 * @param outer what it can use from outside, to track which of the variables it captures
 	 */
 	void inLocalType(VarsEntry outer, Runnable generation) {
-		List<List<Members.Method>> surrounding = List.copyOf(this.anonymousMethods);
-		this.anonymousMethods.clear();
+		List<AnonymousClass> surrounding = List.copyOf(this.anonymousClasses);
+		this.anonymousClasses.clear();
 		this.lambdaOuterVars.add(new HashSet<>(outer.vars.keySet()));
 		Object surroundingLambda = this.lambda;
 		this.lambda = null;
@@ -1555,7 +1599,7 @@ public class ExpressionCreator {
 			this.bodyNesting--;
 			this.lambda = surroundingLambda;
 			this.lambdaOuterVars.remove(this.lambdaOuterVars.size() - 1);
-			this.anonymousMethods.addAll(surrounding);
+			this.anonymousClasses.addAll(surrounding);
 		}
 	}
 
@@ -1581,7 +1625,7 @@ public class ExpressionCreator {
 
 	private Expression createAnonymousCall(FunctionalType type, VarsEntry vars, int depth) {
 		// like a lambda: a variable assigned in an argument can't be captured
-		Expression instance = this.createAnonymousClass(type, List.of(type), vars, depth, false);
+		Expression instance = this.createAnonymousClass(type, null, List.of(type), vars, depth, false);
 		List<Expression> arguments = type.parameters().stream().map(parameter -> this.createExpression(parameter, vars, depth - 1)).toList();
 		this.creator.exceptions().record(type.thrown());
 		return new InstanceMethodInvocationExpression(instance, type.method(), arguments, type.returnType());
@@ -1595,17 +1639,39 @@ public class ExpressionCreator {
 	}
 
 	/**
+	 * One whose code is being generated.
+	 */
+	private static final class AnonymousClass {
+		// its methods so far besides those it implements
+		private final List<Members.Method> ownMethods = new ArrayList<>();
+		// the call of the overridden method that the current one can make, if any
+		private @Nullable SuperExpression parent;
+		private @Nullable Members.Method overridden;
+	}
+
+	/**
+	 * @param outer the instance to create an inner class in, or null
+	 */
+	private record Superclass(NestedClass declaration, @Nullable String outer, List<Expression> arguments) {
+	}
+
+	/**
+	 * @param superclass  null for an interface
 	 * @param implemented the type with each of the methods to implement
 	 */
-	private Expression createAnonymousClass(FunctionalType type, List<FunctionalType> implemented, VarsEntry vars, int depth, boolean typed) {
+	private Expression createAnonymousClass(Type type, @Nullable Superclass superclass, List<FunctionalType> implemented, VarsEntry vars, int depth, boolean typed) {
 		VarsEntry members = capturable(vars);
-		List<Members.Method> ownMethods = new ArrayList<>();
+		AnonymousClass current = new AnonymousClass();
 		List<Members.Field> fields = new ArrayList<>();
 		List<? extends Statement> initializer = null;
 		List<AnonymousClassExpression.Method> methods = new ArrayList<>();
 
 		this.lambdaOuterVars.add(new HashSet<>(members.vars.keySet()));
-		this.anonymousMethods.add(ownMethods);
+		if (superclass != null) {
+			members = this.withInheritedFields(superclass.declaration(), (ClassType) type, members);
+			this.anonymousSuperclasses.add(superclass.declaration());
+		}
+		this.anonymousClasses.add(current);
 		Object surroundingLambda = this.lambda;
 		this.lambda = null;
 		this.creator.exceptions().enter(List.of());
@@ -1630,19 +1696,48 @@ public class ExpressionCreator {
 				AnonymousClassExpression.Method method = this.createAnonymousMethod(this.createObjectType(returnType, this.creator.chooseThrown()), name, false, members, depth);
 				methods.add(method);
 				// only now, so it doesn't call itself
-				ownMethods.add(method.declaration());
+				current.ownMethods.add(method.declaration());
 			}
 			for (FunctionalType method : implemented) {
+				if (type instanceof ClassType declared) {
+					current.parent = new SuperExpression(declared, declared.isInterface() ? declared.name() : null);
+					current.overridden = this.creator.declaration(declared).callableBySuper(declared).stream()
+						.filter(candidate -> candidate.name().equals(method.method())).findFirst().orElse(null);
+				}
 				methods.add(this.createAnonymousMethod(method, method.method(), true, members, depth));
 			}
 		} finally {
 			this.creator.exceptions().exit();
 			this.lambda = surroundingLambda;
 			this.lambdaOuterVars.remove(this.lambdaOuterVars.size() - 1);
-			this.anonymousMethods.remove(this.anonymousMethods.size() - 1);
+			this.anonymousClasses.remove(this.anonymousClasses.size() - 1);
+			if (superclass != null) {
+				this.anonymousSuperclasses.remove(this.anonymousSuperclasses.size() - 1);
+			}
 		}
-		boolean diamond = typed && this.javaVersion() >= 9 && type.typeArguments().stream().noneMatch(WildcardType.class::isInstance) && this.random.nextBoolean();
-		return new AnonymousClassExpression(type, diamond, fields, initializer, methods);
+		List<Type> typeArguments = type instanceof ClassType declared ? declared.typeArguments() : ((FunctionalType) type).typeArguments();
+		boolean diamond = typed && this.javaVersion() >= 9 && typeArguments.stream().noneMatch(WildcardType.class::isInstance) && this.random.nextBoolean();
+		return new AnonymousClassExpression(type, superclass == null ? null : superclass.outer(), superclass == null ? List.of() : superclass.arguments(), diamond, fields, initializer, methods);
+	}
+
+	/**
+	 * What an anonymous subclass can use: those it inherits can hide the ones around it.
+	 */
+	private VarsEntry withInheritedFields(NestedClass superclass, ClassType type, VarsEntry vars) {
+		VarsEntry out = new VarsEntry();
+		vars.vars.forEach((var, state) -> {
+			Var accessible = var.isField() && superclass.hidesField(var.name()) ? this.creator.qualified(var, this.creator.innermostClass()) : var;
+			if (accessible != null) {
+				out.vars.put(accessible, state);
+			}
+		});
+		superclass.inheritableFields(type).forEach(field -> {
+			// one of its own, as the field of another instance is a different one
+			Var inherited = new Var(field.name(), field.type(), field.finalType(), field.kind());
+			this.inheritedByAnonymousClasses.add(inherited);
+			out.create(inherited, true);
+		});
+		return out;
 	}
 
 	private AnonymousClassExpression.Method createAnonymousMethod(FunctionalType type, String name, boolean implementing, VarsEntry members, int depth) {

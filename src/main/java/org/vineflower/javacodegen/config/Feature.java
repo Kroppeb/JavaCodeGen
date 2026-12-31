@@ -178,6 +178,8 @@ public enum Feature {
 	METHOD_REFERENCE("methodReference", Group.EXPRESSION, 1),
 	// such a value as an anonymous class, new IntSupplier() { ... }
 	ANONYMOUS("anonymous", Group.EXPRESSION, 0.5),
+	// a value of a nested class, as an anonymous subclass of it that overrides some of its methods
+	ANONYMOUS_SUBCLASS("anonymous.subclass", Group.EXPRESSION, 0.5),
 	// new IntSupplier() { ... }.getAsInt(), or of an Object with a method of its own
 	ANONYMOUS_CALL("anonymous.call", Group.EXPRESSION, 0.1),
 	// another field of an anonymous class, up to two

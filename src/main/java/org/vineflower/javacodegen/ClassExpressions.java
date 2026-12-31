@@ -51,7 +51,11 @@ final class ClassExpressions {
 	}
 
 	private boolean isCreatable(NestedClass declaration) {
-		return !declaration.isAbstract() && declaration.isInitializable() && !this.creator.isIsolatedFrom(declaration) && !this.creator.isUncreatable(declaration)
+		return !declaration.isAbstract() && this.isInitializable(declaration);
+	}
+
+	private boolean isInitializable(NestedClass declaration) {
+		return declaration.isInitializable() && !this.creator.isIsolatedFrom(declaration) && !this.creator.isUncreatable(declaration)
 			&& (declaration.isStatic() || this.creator.hasOuterInstance());
 	}
 
@@ -61,6 +65,14 @@ final class ClassExpressions {
 	List<MethodInstance> constructors(ClassType type, VarsEntry vars) {
 		NestedClass declaration = this.creator.declaration(type);
 		return this.isCreatable(declaration) ? this.selectable(declaration.constructors(), type, vars) : List.of();
+	}
+
+	/**
+	 * The constructors that an anonymous subclass here can call. Not for an exception, which has the name of its class in its text.
+	 */
+	List<MethodInstance> superConstructors(ClassType type, VarsEntry vars) {
+		NestedClass declaration = this.creator.declaration(type);
+		return !type.isException() && this.isInitializable(declaration) && this.creator.canExtendHere(declaration) ? this.selectable(declaration.constructors(), type, vars) : List.of();
 	}
 
 	/**
@@ -81,11 +93,24 @@ final class ClassExpressions {
 		NestedClass declaration = this.creator.declaration(type);
 		MethodInstance constructor = constructors.get(this.random.nextInt(constructors.size()));
 		List<Expression> arguments = this.expressions.createArguments(declaration.constructors(), constructor, vars, depth - 1);
-		boolean diamond = typed && type.isGeneric() && declaration.constructors().size() == 1 && allowsDiamond(constructor.method())
-			&& type.typeArguments().stream().noneMatch(WildcardType::isIn) && ExpressionCreator.areInferable(constructor.method(), arguments) && this.random.nextInt(3) != 0;
+		boolean diamond = typed && this.isInferable(type, constructor, arguments) && this.random.nextInt(3) != 0;
 		this.creator.markCreated(declaration);
-		String outer = !declaration.isStatic() && !declaration.isLocal() && this.random.nextInt(4) == 0 ? this.creator.outerInstance() : null;
-		return new NewClassExpression(type, outer, diamond, arguments);
+		return new NewClassExpression(type, this.maybeOuterInstance(declaration), diamond, arguments);
+	}
+
+	/**
+	 * What to create an instance of an inner class in, null to leave it out.
+	 */
+	@Nullable String maybeOuterInstance(NestedClass declaration) {
+		return !declaration.isStatic() && !declaration.isLocal() && this.random.nextInt(4) == 0 ? this.creator.outerInstance() : null;
+	}
+
+	/**
+	 * Whether javac can infer the type arguments of an instance that goes somewhere that has this type.
+	 */
+	boolean isInferable(ClassType type, MethodInstance constructor, List<Expression> arguments) {
+		return type.isGeneric() && this.creator.declaration(type).constructors().size() == 1 && allowsDiamond(constructor.method())
+			&& type.typeArguments().stream().noneMatch(WildcardType::isIn) && ExpressionCreator.areInferable(constructor.method(), arguments);
 	}
 
 	/**
@@ -227,7 +252,7 @@ final class ClassExpressions {
 		return out;
 	}
 
-	private Expression call(Expression receiver, Members.Method method, VarsEntry vars, int depth) {
+	Expression call(Expression receiver, Members.Method method, VarsEntry vars, int depth) {
 		List<Expression> arguments = this.expressions.createArguments(List.of(method), MethodInstance.of(method, Map.of(), null), vars, depth);
 		return new InstanceMethodInvocationExpression(receiver, method.name(), arguments, method.returnType());
 	}

@@ -3,6 +3,7 @@ package org.vineflower.javacodegen.expression;
 import org.jetbrains.annotations.Nullable;
 import org.vineflower.javacodegen.Members;
 import org.vineflower.javacodegen.statement.Statement;
+import org.vineflower.javacodegen.types.ClassType;
 import org.vineflower.javacodegen.types.FunctionalType;
 import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.types.WildcardType;
@@ -13,12 +14,17 @@ import java.util.stream.Collectors;
 /**
  * {@code new IntSupplier() { ... }}.
  *
+ * @param type        the interface or class it implements or extends
+ * @param outer       the instance to create an inner class in, null to leave it out
+ * @param arguments   for the constructor of a class
  * @param diamond     whether javac infers the type arguments
  * @param fields      declared before the initializer and the methods
  * @param initializer the statements of an initializer block, null without one
  */
 public record AnonymousClassExpression(
-	FunctionalType type,
+	Type type,
+	@Nullable String outer,
+	List<Expression> arguments,
 	boolean diamond,
 	List<Members.Field> fields,
 	@Nullable List<? extends Statement> initializer,
@@ -33,12 +39,18 @@ public record AnonymousClassExpression(
 
 	@Override
 	public void javaLike(StringBuilder builder) {
-		builder.append("new ").append(this.type.name());
-		if (!this.type.typeArguments().isEmpty()) {
-			builder.append('<').append(this.diamond ? "" : this.type.typeArguments().stream()
+		if (this.outer != null) {
+			builder.append(this.outer).append('.');
+		}
+		String name = this.type instanceof ClassType declared ? declared.name() : ((FunctionalType) this.type).name();
+		List<Type> typeArguments = this.type instanceof ClassType declared ? declared.typeArguments() : ((FunctionalType) this.type).typeArguments();
+		builder.append("new ").append(name);
+		if (!typeArguments.isEmpty()) {
+			builder.append('<').append(this.diamond ? "" : typeArguments.stream()
 				.map(AnonymousClassExpression::withoutWildcard).map(Type::toJava).collect(Collectors.joining(", "))).append('>');
 		}
-		builder.append("() {\n");
+		Expression.arguments(this.arguments, builder);
+		builder.append(" {\n");
 		String indentation = LambdaExpression.BODY_INDENTATION;
 		this.fields.forEach(field -> field.javaLike(builder, indentation));
 		if (this.initializer != null) {

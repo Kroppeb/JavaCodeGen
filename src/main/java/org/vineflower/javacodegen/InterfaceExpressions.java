@@ -30,8 +30,15 @@ final class InterfaceExpressions {
 	 * What a lambda implements, null when the interface doesn't have exactly one abstract method.
 	 */
 	@Nullable FunctionalType function(ClassType type) {
-		List<FunctionalType> out = this.methods(type, false);
+		List<FunctionalType> out = this.abstractMethods(type);
 		return out.size() == 1 ? out.get(0) : null;
+	}
+
+	/**
+	 * The methods that every implementation of the interface or subclass of the class needs.
+	 */
+	List<FunctionalType> abstractMethods(ClassType type) {
+		return this.methods(type, false);
 	}
 
 	/**
