@@ -114,6 +114,8 @@ class FeaturePresenceTest {
 				.anyMatch(p -> p.getLeaf().toString().contains("... vvv"))),
 			Arguments.of(Feature.CALL, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.METHOD_INVOCATION).stream()
 				.anyMatch(p -> ((MethodInvocationTree) p.getLeaf()).getMethodSelect().toString().startsWith("method"))),
+			Arguments.of(Feature.RECURSION, has(Tree.Kind.IF, "(?s)if \\(depth <=? [01]\\).*")),
+			Arguments.of(Feature.RECURSION_CALL, has(Tree.Kind.METHOD_INVOCATION, "(?s).*(method|static)\\d\\(([^()]*, )?depth [-/] [12].*")),
 			Arguments.of(Feature.INLINE_ASSIGN, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.ASSIGNMENT).stream()
 				.anyMatch(p -> p.getParentPath().getLeaf().getKind() != Tree.Kind.EXPRESSION_STATEMENT)),
 			// used by the code, rather than only declared
@@ -306,6 +308,8 @@ class FeaturePresenceTest {
 			config = config.withWeight(Feature.GENERIC, 1).withWeight(Feature.MAP, 1).withWeight(Feature.FOREACH, 10);
 		} else if (feature == Feature.OPTIONAL_CALL) {
 			config = config.withWeight(Feature.GENERIC, 1).withWeight(Feature.OPTIONAL, 1);
+		} else if (feature == Feature.RECURSION || feature == Feature.RECURSION_CALL) {
+			config = config.withWeight(Feature.METHOD, 5).withWeight(Feature.RECURSION, 1);
 		} else if (feature == Feature.FOREACH_LIST) {
 			config = config.withWeight(Feature.FOREACH, 10);
 		} else if (feature == Feature.EXCEPTION_USED) {

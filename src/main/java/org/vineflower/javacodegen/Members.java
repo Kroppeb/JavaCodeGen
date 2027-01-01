@@ -400,10 +400,19 @@ public final class Members {
 
 	/**
 	 * The methods with a body that code in a static or instance member can call. A method only
-	 * calls earlier ones, so there's no recursion.
+	 * calls earlier ones, so there's no recursion. The recursive ones can call each other, so those count as one.
 	 */
 	List<Method> callable(boolean fromStatic) {
-		return this.methods.stream().filter(method -> this.bodies.containsKey(method) && (!fromStatic || method.isStatic())).toList();
+		boolean recursiveComplete = this.recursive(false).stream().allMatch(this.bodies::containsKey);
+		return this.methods.stream().filter(method -> this.bodies.containsKey(method) && (!fromStatic || method.isStatic()))
+			.filter(method -> recursiveComplete || Recursion.depthOf(method) == null).toList();
+	}
+
+	/**
+	 * The methods that a recursive one can call, also those without a body yet.
+	 */
+	List<Method> recursive(boolean fromStatic) {
+		return this.methods.stream().filter(method -> Recursion.depthOf(method) != null && (!fromStatic || method.isStatic())).toList();
 	}
 
 	/**

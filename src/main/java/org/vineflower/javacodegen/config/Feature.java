@@ -130,6 +130,8 @@ public enum Feature {
 
 	// another method, up to three, that later ones and the test method can call
 	METHOD("method", Group.MAYBE, 1.5),
+	// a parameter for the depth, and calls of itself and other such methods with a smaller one
+	RECURSION("recursion", Group.MAYBE, 0.2),
 	// a last parameter like int... values
 	METHOD_VARARGS("method.varargs", Group.MAYBE, 0.3),
 	// a method with the name of an earlier one, method1(int) and method1(Object)
@@ -204,6 +206,8 @@ public enum Feature {
 	NUMBER("number", Group.EXPRESSION, 1),
 	// a call of a generated method, as an expression of its return type or as a statement
 	CALL("call", Group.EXPRESSION, 1),
+	// a call of a recursive method in one
+	RECURSION_CALL("recursion.call", Group.EXPRESSION, 4),
 	// a call of a variable of a functional interface, as an expression of its return type or as a statement
 	FUNCTIONAL_CALL("functional.call", Group.EXPRESSION, 3),
 	SWITCH_EXPRESSION("switchExpr", Group.EXPRESSION, 0.2, 14),

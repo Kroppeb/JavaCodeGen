@@ -647,8 +647,8 @@ public class ExpressionCreator {
 		if (!optionals.isEmpty()) {
 			options.add(Feature.OPTIONAL_CALL, () -> this.optionals.value(this.read(this.pick(optionals)), vars, depth, this.canPassFunctions()));
 		}
-		List<Var> mapped = depth > 0 && TypeCreator.isValueTypeArgument(type) && this.canPassFunctions() ? readable(vars, OptionalType.class::isInstance) : List.of();
-		if (!mapped.isEmpty()) {
+		List<Var> mapped = depth > 0 && TypeCreator.isValueTypeArgument(type) ? readable(vars, OptionalType.class::isInstance) : List.of();
+		if (!mapped.isEmpty() && this.canPassFunctions()) {
 			options.add(Feature.OPTIONAL_CALL, () -> this.optionals.value(this.optionals.derive(new OptionalType(type), this.pick(mapped), vars, depth), vars, depth, this.canPassFunctions()));
 		}
 
@@ -662,7 +662,11 @@ public class ExpressionCreator {
 			if (!functions.isEmpty()) {
 				options.add(Feature.FUNCTIONAL_CALL, () -> this.callFunction(this.pick(functions), vars, depth));
 			}
-			List<MethodInstance> methods = this.callableFor(type, vars);
+			List<MethodInstance> recursive = this.callableFor(type, this.creator.recursiveMethods(vars), vars);
+			if (!recursive.isEmpty() && (this.creator.recursion(vars).isGuarded() || this.canCheckDepth(type))) {
+				options.add(Feature.RECURSION_CALL, () -> this.createRecursiveCall(type, this.pick(recursive), vars, depth - 1));
+			}
+			List<MethodInstance> methods = this.callableFor(type, this.callableMethods(), vars);
 			if (!methods.isEmpty()) {
 				options.add(Feature.CALL, () -> {
 					MethodInstance method = this.pick(methods);
@@ -1299,9 +1303,9 @@ public class ExpressionCreator {
 	/**
 	 * Calls that give a value usable as this type, with type arguments for which a generic method returns it.
 	 */
-	private List<MethodInstance> callableFor(Type type, VarsEntry vars) {
+	private List<MethodInstance> callableFor(Type type, List<Members.Method> methods, VarsEntry vars) {
 		List<MethodInstance> out = new ArrayList<>();
-		for (Members.Method method : this.callable(vars)) {
+		for (Members.Method method : this.callable(methods, vars)) {
 			Map<TypeVariable, Type> values = new HashMap<>();
 			// the type variables of the method being generated can have the same names, so those can't be compared directly
 			if (method.returnType() == null || method.typeParameters().stream().noneMatch(variable -> TypeVariable.isIn(method.returnType(), variable))) {
@@ -1318,6 +1322,13 @@ public class ExpressionCreator {
 		return out.stream().filter(this::isSelectable).toList();
 	}
 
+	private List<MethodInstance> selectable(List<Members.Method> methods, VarsEntry vars) {
+		return this.callable(methods, vars).stream()
+			.map(method -> MethodInstance.of(method, Map.of(), this.typeCreator::createTypeArgumentFor))
+			.filter(this::isSelectable)
+			.toList();
+	}
+
 	/**
 	 * Whether a call can select it: with these type arguments, an overload can always be the better match.
 	 */
@@ -1325,8 +1336,8 @@ public class ExpressionCreator {
 		return Overloads.isSelectable(this.overloads(instance.method()), instance, instance.typeArguments());
 	}
 
-	private List<Members.Method> callable(VarsEntry vars) {
-		return this.callableMethods().stream().filter(method -> this.canCall(method, vars)).toList();
+	private List<Members.Method> callable(List<Members.Method> methods, VarsEntry vars) {
+		return methods.stream().filter(method -> this.canCall(method, vars)).toList();
 	}
 
 	/**
@@ -1335,6 +1346,50 @@ public class ExpressionCreator {
 	boolean canCall(Members.Method method, VarsEntry vars) {
 		return this.creator.exceptions().allows(method.thrown())
 			&& (method.parameters().stream().noneMatch(parameter -> parameter.type() == BasicType.RANDOM) || !readable(vars, BasicType.RANDOM::equals).isEmpty());
+	}
+
+	private Expression createRecursiveCall(Type type, MethodInstance method, VarsEntry vars, int depth) {
+		Recursion recursion = this.creator.recursion(vars);
+		recursion.addCall();
+		Expression call = this.createCall(method, vars, depth, false);
+		if (recursion.isGuarded() && (!this.canCheckDepth(type) || this.random.nextInt(4) != 0)) {
+			return call;
+		}
+		this.selector.record(Feature.TERNARY);
+		try (var ignored = this.selector.enter(Feature.TERNARY)) {
+			return new TernaryExpression(this.createDepthCondition(recursion.depth(), true), call, this.createExpression(type, vars, depth), type);
+		}
+	}
+
+	private boolean canCheckDepth(Type type) {
+		return !(type instanceof FunctionalType) && this.selector.canChoose(Feature.TERNARY);
+	}
+
+	/**
+	 * Whether the depth is positive, or whether it isn't.
+	 */
+	Expression createDepthCondition(Var depth, boolean positive) {
+		boolean one = this.random.nextInt(4) == 0;
+		CompareBinaryOperatorExpression.Operator operator = positive
+			? one ? CompareBinaryOperatorExpression.Operator.GE : CompareBinaryOperatorExpression.Operator.GT
+			: one ? CompareBinaryOperatorExpression.Operator.LT : CompareBinaryOperatorExpression.Operator.LE;
+		return new CompareBinaryOperatorExpression(new VariableExpression(depth), new LiteralExpression(PrimitiveTypes.INT, one ? 1 : 0), operator);
+	}
+
+	/**
+	 * Smaller than the depth of the method around it in a recursive call, which is the only kind there is while the recursive
+	 * methods aren't complete.
+	 */
+	private Expression createDepthArgument(Members.Method method, VarsEntry vars) {
+		Var around = this.creator.depthAround(method);
+		if (around != null) {
+			boolean half = this.random.nextInt(5) == 0;
+			return new BinaryOperatorExpression(new VariableExpression(around), new LiteralExpression(PrimitiveTypes.INT, half || this.random.nextInt(5) == 0 ? 2 : 1),
+				half ? BinaryOperatorExpression.Operator.DIV : BinaryOperatorExpression.Operator.SUB, PrimitiveTypes.INT);
+		}
+		List<Var> random = readable(vars, BasicType.RANDOM::equals);
+		return random.isEmpty() || this.random.nextBoolean() ? new LiteralExpression(PrimitiveTypes.INT, this.random.nextInt(Recursion.MAX_DEPTH + 1))
+			: new InstanceMethodInvocationExpression(this.read(this.pick(random)), "nextInt", List.of(new LiteralExpression(PrimitiveTypes.INT, Recursion.MAX_DEPTH + 1)), PrimitiveTypes.INT);
 	}
 
 	/**
@@ -1394,6 +1449,8 @@ public class ExpressionCreator {
 			boolean variable = instance.method().varargs() && parameter == instance.parameters().size() - 1;
 			if (type == BasicType.RANDOM) {
 				arguments.add(this.read(this.pick(readable(vars, BasicType.RANDOM::equals))));
+			} else if (instance.method().parameters().get(parameter) == Recursion.depthOf(instance.method())) {
+				arguments.add(this.createDepthArgument(instance.method(), vars));
 			} else if (variable && !this.selector.maybe(Feature.METHOD_VARARGS_ARRAY)) {
 				separate = true;
 				for (int i = this.random.nextInt(4); i > 0; i--) {
@@ -1780,7 +1837,8 @@ public class ExpressionCreator {
 	private List<Supplier<Expression>> methodReferences(FunctionalType type, VarsEntry vars, int depth) {
 		List<Supplier<Expression>> out = new ArrayList<>();
 		for (Members.Method method : this.callableMethods()) {
-			if (method.typeParameters().isEmpty() && MethodReferences.fits(type, method)
+			// a function can get any number as its argument, also a large one as the depth
+			if (Recursion.depthOf(method) == null && method.typeParameters().isEmpty() && MethodReferences.fits(type, method)
 				&& Overloads.selects(this.overloads(method), method, List.of(), type.parameters())) {
 				out.add(() -> new MethodReferenceExpression(type, null, this.owner(method), method.name()));
 			}
@@ -2197,10 +2255,16 @@ public class ExpressionCreator {
 					UnaryOperatorExpression.Operator.POST_INCREMENT, UnaryOperatorExpression.Operator.POST_DECREMENT)));
 			});
 		}
-		List<MethodInstance> methods = this.callable(vars).stream()
-			.map(method -> MethodInstance.of(method, Map.of(), this.typeCreator::createTypeArgumentFor))
-			.filter(this::isSelectable)
-			.toList();
+		if (this.creator.recursion(vars) != null && this.creator.recursion(vars).isGuarded()) {
+			List<MethodInstance> recursive = this.selectable(this.creator.recursiveMethods(vars), vars);
+			if (!recursive.isEmpty()) {
+				options.add(Feature.RECURSION_CALL, () -> {
+					this.creator.recursion(vars).addCall();
+					return this.createCall(this.pick(recursive), vars, DEFAULT_DEPTH - 1, false);
+				});
+			}
+		}
+		List<MethodInstance> methods = this.selectable(this.callableMethods(), vars);
 		if (!methods.isEmpty()) {
 			options.add(Feature.CALL, () -> this.createCall(this.pick(methods), vars, DEFAULT_DEPTH - 1, false));
 		}
@@ -2216,8 +2280,8 @@ public class ExpressionCreator {
 		if (!maps.isEmpty()) {
 			options.add(Feature.MAP_CALL, () -> this.maps.createStatement(this.pick(maps), vars, DEFAULT_DEPTH - 1, this.canPassFunctions()));
 		}
-		List<Var> optionals = this.canPassFunctions() ? readable(vars, OptionalType.class::isInstance) : List.of();
-		if (!optionals.isEmpty()) {
+		List<Var> optionals = readable(vars, OptionalType.class::isInstance);
+		if (!optionals.isEmpty() && this.canPassFunctions()) {
 			options.add(Feature.OPTIONAL_CALL, () -> this.optionals.createStatement(this.pick(optionals), vars, DEFAULT_DEPTH - 1));
 		}
 		if (this.canStream()) {

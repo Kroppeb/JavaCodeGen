@@ -96,6 +96,8 @@ public class Creator {
 	// the methods in that body
 	private List<Members.Method> constantMethods = List.of();
 	private boolean bodiesStarted = false;
+	// of the method being generated, null when it isn't recursive
+	private @Nullable Recursion recursion;
 	private final CheckedExceptions exceptions = new CheckedExceptions();
 	private final EnumCreator enumCreator;
 	private final InterfaceCreator interfaces;
@@ -1204,13 +1206,17 @@ public class Creator {
 
 	/**
 	 * The code of the methods and nested classes, in any order. Each can only call what comes before it, for a method
-	 * including all of its overrides, so there's no recursion.
+	 * including all of its overrides, so the only recursion is that of the methods with a parameter for its depth.
 	 */
 	private void createBodies() {
 		this.bodiesStarted = true;
 		// a class can only be created once its constructors have their code, so those mostly come early
 		Map<Runnable, Double> order = new LinkedHashMap<>();
-		this.members.methods().forEach(method -> order.put(() -> this.members.define(method, this.createBody(method)), this.random.nextDouble()));
+		this.members.methods().forEach(method -> {
+			// other code can only call the recursive ones once all of them are complete
+			double scale = Recursion.depthOf(method) != null ? 0.4 : 1;
+			order.put(() -> this.members.define(method, this.createBody(method)), this.random.nextDouble() * scale);
+		});
 		for (NestedClass declaration : Stream.concat(this.members.classes().stream(), this.members.implementations().stream()).toList()) {
 			for (Members.Method method : declaration.methods()) {
 				if (!declaration.isAbstract(method)) {
@@ -2376,7 +2382,14 @@ public class Creator {
 			Type returnType = this.random.nextInt(4) == 0 ? null
 				: !typeParameters.isEmpty() && this.random.nextInt(3) == 0 ? typeParameters.get(this.random.nextInt(typeParameters.size()))
 				: this.typeCreator.createType();
-			List<Var> parameters = this.createParameters(types);
+			int depthIndex = overloaded == null && this.selector.maybe(Feature.RECURSION) ? types.indexOf(BasicType.RANDOM) + 1 : -1;
+			if (depthIndex >= 0) {
+				types.add(depthIndex, PrimitiveTypes.INT);
+			}
+			List<Var> parameters = new ArrayList<>(this.createParameters(types));
+			if (depthIndex >= 0) {
+				parameters.set(depthIndex, new Var(Recursion.DEPTH_PARAMETER, PrimitiveTypes.INT, FinalType.IMPLICIT_FINAL));
+			}
 			String name = overloaded == null ? (owner instanceof ClassType declared && !declared.isInterface() ? STATIC_MEMBER : "method") + (this.members.methodCount() + 1) : overloaded.name();
 			return new Members.Method(owner, name, isStatic, typeParameters, parameters, varargs, returnType, this.chooseThrown());
 		} finally {
@@ -2485,8 +2498,13 @@ public class Creator {
 			root.freeze();
 			Params params = this.params(this.config.size() * METHOD_SIZE);
 			Context context = new Context(this.typeCreator, this.expressionCreator, this.selector, params, true, method.returnType());
-			return this.createScope(method.returnType() == null && this.random.nextBoolean(), false, context, params, root);
+			Var depth = Recursion.depthOf(method);
+			IfStatement guard = depth != null && this.random.nextInt(4) != 0 ? this.createDepthGuard(depth, method.returnType(), root) : null;
+			this.recursion = depth == null ? null : new Recursion(depth, guard != null);
+			Scope body = this.createScope(method.returnType() == null && this.random.nextBoolean(), false, context, params, root);
+			return guard == null ? body : new Scope(Stream.concat(Stream.of(guard), body.statements().stream()).toList(), body.varsEntry(), body.breakOuts());
 		} finally {
+			this.recursion = null;
 			this.exceptions.exit();
 			this.around = null;
 			this.typeCreator.setTypeVariables(List.of());
@@ -2511,6 +2529,39 @@ public class Creator {
 	/**
 	 * The methods that the code being generated can call.
 	 */
+	/**
+	 * {@code if (depth <= 0) return 3;}
+	 */
+	private IfStatement createDepthGuard(Var depth, @Nullable Type returnType, VarsEntry vars) {
+		SimpleSingleNoFallThroughStatement end = this.random.nextInt(6) == 0 && this.selector.canChoose(Feature.THROW)
+			? new Throw(new NewExpression(new BasicType("IllegalStateException"), List.of()), vars)
+			: new Return(vars, returnType == null ? null : this.expressionCreator.createExpression(returnType, vars, 1));
+		return new IfStatement(this.expressionCreator.createDepthCondition(depth, false), end, null, vars, List.of());
+	}
+
+	/**
+	 * For a call in the body of a recursive method, null where there can't be one.
+	 */
+	@Nullable Recursion recursion(VarsEntry vars) {
+		if (this.recursion == null) {
+			return null;
+		}
+		// a local record doesn't have the depth
+		boolean direct = vars.vars.containsKey(this.recursion.depth()) && this.nested == null && !this.isIsolated() && !this.expressionCreator.isInAnyLambda() && !this.expressionCreator.isInAnonymousClass();
+		return direct && this.recursion.canCall() ? this.recursion : null;
+	}
+
+	/**
+	 * The smaller depth of a call in a recursive method is based on this one. Null for a call from other code, which decides it.
+	 */
+	@Nullable Var depthAround(Members.Method method) {
+		return this.members.callable(false).contains(method) ? null : this.recursion.depth();
+	}
+
+	List<Members.Method> recursiveMethods(VarsEntry vars) {
+		return this.recursion(vars) == null ? List.of() : this.members.recursive(!this.hasOuterInstance());
+	}
+
 	List<Members.Method> callableMethods() {
 		if (this.isIsolated()) {
 			return List.of();

@@ -77,6 +77,8 @@
 # "number" = 1
 # A call of one of those methods.
 # "call" = 1
+# A call of a recursive method in one, `method1(depth - 1)` or `depth > 0 ? method1(depth - 1) : 3`, at most two in a method.
+# "recursion.call" = 4
 # "switchExpr" = 0.2  # Java 14+
 # A lambda that is called right away, `((IntSupplier) () -> 3).getAsInt()`.
 # "lambda" = 0.2
@@ -205,6 +207,8 @@
 # "anonymous.method" = 0.4
 # Another method in the class, up to 3, with parameters and mostly a return value.
 # "method" = 1.5
+# A parameter `int depth` for a method, which can call itself and other such methods with a smaller one.
+# "recursion" = 0.2
 # "method.varargs" = 0.3
 # A method with the name of an earlier one and mostly similar parameters, `method1(int)` and `method1(Object)`.
 # Calls get casts where they would select another one.

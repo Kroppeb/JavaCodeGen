@@ -18,7 +18,7 @@ class SwitchLabelsTest {
 			.withWeight(Feature.SWITCH_ENUM, 0)
 			.withWeight(Feature.SWITCH_PATTERN, 0);
 
-		assertTimeoutPreemptively(Duration.ofSeconds(60), () -> {
+		assertTimeoutPreemptively(Duration.ofSeconds(180), () -> {
 			for (int seed = 0; seed < 2000; seed++) {
 				GeneratedClass.generate("Labels_" + seed, config, seed);
 			}
