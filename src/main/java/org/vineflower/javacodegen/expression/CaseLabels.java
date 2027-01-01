@@ -74,8 +74,14 @@ public final class CaseLabels {
 			// in `when a ? b : c -> {` and `when (Boolean) c -> {` c would be the parameter of a lambda
 			if (this.condition instanceof TernaryExpression || this.condition instanceof CastExpression) {
 				Expression.nested(this.condition, builder);
+				return;
+			}
+			String text = this.condition.toJava();
+			// javac (21 to 25) also does that to c in `when this.<A>b() == c -> {`, but not in parentheses
+			if (text.contains(".<")) {
+				builder.append('(').append(text).append(')');
 			} else {
-				this.condition.javaLike(builder);
+				builder.append(text);
 			}
 		}
 	}
