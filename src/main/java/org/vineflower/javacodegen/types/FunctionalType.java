@@ -71,6 +71,10 @@ public record FunctionalType(String name, List<Type> typeArguments, String metho
 		return new FunctionalType("BiFunction", List.of(first, second, result), "apply", List.of(bound(first), bound(second)), bound(result));
 	}
 
+	public static FunctionalType biConsumer(Type first, Type second) {
+		return new FunctionalType("BiConsumer", List.of(first, second), "accept", List.of(bound(first), bound(second)), null);
+	}
+
 	public static FunctionalType toIntFunction(Type parameter) {
 		return new FunctionalType("ToIntFunction", List.of(parameter), "applyAsInt", List.of(bound(parameter)), PrimitiveTypes.INT);
 	}

@@ -38,6 +38,9 @@ public interface Type {
 			return !seen.add(sealed) || sealed.permitted().stream().allMatch(member -> isPrintable(member, seen));
 		}
 		return type instanceof ListType list && isPrintable(list.readType(), seen)
+			|| type instanceof MapType map && isPrintable(map.value(), seen)
+			|| type instanceof EntryType entry && isPrintable(entry.value(), seen)
+			|| type instanceof OptionalType optional && isPrintable(optional.element(), seen)
 			|| type instanceof TypeVariable variable && variable.bound() != TypeVariable.Bound.NONE
 			|| type instanceof ClassType declared && declared.isException();
 	}
@@ -70,7 +73,7 @@ public interface Type {
 	 * Whether this is a parameterized type or a type variable, which an array can't have as its elements.
 	 */
 	static boolean isParameterized(Type type) {
-		return type instanceof ListType || type instanceof IterableType || type instanceof TypeVariable || type instanceof RecordType record && record.isGeneric()
+		return type instanceof ListType || type instanceof MapType || type instanceof EntryType || type instanceof OptionalType || type instanceof IterableType || type instanceof TypeVariable || type instanceof RecordType record && record.isGeneric()
 			|| type instanceof ClassType declared && declared.isGeneric()
 			|| type instanceof SealedType sealed && sealed.isGeneric()
 			|| type instanceof FunctionalType functional && !functional.typeArguments().isEmpty();

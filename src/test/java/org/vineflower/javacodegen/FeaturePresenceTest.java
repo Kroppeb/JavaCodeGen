@@ -106,7 +106,7 @@ class FeaturePresenceTest {
 			Arguments.of(Feature.INTERFACE_IMPLEMENTED, implementsInterface(Tree.Kind.RECORD)),
 			Arguments.of(Feature.INTERFACE_IMPLEMENTED, implementsInterface(Tree.Kind.ENUM)),
 			// used by the code, rather than only declared
-			Arguments.of(Feature.CONSTANT, has(Tree.Kind.VARIABLE, "(?s)static final (int|long|String) (field|static)\\d+ = .*(field|static)\\d+.*")),
+			Arguments.of(Feature.CONSTANT, has(Tree.Kind.VARIABLE, "(?s)(\\w+ )?static final \\w+ (field|static)\\d+ = .*(field|static)\\d+.*")),
 			Arguments.of(Feature.SWITCH_CONSTANT, has(Tree.Kind.CASE, "(?s)case \\(*field\\d+.*")),
 			Arguments.of(Feature.FIELD, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.IDENTIFIER).stream()
 				.anyMatch(p -> p.getLeaf().toString().startsWith("field"))),
@@ -202,6 +202,11 @@ class FeaturePresenceTest {
 				.anyMatch(p -> ((MethodInvocationTree) p.getLeaf()).getMethodSelect().toString().matches("(vvv|field)\\d+\\.(add|set|remove|forEach|removeIf)"))),
 			Arguments.of(Feature.FOREACH_LIST, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.ENHANCED_FOR_LOOP).stream()
 				.anyMatch(p -> ((EnhancedForLoopTree) p.getLeaf()).getExpression().toString().startsWith("new ArrayList<"))),
+			Arguments.of(Feature.MAP, has(Tree.Kind.VARIABLE, "(?s)Map<.*")),
+			Arguments.of(Feature.MAP_CALL, has(Tree.Kind.METHOD_INVOCATION, "(?s)(vvv|field)\\d+\\.(merge|computeIfAbsent|getOrDefault)\\(.*")),
+			Arguments.of(Feature.FOREACH_MAP, has(Tree.Kind.ENHANCED_FOR_LOOP, "(?s)for \\(.*\\.entrySet\\(\\)\\) .*")),
+			Arguments.of(Feature.OPTIONAL, has(Tree.Kind.VARIABLE, "(?s)Optional<.*")),
+			Arguments.of(Feature.OPTIONAL_CALL, has(Tree.Kind.METHOD_INVOCATION, "(?s)(vvv|field)\\d+\\.<.*>(map|flatMap)\\(.*")),
 			Arguments.of(Feature.RUN_LAMBDA, has(Tree.Kind.LAMBDA_EXPRESSION)),
 			Arguments.of(Feature.EXCEPTION, has(Tree.Kind.MEMBER_SELECT, "vvv\\d+\\.getMessage")),
 			Arguments.of(Feature.EXCEPTION_USED, (Predicate<CompilationUnitTree>) unit -> SourceTrees.find(unit, Tree.Kind.CATCH).stream()
@@ -239,7 +244,9 @@ class FeaturePresenceTest {
 			config = config.withWeight(Feature.SWITCH_EXPRESSION, 2);
 		} else if (feature == Feature.SEALED) {
 			config = config.withWeight(Feature.SWITCH, 5).withWeight(Feature.SWITCH_PATTERN, 5);
-		} else if (feature == Feature.CONSTANT || feature == Feature.SWITCH_CONSTANT) {
+		} else if (feature == Feature.CONSTANT) {
+			config = config.withWeight(Feature.FIELD, 8);
+		} else if (feature == Feature.SWITCH_CONSTANT) {
 			config = config.withWeight(Feature.CONSTANT, 2).withWeight(Feature.FIELD, 5).withWeight(Feature.SWITCH, 5);
 		} else if (feature == Feature.OBJECT_METHOD || feature == Feature.OBJECT_TEXT) {
 			config = config.withWeight(Feature.CLASS, 5).withWeight(Feature.RECORD, 5).withWeight(Feature.ENUM, 5).withWeight(Feature.OBJECT_METHOD, 3);
@@ -295,6 +302,10 @@ class FeaturePresenceTest {
 			config = config.withWeight(Feature.METHOD, 5).withWeight(Feature.METHOD_GENERIC, 20).withWeight(Feature.CALL, 10);
 		} else if (feature == Feature.LIST_CALL) {
 			config = config.withWeight(Feature.GENERIC, 1);
+		} else if (feature == Feature.MAP_CALL || feature == Feature.FOREACH_MAP) {
+			config = config.withWeight(Feature.GENERIC, 1).withWeight(Feature.MAP, 1).withWeight(Feature.FOREACH, 10);
+		} else if (feature == Feature.OPTIONAL_CALL) {
+			config = config.withWeight(Feature.GENERIC, 1).withWeight(Feature.OPTIONAL, 1);
 		} else if (feature == Feature.FOREACH_LIST) {
 			config = config.withWeight(Feature.FOREACH, 10);
 		} else if (feature == Feature.EXCEPTION_USED) {

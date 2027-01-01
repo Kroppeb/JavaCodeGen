@@ -94,6 +94,9 @@ class GeneratedCodeCompilesTest {
 				.withWeight(Feature.BOXED, 1).withWeight(Feature.TERNARY, 1).withWeight(Feature.SWITCH_EXPRESSION, 0.4).withWeight(Feature.GENERIC, 0.5).withWeight(Feature.VAR, 1)),
 			Arguments.of("streams", defaults.withWeight(Feature.STREAM, 3).withWeight(Feature.GENERIC, 1).withWeight(Feature.BOXED, 1).withWeight(Feature.VAR, 1)
 				.withWeight(Feature.FUNCTIONAL, 0.5).withWeight(Feature.ANONYMOUS, 2).withWeight(Feature.RECORD, 2).withWeight(Feature.RECORD_GENERIC, 1).withWeight(Feature.CLASS_GENERIC, 1)),
+			Arguments.of("maps-and-optionals", defaults.withWeight(Feature.GENERIC, 1).withWeight(Feature.MAP, 0.5).withWeight(Feature.OPTIONAL, 0.4).withWeight(Feature.FOREACH, 5)
+				.withWeight(Feature.RECORD, 2).withWeight(Feature.CLASS, 2).withWeight(Feature.ENUM, 2).withWeight(Feature.VAR, 1).withWeight(Feature.CALL, 2).withWeight(Feature.METHOD_GENERIC, 1)
+				.withWeight(Feature.STREAM, 0.5).withWeight(Feature.OBJECT_METHOD, 0.5)),
 			Arguments.of("labels", defaults.withLabels(true)),
 			Arguments.of("swarm", defaults.withSwarm(SwarmConfig.enabledWithDefaults())),
 			Arguments.of("swarm-labels-java11", defaults.withJavaVersion(11).withLabels(true).withSwarm(SwarmConfig.enabledWithDefaults()))

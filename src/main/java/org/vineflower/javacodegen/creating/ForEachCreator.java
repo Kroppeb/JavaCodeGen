@@ -9,6 +9,7 @@ import org.vineflower.javacodegen.expression.ArrayCreationExpression;
 import org.vineflower.javacodegen.expression.Expression;
 import org.vineflower.javacodegen.expression.LiteralExpression;
 import org.vineflower.javacodegen.types.ListType;
+import org.vineflower.javacodegen.types.MapType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.statement.*;
 import org.vineflower.javacodegen.types.ArrayType;
@@ -45,6 +46,10 @@ public final class ForEachCreator {
 		List<Var> lists = ExpressionCreator.readable(inVars, ListType.class::isInstance);
 		List<Type> iterated = new ArrayList<>();
 		Expression iterable = context.selector.maybe(Feature.FOREACH_ITERABLE) ? context.expressionCreator.createIterable(vars, iterated) : null;
+		boolean hasMap = !ExpressionCreator.readable(inVars, MapType.class::isInstance).isEmpty() || rng.nextInt(6) == 0;
+		if (iterable == null && hasMap && context.selector.canChoose(Feature.GENERIC) && context.selector.canChoose(Feature.MAP) && context.selector.maybe(Feature.FOREACH_MAP)) {
+			iterable = context.expressionCreator.createMapView(vars, iterated);
+		}
 		if (iterable != null) {
 			collection = iterable;
 			elementType = iterated.get(0);

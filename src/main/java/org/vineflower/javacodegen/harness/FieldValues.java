@@ -10,6 +10,8 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -100,6 +102,16 @@ final class FieldValues {
 				elements.add(this.describe(element, depth - 1));
 			}
 			return type.getSimpleName() + " " + elements;
+		}
+		if (value instanceof Map<?, ?> map && depth > 0) {
+			List<String> entries = new ArrayList<>();
+			for (Map.Entry<?, ?> entry : map.entrySet()) {
+				entries.add(this.describe(entry.getKey(), depth - 1) + " = " + this.describe(entry.getValue(), depth - 1));
+			}
+			return type.getSimpleName() + " " + entries;
+		}
+		if (value instanceof Optional<?> optional && depth > 0) {
+			return type.getSimpleName() + " " + this.describe(optional.orElse(null), depth - 1);
 		}
 		boolean subclass = type.isAnonymousClass() && type.getClassLoader() instanceof URLClassLoader && type.getSuperclass().getClassLoader() == type.getClassLoader();
 		boolean nested = subclass || (type.isMemberClass() || type.isLocalClass()) && type.getClassLoader() instanceof URLClassLoader && !type.isRecord();

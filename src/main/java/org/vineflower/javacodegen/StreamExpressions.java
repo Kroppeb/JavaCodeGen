@@ -16,6 +16,8 @@ import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.types.EnumType;
 import org.vineflower.javacodegen.types.FunctionalType;
 import org.vineflower.javacodegen.types.ListType;
+import org.vineflower.javacodegen.types.MapType;
+import org.vineflower.javacodegen.types.OptionalType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.types.WildcardType;
@@ -75,6 +77,7 @@ final class StreamExpressions {
 	static boolean returns(Type type) {
 		return type == PrimitiveTypes.INT || type == PrimitiveTypes.LONG || type == PrimitiveTypes.BOOLEAN
 			|| type instanceof ListType list && !(list.element() instanceof WildcardType)
+			|| type instanceof OptionalType || type instanceof MapType map && MapType.isHashedByValue(map.key())
 			|| TypeCreator.isValueTypeArgument(type);
 	}
 
@@ -95,6 +98,11 @@ final class StreamExpressions {
 			return this.expressions.javaVersion() >= 16 && this.random.nextBoolean()
 				? mapped.end("toList", type)
 				: mapped.end("collect", type, new StaticMethodInvocationExpression(COLLECTORS, "toList", List.of(), COLLECTORS));
+		}
+		if (type instanceof OptionalType optional) {
+			return this.endInOptional(this.mapTo(optional.element(), chain, vars, depth), type, vars, depth);
+		} else if (type instanceof MapType map) {
+			return this.endInMap(map, chain, vars, depth);
 		}
 		return this.endInElement(this.mapTo(type, chain, vars, depth), vars, depth);
 	}
@@ -130,17 +138,38 @@ final class StreamExpressions {
 		if (this.random.nextInt(3) == 0) {
 			return chain.end("reduce", type, this.value(type, vars, depth), this.function(FunctionalType.binaryOperator(type), vars, depth));
 		}
-		Expression found = switch (this.random.nextInt(3)) {
-			case 0 -> chain.end("findFirst", OPTIONAL);
-			case 1 -> chain.end(this.random.nextBoolean() ? "max" : "min", OPTIONAL, this.function(FunctionalType.comparator(type), vars, depth));
-			default -> chain.end("reduce", OPTIONAL, this.function(FunctionalType.binaryOperator(type), vars, depth));
-		};
+		Expression found = this.endInOptional(chain, OPTIONAL, vars, depth);
 		if (this.random.nextInt(4) == 0) {
 			found = call(found, "filter", OPTIONAL, this.function(FunctionalType.predicate(type), vars, depth));
 		}
 		return this.random.nextInt(4) == 0
 			? call(found, "orElseGet", type, this.function(FunctionalType.supplier(type), vars, depth))
 			: call(found, "orElse", type, this.value(type, vars, depth));
+	}
+
+	private Expression endInOptional(Chain chain, Type optional, VarsEntry vars, int depth) {
+		return switch (this.random.nextInt(3)) {
+			case 0 -> chain.end("findFirst", optional);
+			case 1 -> chain.end(this.random.nextBoolean() ? "max" : "min", optional, this.function(FunctionalType.comparator(chain.element), vars, depth));
+			default -> chain.end("reduce", optional, this.function(FunctionalType.binaryOperator(chain.element), vars, depth));
+		};
+	}
+
+	/**
+	 * With the type arguments, as javac can't always infer those of a collector from its functions.
+	 */
+	private Expression endInMap(MapType type, Chain chain, VarsEntry vars, int depth) {
+		if (type.value() instanceof ListType list && this.random.nextInt(4) != 0) {
+			Chain grouped = this.mapTo(list.element(), chain, vars, depth);
+			return grouped.end("collect", type, new StaticMethodInvocationExpression(COLLECTORS, List.of(grouped.element, type.key()), "groupingBy",
+				List.of(this.function(FunctionalType.function(grouped.element, type.key()), vars, depth)), COLLECTORS));
+		}
+		Chain boxed = chain.isInt() ? new Chain(chain.end("boxed", STREAM), PrimitiveTypes.INT.box()) : chain;
+		// without the last function, the message of the exception for a duplicate key has the text of the values
+		return boxed.end("collect", type, new StaticMethodInvocationExpression(COLLECTORS, List.of(boxed.element, type.key(), type.value()), "toMap", List.of(
+			this.function(FunctionalType.function(boxed.element, type.key()), vars, depth),
+			this.function(FunctionalType.function(boxed.element, type.value()), vars, depth),
+			this.function(FunctionalType.binaryOperator(type.value()), vars, depth)), COLLECTORS));
 	}
 
 	private Chain source(VarsEntry vars, int depth) {
@@ -158,6 +187,13 @@ final class StreamExpressions {
 			&& (array.componentType() == PrimitiveTypes.INT || !(array.componentType() instanceof PrimitiveTypes)));
 		if (!arrays.isEmpty()) {
 			options.add(() -> this.ofArray(this.expressions.read(this.pick(arrays))));
+		}
+		if (!ExpressionCreator.readable(vars, MapType.class::isInstance).isEmpty()) {
+			options.add(() -> {
+				List<Type> elementTypes = new ArrayList<>();
+				Expression view = this.expressions.createMapView(vars, elementTypes);
+				return new Chain(call(view, "stream", STREAM), elementTypes.get(0));
+			});
 		}
 		options.add(() -> {
 			Type element = this.types.createValueTypeArgument();

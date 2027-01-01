@@ -26,10 +26,13 @@ import org.vineflower.javacodegen.statement.*;
 import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.types.ClassType;
+import org.vineflower.javacodegen.types.EntryType;
 import org.vineflower.javacodegen.types.EnumType;
 import org.vineflower.javacodegen.types.FunctionalType;
 import org.vineflower.javacodegen.types.IterableType;
 import org.vineflower.javacodegen.types.ListType;
+import org.vineflower.javacodegen.types.MapType;
+import org.vineflower.javacodegen.types.OptionalType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.SealedType;
@@ -1972,6 +1975,12 @@ public class Creator {
 	private static boolean canHaveObjectMethods(Type type) {
 		if (type instanceof ListType list) {
 			return canHaveObjectMethods(list.readType());
+		} else if (type instanceof MapType map) {
+			return canHaveObjectMethods(map.value());
+		} else if (type instanceof EntryType entry) {
+			return canHaveObjectMethods(entry.value());
+		} else if (type instanceof OptionalType optional) {
+			return canHaveObjectMethods(optional.element());
 		} else if (type instanceof ArrayType array) {
 			return canHaveObjectMethods(array.base());
 		} else if (type instanceof TypeVariable variable) {
@@ -1984,7 +1993,10 @@ public class Creator {
 	 * Whether the text of every value of this type is the same each time the code runs.
 	 */
 	boolean isPrintable(Type type) {
-		return Type.isPrintable(type) || this.hasOwnText(type) || type instanceof ListType list && this.hasOwnText(list.readType());
+		return Type.isPrintable(type) || this.hasOwnText(type) || type instanceof ListType list && this.hasOwnText(list.readType())
+			|| type instanceof MapType map && this.hasOwnText(map.value())
+			|| type instanceof EntryType entry && this.hasOwnText(entry.value())
+			|| type instanceof OptionalType optional && this.hasOwnText(optional.element());
 	}
 
 	private boolean hasOwnText(Type type) {

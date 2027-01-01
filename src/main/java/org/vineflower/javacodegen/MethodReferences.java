@@ -2,9 +2,12 @@ package org.vineflower.javacodegen;
 
 import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.BasicType;
+import org.vineflower.javacodegen.types.EntryType;
 import org.vineflower.javacodegen.types.EnumType;
 import org.vineflower.javacodegen.types.FunctionalType;
 import org.vineflower.javacodegen.types.ListType;
+import org.vineflower.javacodegen.types.MapType;
+import org.vineflower.javacodegen.types.OptionalType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.SealedType;
@@ -65,6 +68,15 @@ final class MethodReferences {
 			out.add(new Target(owner.toJava(), "valueOf", List.of(BasicType.STRING), owner));
 		} else if (owner instanceof ListType) {
 			out.add(new Target("ArrayList", "new", List.of(), owner));
+		} else if (owner instanceof MapType map) {
+			out.add(new Target(MapType.isHashedByValue(map.key()) ? "HashMap" : "LinkedHashMap", "new", List.of(), owner));
+			out.add(new Target("TreeMap", "new", List.of(), owner));
+		} else if (owner instanceof EntryType entry) {
+			out.add(new Target("Map.Entry", "getKey", List.of(owner), entry.key()));
+			out.add(new Target("Map.Entry", "getValue", List.of(owner), entry.value()));
+		} else if (owner instanceof OptionalType optional) {
+			out.add(new Target("Optional", "of", List.of(optional.element()), owner));
+			out.add(new Target("Optional", "ofNullable", List.of(optional.element()), owner));
 		}
 		return out;
 	}
@@ -120,6 +132,19 @@ final class MethodReferences {
 				out.add(new Target(null, "add", List.of(list.writeType()), BOOLEAN));
 			}
 			return out;
+		} else if (receiver instanceof MapType map) {
+			return List.of(
+				bound("size", INT),
+				new Target(null, "get", List.of(BasicType.OBJECT), map.value()),
+				new Target(null, "containsKey", List.of(BasicType.OBJECT), BOOLEAN),
+				new Target(null, "put", List.of(map.key(), map.value()), map.value()));
+		} else if (receiver instanceof EntryType entry) {
+			return List.of(bound("getKey", entry.key()), bound("getValue", entry.value()));
+		} else if (receiver instanceof OptionalType optional) {
+			return List.of(
+				bound("isPresent", BOOLEAN),
+				bound("get", optional.element()),
+				new Target(null, "orElse", List.of(optional.element()), optional.element()));
 		} else if (receiver instanceof FunctionalType functional) {
 			return List.of(new Target(null, functional.method(), functional.parameters(), functional.returnType()));
 		}

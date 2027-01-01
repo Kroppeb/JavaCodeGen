@@ -11,10 +11,13 @@ import org.vineflower.javacodegen.statement.VarDefStatement;
 import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.types.ClassType;
+import org.vineflower.javacodegen.types.EntryType;
 import org.vineflower.javacodegen.types.EnumType;
 import org.vineflower.javacodegen.types.FunctionalType;
 import org.vineflower.javacodegen.types.IterableType;
 import org.vineflower.javacodegen.types.ListType;
+import org.vineflower.javacodegen.types.MapType;
+import org.vineflower.javacodegen.types.OptionalType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.SealedType;
@@ -66,6 +69,8 @@ public class ExpressionCreator {
 	private final ConstantExpressions constants;
 	private final StringExpressions strings;
 	private final StreamExpressions streams;
+	private final MapExpressions maps;
+	private final OptionalExpressions optionals;
 	private final LibraryCalls library;
 	private Creator creator;
 	private ClassExpressions classes;
@@ -97,6 +102,8 @@ public class ExpressionCreator {
 		this.strings = new StringExpressions(random, typeCreator, this);
 		this.library = new LibraryCalls(random, typeCreator, this);
 		this.streams = new StreamExpressions(random, selector, typeCreator, this);
+		this.maps = new MapExpressions(random, this);
+		this.optionals = new OptionalExpressions(random, this);
 	}
 
 	void setCreator(Creator creator) {
@@ -308,7 +315,16 @@ public class ExpressionCreator {
 	 * The functions in a stream need room for their bodies. With streams in those too the size would grow exponentially.
 	 */
 	private boolean canStream() {
-		return this.bodyNesting < MAX_BODY_NESTING && !this.selector.isInside(Feature.STREAM)
+		return !this.selector.isInside(Feature.STREAM) && this.canPassFunctions();
+	}
+
+	/**
+	 * Likewise for the functions passed to maps and Optionals.
+	 */
+	private boolean canPassFunctions() {
+		long calls = this.selector.frames().stream().filter(keys -> keys.contains(Feature.MAP_CALL.key()) || keys.contains(Feature.OPTIONAL_CALL.key())).count();
+		// one of them can be the call that the function is for
+		return calls <= 1 && this.bodyNesting < MAX_BODY_NESTING
 			&& this.selector.canChoose(Feature.LAMBDA_VALUE, Feature.METHOD_REFERENCE);
 	}
 
@@ -317,6 +333,17 @@ public class ExpressionCreator {
 	 */
 	Expression createUntyped(ListType type, VarsEntry vars, int depth) {
 		return this.lists.create(type, vars, depth, false);
+	}
+
+	/**
+	 * The entries, keys or values of a map.
+	 *
+	 * @param elementTypes receives the type of the elements
+	 */
+	public Expression createMapView(VarsEntry vars, List<Type> elementTypes) {
+		List<Var> maps = readable(vars, MapType.class::isInstance);
+		return this.maps.view(maps.isEmpty() || this.random.nextInt(6) == 0
+			? this.maps.create(this.typeCreator.createMapType(), vars, DEFAULT_DEPTH - 1, false) : this.read(this.pick(maps)), elementTypes);
 	}
 
 	/**
@@ -534,6 +561,16 @@ public class ExpressionCreator {
 		} else if (type instanceof ListType list) {
 			options.add(2, () -> this.lists.create(list, vars, depth, true));
 			options.add(0.1, () -> new LiteralExpression(list, null));
+		} else if (type instanceof MapType map) {
+			options.add(2, () -> this.maps.create(map, vars, depth, true));
+			options.add(0.1, () -> new LiteralExpression(map, null));
+		} else if (type instanceof OptionalType optional) {
+			options.add(2, () -> this.optionals.create(optional, vars, depth));
+			options.add(0.05, () -> new LiteralExpression(optional, null));
+			List<Var> others = depth > 0 && this.canPassFunctions() ? readable(vars, OptionalType.class::isInstance) : List.of();
+			if (!others.isEmpty()) {
+				options.add(Feature.OPTIONAL_CALL, () -> this.optionals.derive(optional, this.pick(others), vars, depth));
+			}
 		} else if (type instanceof BasicType basic && basic.isException()) {
 			options.add(1, () -> new NewExpression(
 				basic == BasicType.THROWABLE || basic == BasicType.EXCEPTION || basic == BasicType.RUNTIME_EXCEPTION ? this.pick(BasicType.UNRELATED_EXCEPTIONS) : basic,
@@ -591,6 +628,28 @@ public class ExpressionCreator {
 		List<Var> lists = readable(vars, t -> t instanceof ListType list && this.isUsableAs(list.readType(), type));
 		if (!lists.isEmpty()) {
 			options.add(0.5, () -> this.lists.get(this.pick(lists), vars));
+		}
+
+		List<Var> maps = readable(vars, t -> t instanceof MapType map && this.isUsableAs(map.value(), type));
+		if (depth > 0 && !maps.isEmpty()) {
+			options.add(Feature.MAP_CALL, () -> this.maps.value(this.pick(maps), vars, depth, this.canPassFunctions()));
+		}
+		List<Var> entries = readable(vars, t -> t instanceof EntryType entry && (this.isUsableAs(entry.key(), type) || this.isUsableAs(entry.value(), type)));
+		if (!entries.isEmpty()) {
+			options.add(1, () -> {
+				Var entry = this.pick(entries);
+				boolean key = this.isUsableAs(((EntryType) entry.type()).key(), type);
+				boolean value = this.isUsableAs(((EntryType) entry.type()).value(), type);
+				return this.maps.part(entry, key && (!value || this.random.nextBoolean()));
+			});
+		}
+		List<Var> optionals = readable(vars, t -> t instanceof OptionalType optional && this.isUsableAs(optional.element(), type));
+		if (!optionals.isEmpty()) {
+			options.add(Feature.OPTIONAL_CALL, () -> this.optionals.value(this.read(this.pick(optionals)), vars, depth, this.canPassFunctions()));
+		}
+		List<Var> mapped = depth > 0 && TypeCreator.isValueTypeArgument(type) && this.canPassFunctions() ? readable(vars, OptionalType.class::isInstance) : List.of();
+		if (!mapped.isEmpty()) {
+			options.add(Feature.OPTIONAL_CALL, () -> this.optionals.value(this.optionals.derive(new OptionalType(type), this.pick(mapped), vars, depth), vars, depth, this.canPassFunctions()));
 		}
 
 		List<Var> iterators = readable(vars, t -> t instanceof IterableType iterator && this.isUsableAs(iterator.element(), type));
@@ -862,6 +921,15 @@ public class ExpressionCreator {
 			options.add(0.3, () -> this.lists.size(this.pick(lists)));
 		} else if (!lists.isEmpty() && type == PrimitiveTypes.BOOLEAN) {
 			options.add(0.3, () -> this.lists.test(this.pick(lists), vars, depth));
+		}
+
+		List<Var> maps = type == PrimitiveTypes.INT || type == PrimitiveTypes.BOOLEAN ? readable(vars, MapType.class::isInstance) : List.of();
+		if (!maps.isEmpty()) {
+			options.add(0.3, () -> type == PrimitiveTypes.INT ? this.maps.size(this.pick(maps)) : this.maps.test(this.pick(maps), vars, depth));
+		}
+		List<Var> optionals = type == PrimitiveTypes.BOOLEAN ? readable(vars, OptionalType.class::isInstance) : List.of();
+		if (!optionals.isEmpty()) {
+			options.add(0.5, () -> this.optionals.test(this.pick(optionals)));
 		}
 
 		List<Var> iterators = type == PrimitiveTypes.BOOLEAN ? readable(vars, IterableType.class::isInstance) : List.of();
@@ -1688,7 +1756,7 @@ public class ExpressionCreator {
 	 * reference elsewhere in it: in an assignment, in a cast, in the block of a switch case, or in a guard.
 	 */
 	private boolean isFunctionInCall(Type type) {
-		return type instanceof FunctionalType && (this.callNesting > 0 || this.selector.isInside(Feature.LIST_CALL) || this.selector.isInside(Feature.STREAM));
+		return type instanceof FunctionalType && (this.callNesting > 0 || Stream.of(Feature.LIST_CALL, Feature.STREAM, Feature.MAP_CALL, Feature.OPTIONAL_CALL).anyMatch(this.selector::isInside));
 	}
 
 	private List<Supplier<Expression>> memberCalls(VarsEntry vars, Predicate<@Nullable Type> filter, int depth) {
@@ -2143,6 +2211,14 @@ public class ExpressionCreator {
 		List<Var> lists = readable(vars, ListType.class::isInstance);
 		if (!lists.isEmpty()) {
 			options.add(Feature.LIST_CALL, () -> this.lists.createStatement(this.pick(lists), vars, DEFAULT_DEPTH - 1));
+		}
+		List<Var> maps = readable(vars, t -> t instanceof MapType || t instanceof EntryType);
+		if (!maps.isEmpty()) {
+			options.add(Feature.MAP_CALL, () -> this.maps.createStatement(this.pick(maps), vars, DEFAULT_DEPTH - 1, this.canPassFunctions()));
+		}
+		List<Var> optionals = this.canPassFunctions() ? readable(vars, OptionalType.class::isInstance) : List.of();
+		if (!optionals.isEmpty()) {
+			options.add(Feature.OPTIONAL_CALL, () -> this.optionals.createStatement(this.pick(optionals), vars, DEFAULT_DEPTH - 1));
 		}
 		if (this.canStream()) {
 			options.add(Feature.STREAM, () -> this.streams.createStatement(vars, DEFAULT_DEPTH - 1));

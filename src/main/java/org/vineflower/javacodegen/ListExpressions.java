@@ -81,7 +81,7 @@ final class ListExpressions {
 	 * javac can fail to infer a type argument from two enums and something else. Likewise for other types that are Comparable
 	 * or Iterable.
 	 */
-	private static boolean mixesComparables(Type target, List<Expression> elements) {
+	static boolean mixesComparables(Type target, List<Expression> elements) {
 		Set<Type> comparables = new HashSet<>();
 		if (target instanceof WildcardType wildcard && implementsGeneric(wildcard.bound())) {
 			comparables.add(wildcard.bound());

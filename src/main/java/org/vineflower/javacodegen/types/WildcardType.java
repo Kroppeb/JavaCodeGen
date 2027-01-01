@@ -30,7 +30,7 @@ public record WildcardType(Kind kind, @Nullable Type bound) implements Type {
 	}
 
 	/**
-	 * Whether {@code argument} is this type argument or a type it can stand for. Not a list or function: its values
+	 * Whether {@code argument} is this type argument or a type it can stand for. Not a list, map or function: its values
 	 * could be read as Objects, and then end up in themselves.
 	 */
 	static boolean contains(Type generic, Type argument) {
@@ -38,7 +38,7 @@ public record WildcardType(Kind kind, @Nullable Type bound) implements Type {
 			return true;
 		}
 		return generic instanceof WildcardType wildcard && !(argument instanceof WildcardType)
-			&& !(argument instanceof ListType || argument instanceof FunctionalType)
+			&& !(argument instanceof ListType || argument instanceof MapType || argument instanceof OptionalType || argument instanceof FunctionalType)
 			&& switch (wildcard.kind) {
 				case UNBOUNDED -> true;
 				case EXTENDS -> Type.isSubtype(argument, wildcard.bound);

@@ -93,6 +93,12 @@ public record TypeVariable(String name, Bound bound) implements Type {
 			return values.getOrDefault(variable, variable);
 		} else if (type instanceof ListType list) {
 			return new ListType(substitute(list.element(), values));
+		} else if (type instanceof MapType map) {
+			return new MapType(map.key(), substitute(map.value(), values));
+		} else if (type instanceof EntryType entry) {
+			return new EntryType(entry.key(), substitute(entry.value(), values));
+		} else if (type instanceof OptionalType optional) {
+			return new OptionalType(substitute(optional.element(), values));
 		} else if (type instanceof IterableType iterable) {
 			return new IterableType(iterable.isIterator(), substitute(iterable.element(), values));
 		} else if (type instanceof WildcardType wildcard && wildcard.bound() != null) {
@@ -154,6 +160,12 @@ public record TypeVariable(String name, Bound bound) implements Type {
 	static List<Type> arguments(Type type) {
 		if (type instanceof ListType list) {
 			return List.of(list.element());
+		} else if (type instanceof MapType map) {
+			return List.of(map.key(), map.value());
+		} else if (type instanceof EntryType entry) {
+			return List.of(entry.key(), entry.value());
+		} else if (type instanceof OptionalType optional) {
+			return List.of(optional.element());
 		} else if (type instanceof IterableType iterable) {
 			return List.of(iterable.element());
 		} else if (type instanceof RecordType record) {
@@ -179,6 +191,12 @@ public record TypeVariable(String name, Bound bound) implements Type {
 			return iterable.name();
 		} else if (type instanceof WildcardType wildcard) {
 			return wildcard.kind().name();
+		} else if (type instanceof MapType) {
+			return "Map";
+		} else if (type instanceof EntryType) {
+			return "Map.Entry";
+		} else if (type instanceof OptionalType) {
+			return "Optional";
 		}
 		return type instanceof FunctionalType function ? function.name() : "List";
 	}

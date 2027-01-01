@@ -141,6 +141,8 @@ public enum Feature {
 
 	// a for-each over a List instead of an array
 	FOREACH_LIST("foreach.list", Group.MAYBE, 1),
+	// a for-each over the entries, keys or values of a Map
+	FOREACH_MAP("foreach.map", Group.MAYBE, 0.5),
 	// a for-each over an instance of a generated class or record
 	FOREACH_ITERABLE("foreach.iterable", Group.MAYBE, 1),
 	// a for with an iterator, for (Iterator<String> i = ...; i.hasNext(); )
@@ -184,6 +186,10 @@ public enum Feature {
 	PRINT("print", Group.STATEMENT_EXPRESSION, 2),
 	// list.add(x), list.remove(0), list.forEach(f), ...
 	LIST_CALL("list.call", Group.STATEMENT_EXPRESSION, 1.5),
+	// map.put(x, y), map.merge(x, y, f), map.forEach(f), entry.setValue(x), ..., also as an expression
+	MAP_CALL("map.call", Group.EXPRESSION, 1),
+	// optional.orElse(x), optional.map(f).orElse(x), ..., also as a statement
+	OPTIONAL_CALL("optional.call", Group.EXPRESSION, 1),
 	RUN_LAMBDA("lambda.run", Group.STATEMENT_EXPRESSION, 0.5),
 
 	// expressions producing a value, on top of literals and variables
@@ -282,6 +288,9 @@ public enum Feature {
 	FUNCTIONAL("functional", Group.MAYBE, 0.1),
 	// a variable, field, parameter or return value of a generic type, List<Integer> or Supplier<String>
 	GENERIC("generic", Group.MAYBE, 0.15),
+	// a Map or Optional as that type
+	MAP("map", Group.MAYBE, 0.2),
+	OPTIONAL("optional", Group.MAYBE, 0.15),
 	// type parameters for a generated method, <T> T method1(T a); only with generic
 	METHOD_GENERIC("method.generic", Group.MAYBE, 0.3),
 	// type parameters for a generated record, record Record1<T>(T part1); only with generic

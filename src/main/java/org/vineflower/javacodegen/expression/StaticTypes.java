@@ -3,6 +3,8 @@ package org.vineflower.javacodegen.expression;
 import org.jetbrains.annotations.Nullable;
 import org.vineflower.javacodegen.types.FunctionalType;
 import org.vineflower.javacodegen.types.ListType;
+import org.vineflower.javacodegen.types.MapType;
+import org.vineflower.javacodegen.types.OptionalType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.Type;
 import org.vineflower.javacodegen.types.WildcardType;
@@ -49,8 +51,12 @@ public final class StaticTypes {
 		} else if (expression instanceof NewListExpression) {
 			// an ArrayList
 			return null;
-		} else if (expression instanceof StaticMethodInvocationExpression call && call.type() instanceof ListType) {
-			// List.of and Arrays.asList infer it from their arguments
+		} else if (expression instanceof NewMapExpression) {
+			// the class
+			return null;
+		} else if (expression instanceof StaticMethodInvocationExpression call && call.typeArguments().isEmpty()
+			&& (call.type() instanceof ListType || call.type() instanceof MapType || call.type() instanceof OptionalType)) {
+			// List.of, Map.of and Optional.of infer it from their arguments
 			return null;
 		} else if (expression instanceof AssignExpression assignment && assignment.type() instanceof FunctionalType) {
 			// javac rejects x = y = () -> 3 for a var too

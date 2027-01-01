@@ -5,9 +5,12 @@ import org.vineflower.javacodegen.types.ArrayType;
 import org.vineflower.javacodegen.types.BasicType;
 import org.vineflower.javacodegen.types.ClassType;
 import org.vineflower.javacodegen.types.EnumType;
+import org.vineflower.javacodegen.types.EntryType;
 import org.vineflower.javacodegen.types.FunctionalType;
 import org.vineflower.javacodegen.types.IterableType;
 import org.vineflower.javacodegen.types.ListType;
+import org.vineflower.javacodegen.types.MapType;
+import org.vineflower.javacodegen.types.OptionalType;
 import org.vineflower.javacodegen.types.PrimitiveTypes;
 import org.vineflower.javacodegen.types.RecordType;
 import org.vineflower.javacodegen.types.SealedType;
@@ -69,6 +72,12 @@ public final class TypeCreator {
 			if (this.selector.canChoose(Feature.ITERATOR) && this.random.nextInt(8) == 0) {
 				return IterableType.iterator(this.createValueTypeArgument());
 			}
+			if (this.selector.maybe(Feature.MAP)) {
+				return this.createMapType();
+			}
+			if (this.selector.maybe(Feature.OPTIONAL)) {
+				return new OptionalType(this.createValueTypeArgument());
+			}
 			boolean functions = this.selector.canChoose(Feature.LAMBDA_VALUE, Feature.METHOD_REFERENCE) && this.selector.canChoose(Feature.FUNCTIONAL);
 			return functions && this.random.nextInt(3) == 0 ? this.createGenericFunctionalType() : this.createListType();
 		}
@@ -84,6 +93,15 @@ public final class TypeCreator {
 			});
 		}
 		return new ListType(this.createTypeArgument());
+	}
+
+	public MapType createMapType() {
+		Type key = switch (this.random.nextInt(4)) {
+			case 0, 1 -> BasicType.STRING;
+			case 2 -> this.createEnumType();
+			default -> this.selector.canChoose(Feature.BOXED) ? this.createPrimitiveType().box() : BasicType.STRING;
+		};
+		return new MapType(key, this.random.nextInt(4) == 0 ? new ListType(this.createValueTypeArgument()) : this.createValueTypeArgument());
 	}
 
 	private Type createSuperWildcard() {
@@ -217,7 +235,7 @@ public final class TypeCreator {
 	}
 
 	static boolean isValueTypeArgument(Type type) {
-		return !(type instanceof PrimitiveTypes || type instanceof ArrayType || type instanceof ListType || type instanceof IterableType || type instanceof FunctionalType
+		return !(type instanceof PrimitiveTypes || type instanceof ArrayType || type instanceof ListType || type instanceof MapType || type instanceof EntryType || type instanceof OptionalType || type instanceof IterableType || type instanceof FunctionalType
 			|| type instanceof WildcardType);
 	}
 
@@ -432,6 +450,8 @@ public final class TypeCreator {
 			|| type instanceof ClassType
 			|| type instanceof FunctionalType
 			|| type instanceof ListType
+			|| type instanceof MapType
+			|| type instanceof OptionalType
 			|| IterableType.isIterator(type)
 			|| type instanceof TypeVariable
 			|| type == BasicType.STRING

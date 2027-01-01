@@ -65,6 +65,10 @@
 # A chain of calls on a Stream or IntStream, `list.stream().filter(x -> x > 3).count()`, also as a statement that ends in
 # forEach. Only with "lambda.value" or "methodReference".
 # "stream" = 0.15
+# A call on a Map or one of its entries: put, getOrDefault, merge, computeIfAbsent, forEach, setValue, ..., also as a statement.
+# "map.call" = 1
+# A call on an Optional: get, orElse, map, flatMap, filter, ifPresent, ..., also as a statement.
+# "optional.call" = 1
 # "ternary" = 0.3
 # "cast" = 0.3
 # A cast of a lambda or method reference to more than one type, `(Runnable & Serializable) () -> { }`.
@@ -284,6 +288,11 @@
 # A variable, field, parameter or return value of a generic type: `List<Integer>`, `Supplier<String>`. The
 # functional ones also need "functional", and boxed type arguments "boxed".
 # "generic" = 0.15
+# A Map or Optional as that type.
+# "map" = 0.2
+# "optional" = 0.15
+# A for-each over the entries, keys or values of a Map.
+# "foreach.map" = 0.5
 # A for-each over a List rather than an array; only with "generic".
 # "foreach.list" = 1
 # A for-each over an instance of a generated class or record, when there's one that is `Iterable`.
